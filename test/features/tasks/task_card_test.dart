@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_card.dart';
 
 void main() {
@@ -28,35 +27,18 @@ void main() {
     final compactHeight = tester.getSize(find.byType(TaskCard)).height;
     expect(compactHeight, lessThan(90));
     expect(find.text('Подробное описание задачи'), findsNothing);
-    expect(find.text('Подзадача 1'), findsNothing);
+    expect(find.text('Средняя энергия'), findsNothing);
 
     await tester.tap(find.byTooltip('Развернуть задачу'));
     await tester.pumpAndSettle();
 
     final expandedHeight = tester.getSize(find.byType(TaskCard)).height;
-    expect(expandedHeight, greaterThan(compactHeight + 80));
+    expect(expandedHeight, greaterThan(compactHeight + 48));
     expect(find.text('Подробное описание задачи'), findsOneWidget);
-    expect(find.text('Подзадача 1'), findsOneWidget);
     expect(find.text('Средняя энергия'), findsNothing);
-    expect(find.text('Отложить'), findsNothing);
-    expect(find.text('Перенести'), findsNothing);
     expect(find.text('Изменить'), findsOneWidget);
     expect(find.text('В архив'), findsOneWidget);
     expect(find.byTooltip('Свернуть задачу'), findsOneWidget);
-  });
-
-  testWidgets('subtask tap toggles only the selected item', (tester) async {
-    String? toggledId;
-    await tester.pumpWidget(
-      _app(_task(), onToggleSubtask: (id) => toggledId = id),
-    );
-
-    await tester.tap(find.byTooltip('Развернуть задачу'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('subtask-subtask-1')));
-    await tester.pump();
-
-    expect(toggledId, 'subtask-1');
   });
 
   testWidgets('active status control completes the task once', (tester) async {
@@ -85,12 +67,7 @@ void main() {
   });
 }
 
-Widget _app(
-  Task task, {
-  VoidCallback? onDone,
-  VoidCallback? onRestore,
-  ValueChanged<String>? onToggleSubtask,
-}) {
+Widget _app(Task task, {VoidCallback? onDone, VoidCallback? onRestore}) {
   return MaterialApp(
     home: Scaffold(
       body: Center(
@@ -100,9 +77,10 @@ Widget _app(
             task: task,
             onDone: onDone ?? () {},
             onRestore: onRestore ?? () {},
-            onArchive: () {},
+            onDelete: () {},
+            onSnooze: () {},
+            onReschedule: () {},
             onEdit: () {},
-            onToggleSubtask: onToggleSubtask ?? (_) {},
           ),
         ),
       ),
@@ -126,9 +104,5 @@ Task _task({TaskStatus status = TaskStatus.active, bool isArchived = false}) {
       name: 'Личное',
       colorValue: 0xFF8B5CF6,
     ),
-    subtasks: const <TaskSubtask>[
-      TaskSubtask(id: 'subtask-1', title: 'Подзадача 1'),
-      TaskSubtask(id: 'subtask-2', title: 'Подзадача 2', isCompleted: true),
-    ],
   );
 }

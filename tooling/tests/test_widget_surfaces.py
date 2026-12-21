@@ -1,0 +1,37 @@
+"""Static RemoteViews resource contract; run with Python 3, not an emulator."""
+from pathlib import Path
+from unittest import TestCase, main
+import xml.etree.ElementTree as ET
+
+RES = Path(__file__).resolve().parents[2] / "android/app/src/main/res"
+A = "{http://schemas.android.com/apk/res/android}"
+def attr(e,k): return e.get(A+k)
+def by_id(t,name): return next(e for e in t.iter() if attr(e,"id")=="@+id/"+name)
+def layout(name): return ET.parse(RES/"layout"/(name+".xml")).getroot()
+
+class SurfaceContracts(TestCase):
+    def test_body_has_one_plate(self):
+        tree = layout("qdone_widget")
+        body = next(e for e in tree.iter() if by_id(tree,"widget_body_back") in list(e))
+        for name in ("widget_rows","widget_status","widget_more","widget_table_labels"):
+            el = by_id(body,name)
+            self.assertIsNone(attr(el,"background"))
+        self.assertEqual(attr(by_id(body,"widget_body_back"),"importantForAccessibility"),"no")
+    def test_equal_hit_targets(self):
+        tree = layout("qdone_widget")
+        for name in ("widget_open_menu","widget_launch"):
+            el = by_id(tree,name)
+            self.assertEqual(attr(el,"layout_width"),"48dp")
+            self.assertIsNotNone(attr(el,"contentDescription"))
+        for file in sorted((RES/"layout").glob("qdone_widget_row*.xml")):
+            row = layout(file.stem)
+            self.assertIsNotNone(by_id(row,"widget_rule"))
+            self.assertEqual(attr(by_id(row,"widget_task_done"),"layout_width"),"48dp")
+            self.assertFalse(any(attr(el,"id")=="@+id/widget_row_back" for el in row.iter()))
+    def test_all_palettes_have_press_and_focus(self):
+        for theme in ("light","graphite","indigo","turquoise"):
+            t = ET.parse(RES/"drawable"/f"qdone_widget_{theme}_action.xml")
+            self.assertEqual(t.getroot().tag,"ripple")
+            for state in ("state_pressed","state_focused"):
+                self.assertTrue(any(attr(e,state)=="true" for e in t.iter()))
+if __name__=="__main__": main()

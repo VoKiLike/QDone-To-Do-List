@@ -1,21 +1,27 @@
-import 'dart:math' as math;
-
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
+import 'package:qdone/core/perf/navigation_probe.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/app_fonts.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
-import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 
 const double _navCurveSpan = 0.2;
 const double _navBarHeight = 72;
-const double _navTotalHeight = 128;
+const double _navTotalHeight = 116;
+const double _defaultLabelHeight = (_navBarHeight - 10) / 3;
 const double _positionTolerance = 0.000001;
 
 class QDoneShell extends StatelessWidget {
-  const QDoneShell({super.key, required this.navigationShell});
+  const QDoneShell({
+    super.key,
+    required this.navigationShell,
+    this.dockStyle = DockStyle.liquid,
+  });
 
+  final DockStyle dockStyle;
   final StatefulNavigationShell navigationShell;
 
   @override
@@ -23,10 +29,10 @@ class QDoneShell extends StatelessWidget {
     return LiquidBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        extendBody: true,
+        extendBody: dockStyle == DockStyle.frost,
         body: SafeArea(bottom: false, child: navigationShell),
         bottomNavigationBar: RepaintBoundary(
-          child: _LiquidQDoneNavigation(navigationShell: navigationShell),
+          child: _DockLift(style: dockStyle, navigationShell: navigationShell),
         ),
       ),
     );
@@ -34,7 +40,11 @@ class QDoneShell extends StatelessWidget {
 }
 
 class _LiquidQDoneNavigation extends StatelessWidget {
-  const _LiquidQDoneNavigation({required this.navigationShell});
+  const _LiquidQDoneNavigation({
+    required this.navigationShell,
+    required this.style,
+  });
+  final DockStyle style;
 
   final StatefulNavigationShell navigationShell;
 
@@ -42,8 +52,6 @@ class _LiquidQDoneNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = QDoneLocalizations.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
-    final isLandscape =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
     final items = <_QDoneNavItem>[
       _QDoneNavItem(
         icon: Icons.calendar_month_rounded,
@@ -56,40 +64,48 @@ class _LiquidQDoneNavigation extends StatelessWidget {
       _QDoneNavItem(icon: Icons.tune_rounded, label: strings.text('menu')),
     ];
 
-    final navigationBar = _CurvedLiquidNavigationBar(
-      items: items,
-      index: navigationShell.currentIndex,
-      isLight: isLight,
-      edgeToEdge: !isLandscape,
-      onTap: (index) {
-        if (index == navigationShell.currentIndex) {
-          return;
-        }
-        navigationShell.goBranch(index, initialLocation: false);
-      },
-      onDoubleTap: (index) {
-        if (index != navigationShell.currentIndex) {
-          return;
-        }
-        QDoneScrollCoordinator.instance.scrollToTop(
-          index,
-          reduceMotion: MediaQuery.disableAnimationsOf(context),
-        );
-      },
-    );
-
-    if (!isLandscape) {
-      return MediaQuery.removePadding(
-        context: context,
-        removeBottom: true,
-        child: navigationBar,
+    void select(int index) {
+      NavigationProbe.begin(navigationShell.currentIndex, index);
+      navigationShell.goBranch(
+        index,
+        initialLocation: index == navigationShell.currentIndex,
       );
     }
 
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: navigationBar,
+    final navigationBar = style == DockStyle.liquid
+        ? _CurvedLiquidNavigationBar(
+            items: items,
+            index: navigationShell.currentIndex,
+            isLight: isLight,
+            edgeToEdge: true,
+            onTap: select,
+          )
+        : _BenchDock(
+            items: items,
+            index: navigationShell.currentIndex,
+            style: style,
+            onTap: select,
+          );
+
+    // Keep the surface flush with the phone and the controls inside *all*
+    // system insets, even with gesture navigation or a landscape side bar.
+    final insets = MediaQuery.viewPaddingOf(context);
+    final glass = style == DockStyle.frost;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(left: insets.left, right: insets.right),
+          child: navigationBar,
+        ),
+        if (insets.bottom > 0)
+          ColoredBox(
+            color: glass
+                ? AppColors.navBarFor(context).withValues(alpha: .82)
+                : AppColors.navBarFor(context),
+            child: SizedBox(height: insets.bottom, width: double.infinity),
+          ),
+      ],
     );
   }
 }
@@ -101,7 +117,6 @@ class _CurvedLiquidNavigationBar extends StatefulWidget {
     required this.isLight,
     required this.edgeToEdge,
     required this.onTap,
-    required this.onDoubleTap,
   }) : assert(items.length > 0),
        assert(index >= 0 && index < items.length);
 
@@ -110,7 +125,6 @@ class _CurvedLiquidNavigationBar extends StatefulWidget {
   final bool isLight;
   final bool edgeToEdge;
   final ValueChanged<int> onTap;
-  final ValueChanged<int> onDoubleTap;
 
   @override
   State<_CurvedLiquidNavigationBar> createState() =>
@@ -125,6 +139,8 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
   late int _endingIndex;
   late int _visibleButtonIndex;
   double _buttonHide = 0;
+  double _startingButtonHide = 0;
+  bool _reduceMotion = false;
 
   int get _length => widget.items.length;
 
@@ -140,12 +156,19 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion && _animationController.isAnimating) {
+      _animateToIndex(widget.index);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _CurvedLiquidNavigationBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.index != _endingIndex && widget.index >= 0) {
+    if (widget.index != _endingIndex) {
       _animateToIndex(widget.index);
-    } else if (!_animationController.isAnimating) {
-      _visibleButtonIndex = widget.index;
     }
   }
 
@@ -157,68 +180,49 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
 
   void _syncAnimationState() {
     final endingPos = _endingIndex / _length;
-    final middle = (endingPos + _startingPos) / 2;
-    var buttonHide = 0.0;
-    if ((_startingPos - middle).abs() > _positionTolerance) {
-      buttonHide =
-          (1 -
-                  ((middle - _animationController.value) /
-                          (_startingPos - middle))
-                      .abs())
-              .abs();
-    }
-
+    final position = _animationController.value;
+    final distance = endingPos - _startingPos;
+    final progress = distance.abs() <= _positionTolerance
+        ? 1.0
+        : ((position - _startingPos) / distance).clamp(0.0, 1.0);
     setState(() {
-      _pos = _animationController.value;
-      if ((endingPos - _pos).abs() < (_startingPos - _pos).abs()) {
+      _pos = position;
+      if (progress >= 0.5) {
         _visibleButtonIndex = _endingIndex;
       }
-      _buttonHide = buttonHide.clamp(0.0, 1.0);
+      // When interrupted, fade from the current opacity, not from fully visible.
+      _buttonHide = progress < 0.5
+          ? _startingButtonHide + (1 - _startingButtonHide) * progress * 2
+          : (1 - progress) * 2;
     });
-  }
-
-  void _handleTap(int index) {
-    if (_animationController.isAnimating) {
-      return;
-    }
-    if (index == widget.index) {
-      widget.onTap(index);
-      return;
-    }
-    widget.onTap(index);
-    if (index == _endingIndex) {
-      return;
-    }
-    _animateToIndex(index);
   }
 
   void _animateToIndex(int index) {
     final newPosition = index / _length;
-    if ((newPosition - _pos).abs() <= _positionTolerance) {
-      setState(() {
-        _startingPos = newPosition;
-        _endingIndex = index;
-        _visibleButtonIndex = index;
-        _buttonHide = 0;
-      });
+    final distance = (newPosition - _pos).abs();
+    _startingPos = _pos;
+    _startingButtonHide = _buttonHide;
+    _endingIndex = index;
+    if (_reduceMotion || distance <= _positionTolerance) {
       _animationController.value = newPosition;
       return;
     }
-
-    setState(() {
-      _startingPos = _pos;
-      _endingIndex = index;
-    });
     _animationController.animateTo(
       newPosition,
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOut,
+      duration: Duration(
+        milliseconds: (distance * _length * 240).round().clamp(100, 320),
+      ),
+      curve: Curves.easeOutCubic,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final textDirection = Directionality.of(context);
+    final labelHeight = MediaQuery.textScalerOf(
+      context,
+    ).scale(11).clamp(_defaultLabelHeight, double.infinity);
+    final extraHeight = labelHeight - _defaultLabelHeight;
     final platform = Theme.of(context).platform;
     final bottomFactor = switch (platform) {
       TargetPlatform.iOS || TargetPlatform.macOS => 0.45,
@@ -244,7 +248,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
     final bottomCornerRadius = widget.edgeToEdge ? 0.0 : 26.0;
 
     return SizedBox(
-      height: _navTotalHeight,
+      height: _navTotalHeight + extraHeight,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxWidth = constraints.maxWidth;
@@ -256,7 +260,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: _navBarHeight,
+                height: _navBarHeight + extraHeight,
                 child: CustomPaint(
                   foregroundPainter: _CurvedLiquidNavBorderPainter(
                     startingLoc: _pos,
@@ -264,6 +268,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                     textDirection: textDirection,
                     bottomFactor: bottomFactor,
                     bottomCornerRadius: bottomCornerRadius,
+                    shoulders: !widget.isLight,
                     borderColor: borderColor,
                   ),
                   child: ClipPath(
@@ -273,6 +278,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                       textDirection: textDirection,
                       bottomFactor: bottomFactor,
                       bottomCornerRadius: bottomCornerRadius,
+                      shoulders: !widget.isLight,
                     ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -292,16 +298,49 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                 ),
               ),
               Positioned(
+                // Position the bubble where it is painted: a Transform inside
+                // an offscreen box would leave its raised half untappable.
+                bottom: _navBarHeight + extraHeight - 25 - _buttonHide * 80,
+                left: textDirection == TextDirection.rtl
+                    ? null
+                    : _pos * maxWidth,
+                right: textDirection == TextDirection.rtl
+                    ? _pos * maxWidth
+                    : null,
+                width: maxWidth / _length,
+                child: Center(
+                  child: IgnorePointer(
+                    ignoring:
+                        (_pos - widget.index / _length).abs() >
+                        _positionTolerance,
+                    child: GestureDetector(
+                      excludeFromSemantics:
+                          true, // represented by the labelled tab below
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onTap(widget.index),
+                      child: Opacity(
+                        opacity: (1 - _buttonHide).clamp(0.0, 1.0),
+                        child: _FloatingLiquidButton(
+                          icon: widget.items[_visibleButtonIndex].icon,
+                          isLight: widget.isLight,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: _navBarHeight,
+                height: _navBarHeight + extraHeight,
                 child: Row(
                   children: <Widget>[
                     for (var index = 0; index < widget.items.length; index++)
                       _CurvedLiquidNavItemWidget(
-                        onTap: _handleTap,
-                        onDoubleTap: widget.onDoubleTap,
+                        onTap: widget.onTap,
+                        selected: index == widget.index,
+                        labelHeight: labelHeight,
                         position: _pos,
                         length: _length,
                         index: index,
@@ -313,48 +352,6 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                   ],
                 ),
               ),
-              Positioned(
-                bottom: _navBarHeight - 105,
-                left: textDirection == TextDirection.rtl
-                    ? null
-                    : _pos * maxWidth,
-                right: textDirection == TextDirection.rtl
-                    ? _pos * maxWidth
-                    : null,
-                width: maxWidth / _length,
-                child: Center(
-                  child: Transform.translate(
-                    offset: Offset(0, (_buttonHide - 1) * 80),
-                    child: Opacity(
-                      opacity: (1 - _buttonHide).clamp(0.0, 1.0),
-                      child: _FloatingLiquidButton(
-                        icon: widget.items[_visibleButtonIndex].icon,
-                        isLight: widget.isLight,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: _navBarHeight - 25 - _buttonHide * 80,
-                left: textDirection == TextDirection.rtl
-                    ? null
-                    : _pos * maxWidth,
-                right: textDirection == TextDirection.rtl
-                    ? _pos * maxWidth
-                    : null,
-                width: maxWidth / _length,
-                child: Center(
-                  child: IgnorePointer(
-                    ignoring: _buttonHide > 0.05,
-                    child: _ActiveNavHitTarget(
-                      label: widget.items[_visibleButtonIndex].label,
-                      onDoubleTap: () =>
-                          widget.onDoubleTap(_visibleButtonIndex),
-                    ),
-                  ),
-                ),
-              ),
             ],
           );
         },
@@ -363,182 +360,46 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
   }
 }
 
-class _FloatingLiquidButton extends StatefulWidget {
+class _FloatingLiquidButton extends StatelessWidget {
   const _FloatingLiquidButton({required this.icon, required this.isLight});
 
   final IconData icon;
   final bool isLight;
 
   @override
-  State<_FloatingLiquidButton> createState() => _FloatingLiquidButtonState();
-}
-
-class _FloatingLiquidButtonState extends State<_FloatingLiquidButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController;
-  bool _reduceMotion = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3800),
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    if (reduceMotion == _reduceMotion) {
-      if (!reduceMotion && !_pulseController.isAnimating) {
-        _pulseController.repeat();
-      }
-      return;
-    }
-    _reduceMotion = reduceMotion;
-    if (reduceMotion) {
-      _pulseController
-        ..stop()
-        ..value = 0.35;
-    } else {
-      _pulseController.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulseController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: ClipOval(
-        child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, child) => CustomPaint(
-              painter: _ActiveNavPulsePainter(
-                progress: _pulseController.value,
-                edgeColor: AppColors.foreground(context),
-              ),
-              child: child,
-            ),
-            child: SizedBox.square(
-              dimension: 66,
-              child: Center(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: AppColors.liquidGradientFor(context),
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: widget.isLight ? 0.58 : 0.34,
-                      ),
-                      width: 1.2,
-                    ),
-                    boxShadow: <BoxShadow>[
-                      BoxShadow(
-                        color: AppColors.shadowFor(
-                          context,
-                        ).withValues(alpha: widget.isLight ? 0.12 : 0.24),
-                        blurRadius: 12,
-                        offset: const Offset(0, 7),
-                      ),
-                    ],
-                  ),
-                  child: SizedBox(
-                    width: 58,
-                    height: 58,
-                    child: Icon(widget.icon, color: Colors.white, size: 27),
-                  ),
-                ),
-              ),
-            ),
+    return ClipOval(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: AppColors.liquidGradientFor(context),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: isLight ? 0.58 : 0.34),
+            width: 1.2,
           ),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: AppColors.primaryFor(context).withValues(alpha: 0.34),
+              blurRadius: 18,
+              offset: const Offset(0, 9),
+            ),
+          ],
+        ),
+        child: SizedBox(
+          width: 58,
+          height: 58,
+          child: Icon(icon, color: Colors.white, size: 24),
         ),
       ),
     );
-  }
-}
-
-class _ActiveNavHitTarget extends StatefulWidget {
-  const _ActiveNavHitTarget({required this.label, required this.onDoubleTap});
-
-  final String label;
-  final VoidCallback onDoubleTap;
-
-  @override
-  State<_ActiveNavHitTarget> createState() => _ActiveNavHitTargetState();
-}
-
-class _ActiveNavHitTargetState extends State<_ActiveNavHitTarget> {
-  DateTime? _lastTapAt;
-
-  void _registerTap() {
-    final now = DateTime.now();
-    final previous = _lastTapAt;
-    if (previous != null &&
-        now.difference(previous) <= const Duration(milliseconds: 650)) {
-      _lastTapAt = null;
-      widget.onDoubleTap();
-      return;
-    }
-    _lastTapAt = now;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: true,
-      label: widget.label,
-      hint: 'Дважды нажмите, чтобы перейти в начало страницы',
-      child: ClipOval(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _registerTap,
-          child: const SizedBox.square(dimension: 66),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveNavPulsePainter extends CustomPainter {
-  const _ActiveNavPulsePainter({
-    required this.progress,
-    required this.edgeColor,
-  });
-
-  final double progress;
-  final Color edgeColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final pulse = 0.5 - math.cos(progress * math.pi * 2) * 0.5;
-    final edgePaint = Paint()
-      ..color = edgeColor.withValues(alpha: 0.10 + pulse * 0.13)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7 + pulse * 0.55;
-    canvas.drawCircle(center, 30.2 + pulse * 0.55, edgePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ActiveNavPulsePainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.edgeColor != edgeColor;
   }
 }
 
 class _CurvedLiquidNavItemWidget extends StatelessWidget {
   const _CurvedLiquidNavItemWidget({
     required this.onTap,
-    required this.onDoubleTap,
+    required this.selected,
+    required this.labelHeight,
     required this.position,
     required this.length,
     required this.index,
@@ -549,7 +410,8 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
   });
 
   final ValueChanged<int> onTap;
-  final ValueChanged<int> onDoubleTap;
+  final bool selected;
+  final double labelHeight;
   final double position;
   final int length;
   final int index;
@@ -563,17 +425,13 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
     return Expanded(
       child: Semantics(
         button: true,
-        selected:
-            (position - (1.0 / length * index)).abs() < _positionTolerance,
-        label: label,
+        selected: selected,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () => onTap(index),
-          onDoubleTap: () => onDoubleTap(index),
           child: Column(
             children: <Widget>[
               Expanded(
-                flex: 2,
                 child: _CurvedLiquidNavIcon(
                   position: position,
                   length: length,
@@ -582,7 +440,8 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
                   color: iconColor,
                 ),
               ),
-              Expanded(
+              SizedBox(
+                height: labelHeight,
                 child: Align(
                   alignment: Alignment.center,
                   child: Text(
@@ -630,7 +489,7 @@ class _CurvedLiquidNavIcon extends StatelessWidget {
       offset: Offset(0, difference < 1.0 / length ? verticalAlignment * 40 : 0),
       child: Opacity(
         opacity: opacity,
-        child: Center(child: Icon(icon, color: color, size: 25)),
+        child: Center(child: Icon(icon, color: color, size: 24)),
       ),
     );
   }
@@ -643,6 +502,7 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
     required this.textDirection,
     required this.bottomFactor,
     required this.bottomCornerRadius,
+    required this.shoulders,
   });
 
   final double startingLoc;
@@ -650,6 +510,7 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
   final TextDirection textDirection;
   final double bottomFactor;
   final double bottomCornerRadius;
+  final bool shoulders;
 
   @override
   Path getClip(Size size) {
@@ -660,6 +521,7 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
       textDirection: textDirection,
       bottomFactor: bottomFactor,
       bottomCornerRadius: bottomCornerRadius,
+      shoulders: shoulders,
     );
   }
 
@@ -669,7 +531,8 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
         oldClipper.itemsLength != itemsLength ||
         oldClipper.textDirection != textDirection ||
         oldClipper.bottomFactor != bottomFactor ||
-        oldClipper.bottomCornerRadius != bottomCornerRadius;
+        oldClipper.bottomCornerRadius != bottomCornerRadius ||
+        oldClipper.shoulders != shoulders;
   }
 }
 
@@ -680,6 +543,7 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
     required this.textDirection,
     required this.bottomFactor,
     required this.bottomCornerRadius,
+    required this.shoulders,
     required this.borderColor,
   });
 
@@ -688,6 +552,7 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
   final TextDirection textDirection;
   final double bottomFactor;
   final double bottomCornerRadius;
+  final bool shoulders;
   final Color borderColor;
 
   @override
@@ -699,6 +564,7 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
       textDirection: textDirection,
       bottomFactor: bottomFactor,
       bottomCornerRadius: bottomCornerRadius,
+      shoulders: shoulders,
     );
     final paint = Paint()
       ..color = borderColor
@@ -714,7 +580,8 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
         oldDelegate.textDirection != textDirection ||
         oldDelegate.bottomFactor != bottomFactor ||
         oldDelegate.bottomCornerRadius != bottomCornerRadius ||
-        oldDelegate.borderColor != borderColor;
+        oldDelegate.borderColor != borderColor ||
+        oldDelegate.shoulders != shoulders;
   }
 }
 
@@ -725,6 +592,7 @@ Path _buildCurvedNavPath({
   required TextDirection textDirection,
   required double bottomFactor,
   required double bottomCornerRadius,
+  required bool shoulders,
 }) {
   final span = 1.0 / itemsLength;
   final initialLoc = startingLoc + (span - _navCurveSpan) / 2;
@@ -733,9 +601,16 @@ Path _buildCurvedNavPath({
       : initialLoc;
   final bottomRadius = bottomCornerRadius;
 
+  final notchStart = size.width * (loc - .05);
+  final notchEnd = size.width * (loc + _navCurveSpan + .05);
+  final left = shoulders ? (notchStart * .58).clamp(0, 14).toDouble() : 0.0;
+  final right = shoulders
+      ? ((size.width - notchEnd) * .58).clamp(0, 22).toDouble()
+      : 0.0;
   return Path()
-    ..moveTo(0, 0)
-    ..lineTo(size.width * (loc - 0.05), 0)
+    ..moveTo(0, left)
+    ..quadraticBezierTo(0, 0, left, 0)
+    ..lineTo(notchStart, 0)
     ..cubicTo(
       size.width * (loc + _navCurveSpan * 0.2),
       size.height * 0.05,
@@ -752,7 +627,14 @@ Path _buildCurvedNavPath({
       size.width * (loc + _navCurveSpan + 0.05),
       0,
     )
-    ..lineTo(size.width, 0)
+    ..lineTo(size.width - right, 0)
+    ..quadraticBezierTo(
+      size.width - right * .46,
+      0,
+      size.width - right * .18,
+      right * .53,
+    )
+    ..quadraticBezierTo(size.width, right * .77, size.width, right)
     ..lineTo(size.width, size.height - bottomRadius)
     ..quadraticBezierTo(
       size.width,
@@ -762,7 +644,7 @@ Path _buildCurvedNavPath({
     )
     ..lineTo(bottomRadius, size.height)
     ..quadraticBezierTo(0, size.height, 0, size.height - bottomRadius)
-    ..lineTo(0, 0)
+    ..lineTo(0, left)
     ..close();
 }
 
@@ -771,4 +653,224 @@ class _QDoneNavItem {
 
   final IconData icon;
   final String label;
+}
+
+/// Replaces a single bar only when it is below the screen; no double-hit
+/// regions or simultaneous old/new navigators. Further picks coalesce.
+class _DockLift extends StatefulWidget {
+  const _DockLift({required this.style, required this.navigationShell});
+  final DockStyle style;
+  final StatefulNavigationShell navigationShell;
+  @override
+  State<_DockLift> createState() => _DockLiftState();
+}
+
+class _DockLiftState extends State<_DockLift>
+    with SingleTickerProviderStateMixin {
+  late DockStyle shown = widget.style;
+  late final AnimationController lift =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 145),
+        reverseDuration: const Duration(milliseconds: 200),
+      )..addStatusListener((s) {
+        if (s == AnimationStatus.completed) {
+          setState(() => shown = widget.style);
+          lift.reverse();
+        }
+      });
+  bool reduce = false;
+  void sync() {
+    if (reduce) {
+      lift.stop();
+      lift.value = 0;
+      shown = widget.style;
+    } else if (shown != widget.style) {
+      lift.forward();
+    } else if (lift.status == AnimationStatus.forward) {
+      lift.reverse();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_DockLift old) {
+    super.didUpdateWidget(old);
+    if (old.style != widget.style) sync();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce) sync();
+  }
+
+  @override
+  void dispose() {
+    lift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: SlideTransition(
+      position: Tween<Offset>(
+        begin: Offset.zero,
+        end: const Offset(0, 1.08),
+      ).chain(CurveTween(curve: Curves.easeInOutCubic)).animate(lift),
+      child: _LiquidQDoneNavigation(
+        navigationShell: widget.navigationShell,
+        style: shown,
+      ),
+    ),
+  );
+}
+
+class _BenchDock extends StatelessWidget {
+  const _BenchDock({
+    required this.items,
+    required this.index,
+    required this.style,
+    required this.onTap,
+  });
+  final List<_QDoneNavItem> items;
+  final int index;
+  final DockStyle style;
+  final ValueChanged<int> onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    final keys = style == DockStyle.tabs;
+    final glass = style == DockStyle.frost;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    final row = Material(
+      color: glass ? t.navBar.withValues(alpha: .82) : t.navBar,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: t.navBorder)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 7),
+          child: Row(
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Semantics(
+                      selected: i == index,
+                      button: true,
+                      label: items[i].label,
+                      onTap: () => onTap(i),
+                      child: ExcludeSemantics(
+                        child: Tooltip(
+                          message: items[i].label,
+                          excludeFromSemantics: true,
+                          child: InkWell(
+                            onTap: () => onTap(i),
+                            borderRadius: BorderRadius.circular(
+                              glass ? 28 : 10,
+                            ),
+                            child: AnimatedContainer(
+                              duration: duration,
+                              curve: Curves.easeOutCubic,
+                              constraints: BoxConstraints(
+                                minHeight: glass ? 50 : 60,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              decoration: BoxDecoration(
+                                color: (keys || glass) && i == index
+                                    ? t.primary.withValues(
+                                        alpha: glass ? .20 : .15,
+                                      )
+                                    : keys
+                                    ? t.elevatedSurface
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(
+                                  glass ? 28 : 10,
+                                ),
+                                border: keys
+                                    ? Border(
+                                        top: BorderSide(
+                                          color: i == index
+                                              ? t.primary
+                                              : t.line,
+                                        ),
+                                        bottom: BorderSide(
+                                          color: i == index
+                                              ? t.primary
+                                              : t.line,
+                                          width: i == index ? 1 : 3,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AnimatedSlide(
+                                    duration: duration,
+                                    offset: keys && i == index
+                                        ? const Offset(0, .055)
+                                        : Offset.zero,
+                                    child: Icon(
+                                      items[i].icon,
+                                      size: 24,
+                                      color: i == index ? t.primary : t.subdued,
+                                    ),
+                                  ),
+                                  if (!glass) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      items[i].label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: AppFonts.text,
+                                        fontSize: 11,
+                                        height: 1,
+                                        fontWeight: FontWeight.w800,
+                                        color: t.foreground,
+                                      ),
+                                    ),
+                                  ],
+                                  if (!keys && !glass)
+                                    AnimatedContainer(
+                                      duration: duration,
+                                      curve: Curves.easeOutCubic,
+                                      margin: const EdgeInsets.only(top: 5),
+                                      width: i == index ? 27 : 5,
+                                      height: 2,
+                                      decoration: BoxDecoration(
+                                        color: i == index ? t.primary : t.line,
+                                        borderRadius: BorderRadius.circular(1),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // Bound the glass filter to the short dock. Disable its GPU pass when
+    // accessible navigation is requested; the translucent fill still reads.
+    if (!glass || MediaQuery.disableAnimationsOf(context)) return row;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+        child: row,
+      ),
+    );
+  }
 }

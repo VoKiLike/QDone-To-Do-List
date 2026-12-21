@@ -50,7 +50,12 @@ class BackupFileService {
       '${exportDirectory.path}${Platform.pathSeparator}'
       '${fileName ?? _backupFileName(DateTime.now())}',
     );
-    await file.writeAsString(content);
+    // Read-back or process recovery must never see a partially written .json.
+    final tmp = File(
+      '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
+    await tmp.writeAsString(content, flush: true);
+    await tmp.rename(file.path);
     return file.path;
   }
 

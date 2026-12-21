@@ -1,18 +1,23 @@
+import 'package:qdone/core/widgets/qdone_close_button.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_actions.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/core/theme/app_colors.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/widgets/modal_glass_surface.dart';
-import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
-import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/services/reminder_time_factory.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_checklist.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
-import 'package:uuid/uuid.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_surface.dart';
 
 class TaskFormSheet extends StatefulWidget {
   const TaskFormSheet({
@@ -20,24 +25,26 @@ class TaskFormSheet extends StatefulWidget {
     this.initialTask,
     this.initialDate,
     this.initialTime,
+    this.defaultReminderMinutes = 15,
     this.notificationsEnabled = true,
+    this.notificationService,
     required this.onSubmit,
   });
 
   final Task? initialTask;
   final DateTime? initialDate;
   final TimeOfDay? initialTime;
+  final int defaultReminderMinutes;
   final bool notificationsEnabled;
+  final NotificationService? notificationService;
   final Future<void> Function(TaskFormValue value) onSubmit;
 
   @override
   State<TaskFormSheet> createState() => _TaskFormSheetState();
 }
 
-class _TaskFormSheetState extends State<TaskFormSheet> {
-  static const _maxSubtasks = 15;
-
-  final Uuid _uuid = const Uuid();
+class _TaskFormSheetState extends State<TaskFormSheet>
+    with WidgetsBindingObserver {
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _customCategoryController;
@@ -48,28 +55,41 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
   late TaskCategory _category;
   late bool _customCategoryEnabled;
   late bool _reminderEnabled;
-  late int _reminderLeadValue;
-  late RecurrenceIntervalUnit _reminderLeadUnit;
-  late bool _secondReminderEnabled;
-  late int _secondReminderLeadValue;
-  late RecurrenceIntervalUnit _secondReminderLeadUnit;
+  late int _leadMinutes;
+  int? _secondMinutes;
+  bool _remindersTouched = false;
+  bool _replaceLegacyReminders = false;
+  bool _checkingPermissions = false;
+  NotificationCapabilityStatus? _capability;
+  String? _permissionError;
+  final _titleFocus = FocusNode();
+  final _formScroll = ScrollController();
   late RecurrenceType _recurrenceType;
   late int _recurrenceInterval;
   late RecurrenceIntervalUnit _recurrenceIntervalUnit;
   late final List<TimeOfDay> _timesOfDay;
-  late final List<_SubtaskDraft> _subtaskDrafts;
+  late List<TaskSubtask> _subtasks;
+  final _checklistPanel = GlobalKey();
+  final _deadlinePanel = GlobalKey();
+  bool _showMissingSubtask = false;
+  String? _saveError;
   bool _saving = false;
+  bool _awaitingPastDeadline = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final task = widget.initialTask;
+    final proposed = DateTime.now().add(const Duration(minutes: 30));
+    _subtasks = [...?task?.subtasks];
     _titleController = TextEditingController(text: task?.title ?? '');
     _descriptionController = TextEditingController(
       text: task?.description ?? '',
     );
-    _date = task?.dueDate ?? widget.initialDate ?? DateTime.now();
-    _time = task?.dueTime ?? widget.initialTime ?? TimeOfDay.now();
+    _date = task?.dueDate ?? widget.initialDate ?? proposed;
+    _time =
+        task?.dueTime ?? widget.initialTime ?? TimeOfDay.fromDateTime(proposed);
     _priority = task?.priority ?? TaskPriority.medium;
     _energy = task?.energyLevel ?? EnergyLevel.medium;
     _category = task?.category ?? TaskFormCategories.personal;
@@ -77,372 +97,588 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
     _customCategoryController = TextEditingController(
       text: _customCategoryEnabled ? _category.name : '',
     );
-    final reminderOffsets = _initialReminderOffsets(task);
     _reminderEnabled =
-        task?.reminders.any((reminder) => reminder.isEnabled) ??
-        widget.notificationsEnabled;
-    final firstReminderOffset = reminderOffsets.first;
-    _reminderLeadValue = firstReminderOffset.$1;
-    _reminderLeadUnit = firstReminderOffset.$2;
-    _secondReminderEnabled = reminderOffsets.length > 1;
-    final secondReminderOffset = reminderOffsets.length > 1
-        ? reminderOffsets[1]
-        : _splitReminderOffset(_reminderOffsetMinutes == 0 ? 15 : 0);
-    _secondReminderLeadValue = secondReminderOffset.$1;
-    _secondReminderLeadUnit = secondReminderOffset.$2;
+        task?.reminders.any((r) => r.isEnabled) ?? widget.notificationsEnabled;
+    final offsets = task == null
+        ? <int>[]
+        : [
+            for (final r in task.reminders)
+              task.dueDateTime.difference(r.dateTime).inMinutes,
+          ];
+    _leadMinutes = offsets.isEmpty
+        ? widget.defaultReminderMinutes
+        : offsets.first;
+    _secondMinutes = offsets.length > 1 ? offsets[1] : null;
+    if (_reminderEnabled) unawaited(_checkPermissions());
     final recurrenceRule = task?.recurrenceRule;
     _recurrenceType = recurrenceRule?.type ?? RecurrenceType.none;
     _recurrenceInterval = (recurrenceRule?.interval ?? 1).clamp(1, 999).toInt();
     _recurrenceIntervalUnit =
         recurrenceRule?.intervalUnit ?? RecurrenceIntervalUnit.days;
-    _timesOfDay = <TimeOfDay>[...?recurrenceRule?.timesOfDay];
-    _subtaskDrafts =
-        task?.subtasks
-            .map(
-              (subtask) => _SubtaskDraft(
-                id: subtask.id,
-                controller: TextEditingController(text: subtask.title),
-                isCompleted: subtask.isCompleted,
-                completedAt: subtask.completedAt,
-              ),
-            )
-            .toList() ??
-        <_SubtaskDraft>[];
+    _timesOfDay = <TimeOfDay>{
+      ...?recurrenceRule?.timesOfDay,
+    }.where((t) => t != _time).toList();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _titleFocus.dispose();
+    _formScroll.dispose();
     _titleController.dispose();
     _descriptionController.dispose();
     _customCategoryController.dispose();
-    for (final draft in _subtaskDrafts) {
-      draft.controller.dispose();
-    }
     super.dispose();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _reminderEnabled) {
+      unawaited(_checkPermissions());
+    }
+  }
+
+  Future<void> _checkPermissions([Future<bool> Function()? request]) async {
+    final service = widget.notificationService;
+    if (service == null || _checkingPermissions) return;
+    _checkingPermissions = true;
+    try {
+      final granted = await request?.call();
+      final capability = await service.capabilityStatus();
+      if (mounted) {
+        setState(() {
+          _capability = capability;
+          _permissionError = granted == false
+              ? 'Доступ не изменился. Проверьте разрешения QDone Preview в настройках Android.'
+              : null;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _permissionError = 'Не удалось проверить разрешения Android.',
+        );
+      }
+    } finally {
+      _checkingPermissions = false;
+    }
+  }
+
+  bool get _hasComplexReminders {
+    final task = widget.initialTask;
+    if (task == null || _replaceLegacyReminders) return false;
+    return task.reminders.length > 2 ||
+        task.reminders.any(
+          (r) =>
+              !r.isEnabled ||
+              task.dueDateTime.difference(r.dateTime).isNegative ||
+              task.dueDateTime.difference(r.dateTime).inMinutes > 525600,
+        );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
-    final title = widget.initialTask == null
-        ? 'Новая задача'
-        : 'Изменить задачу';
-    return ModalGlassSurface(
-      borderRadius: 34,
-      padding: EdgeInsets.zero,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const SizedBox(height: 10),
-            Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: AppColors.secondaryFor(context).withValues(alpha: 0.24),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-              child: _SheetHeader(
-                title: title,
-                isSaving: _saving,
-                onClose: () async {
-                  await TaskHaptics.tap();
-                  if (context.mounted) {
-                    QDoneModalPresenter.close(context);
-                  }
-                },
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      _FormPanel(
-                        icon: Icons.edit_note_rounded,
-                        title: 'Содержание',
-                        child: Column(
-                          children: <Widget>[
-                            _TaskTextField(
-                              controller: _titleController,
-                              label: 'Название',
-                              icon: Icons.title_rounded,
-                              textInputAction: TextInputAction.next,
-                            ),
-                            const SizedBox(height: 12),
-                            _TaskTextField(
-                              controller: _descriptionController,
-                              label: 'Описание',
-                              icon: Icons.notes_rounded,
-                              minLines: 3,
-                              maxLines: 5,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _FormPanel(
-                        icon: Icons.checklist_rounded,
-                        title: 'Подзадачи',
-                        child: _SubtaskEditor(
-                          drafts: _subtaskDrafts,
-                          canAdd: _subtaskDrafts.length < _maxSubtasks,
-                          onAdd: _addSubtask,
-                          onRemove: _removeSubtask,
-                          onToggle: _toggleSubtaskDraft,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _FormPanel(
-                        icon: Icons.event_available_rounded,
-                        title: 'Срок',
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: TaskFormPickerButton(
-                                icon: Icons.calendar_today_rounded,
-                                label:
-                                    '${_date.day.toString().padLeft(2, '0')}.${_date.month.toString().padLeft(2, '0')}.${_date.year}',
-                                onTap: _pickDate,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TaskFormPickerButton(
-                                icon: Icons.schedule_rounded,
-                                label: _time.format(context),
-                                onTap: _pickTime,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _FormPanel(
-                        icon: Icons.tune_rounded,
-                        title: 'Параметры',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            TaskFormSegment<TaskPriority>(
-                              label: 'Приоритет',
-                              value: _priority,
-                              values: TaskPriority.values,
-                              itemLabel: (value) => value.label,
-                              onChanged: (value) =>
-                                  setState(() => _priority = value),
-                            ),
-                            const SizedBox(height: 16),
-                            TaskFormSegment<EnergyLevel>(
-                              label: 'Энергия',
-                              value: _energy,
-                              values: EnergyLevel.values,
-                              itemLabel: (value) => value.label,
-                              onChanged: (value) =>
-                                  setState(() => _energy = value),
-                            ),
-                            const SizedBox(height: 16),
-                            TaskFormCategorySelector(
-                              selected: _category,
-                              customEnabled: _customCategoryEnabled,
-                              customController: _customCategoryController,
-                              onPresetSelected: (category) => setState(() {
-                                _category = category;
-                                _customCategoryEnabled = false;
-                              }),
-                              onCustomSelected: () => setState(() {
-                                _customCategoryEnabled = true;
-                                _category = _customCategory();
-                              }),
-                              onCustomChanged: (_) => setState(() {
-                                if (_customCategoryEnabled) {
-                                  _category = _customCategory();
-                                }
-                              }),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _FormPanel(
-                        icon: Icons.notifications_active_rounded,
-                        title: 'Автоматизация',
-                        child: Column(
-                          children: <Widget>[
-                            NeonSwitchTile(
-                              icon: Icons.notifications_active_rounded,
-                              title: 'Напоминание',
-                              subtitle: 'Локальное уведомление для этой задачи',
-                              value: _reminderEnabled,
-                              onChanged: (value) async {
-                                await TaskHaptics.tap();
-                                if (mounted) {
-                                  setState(() => _reminderEnabled = value);
-                                }
-                              },
-                            ),
-                            if (_reminderEnabled) ...<Widget>[
-                              const SizedBox(height: 14),
-                              TaskFormReminderTimingEditor(
-                                title: 'Первое напоминание',
-                                value: _reminderLeadValue,
-                                unit: _reminderLeadUnit,
-                                onPresetSelected: _setFirstReminderOffset,
-                                onValueChanged: (value) =>
-                                    setState(() => _reminderLeadValue = value),
-                                onUnitChanged: (unit) =>
-                                    setState(() => _reminderLeadUnit = unit),
-                              ),
-                              const SizedBox(height: 14),
-                              NeonSwitchTile(
-                                icon: Icons.notification_add_rounded,
-                                title: 'Второе напоминание',
-                                subtitle:
-                                    'Дополнительный сигнал, например за день и затем в срок',
-                                value: _secondReminderEnabled,
-                                onChanged: (value) async {
-                                  await TaskHaptics.tap();
-                                  if (mounted) {
-                                    setState(() {
-                                      _secondReminderEnabled = value;
-                                      if (value &&
-                                          _secondReminderOffsetMinutes ==
-                                              _reminderOffsetMinutes) {
-                                        _setSecondReminderOffsetState(
-                                          _reminderOffsetMinutes == 0 ? 15 : 0,
-                                        );
-                                      }
-                                    });
-                                  }
-                                },
-                              ),
-                              if (_secondReminderEnabled) ...<Widget>[
-                                const SizedBox(height: 14),
-                                TaskFormReminderTimingEditor(
-                                  title: 'Время второго напоминания',
-                                  value: _secondReminderLeadValue,
-                                  unit: _secondReminderLeadUnit,
-                                  onPresetSelected: _setSecondReminderOffset,
-                                  onValueChanged: (value) => setState(
-                                    () => _secondReminderLeadValue = value,
-                                  ),
-                                  onUnitChanged: (unit) => setState(
-                                    () => _secondReminderLeadUnit = unit,
-                                  ),
-                                ),
-                                if (_hasDuplicateReminderOffsets) ...<Widget>[
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.info_outline_rounded,
-                                        size: 17,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.error,
-                                      ),
-                                      const SizedBox(width: 7),
-                                      Expanded(
-                                        child: Text(
-                                          'Выберите разное время для первого и второго напоминания.',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.error,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ],
-                            const SizedBox(height: 16),
-                            TaskFormSegment<RecurrenceType>(
-                              label: 'Повтор',
-                              value: _recurrenceType,
-                              values: RecurrenceType.values,
-                              itemLabel: (value) => value == RecurrenceType.none
-                                  ? 'Выкл.'
-                                  : value.label,
-                              onChanged: (value) =>
-                                  setState(() => _recurrenceType = value),
-                            ),
-                            if (_recurrenceType ==
-                                RecurrenceType.custom) ...<Widget>[
-                              const SizedBox(height: 14),
-                              TaskFormIntervalEditor(
-                                value: _recurrenceInterval,
-                                unit: _recurrenceIntervalUnit,
-                                onValueChanged: (value) =>
-                                    setState(() => _recurrenceInterval = value),
-                                onUnitChanged: (unit) => setState(
-                                  () => _recurrenceIntervalUnit = unit,
-                                ),
-                              ),
-                            ],
-                            if (_recurrenceType !=
-                                RecurrenceType.none) ...<Widget>[
-                              const SizedBox(height: 14),
-                              TaskFormMultipleTimesEditor(
-                                times: _timesOfDay,
-                                onAdd: _addRepeatTime,
-                                onRemove: (time) =>
-                                    setState(() => _timesOfDay.remove(time)),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 54,
-                        child: NeonActionButton(
-                          onPressed: _saving ? null : _handleSubmitTap,
-                          isLoading: _saving,
-                          style: NeonControlStyle.primary,
-                          fullWidth: true,
-                          icon: _saving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.done_rounded),
-                          label: Text(
-                            widget.initialTask == null
-                                ? 'Создать задачу'
-                                : 'Сохранить изменения',
+    final t = AppColors.tokens(context);
+    final creating = widget.initialTask == null;
+    final text = Theme.of(context).textTheme;
+    final base = UnderlineInputBorder(
+      borderRadius: BorderRadius.zero,
+      borderSide: BorderSide(color: t.line),
+    );
+    // Flutter 3.38 InputDecorator reads ThemeData (not a nested InputDecorationTheme).
+    return Theme(
+      data: Theme.of(context).copyWith(
+        inputDecorationTheme: Theme.of(context).inputDecorationTheme.copyWith(
+          filled: false,
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 10,
+            horizontal: 2,
+          ),
+          border: base,
+          enabledBorder: base,
+          focusedBorder: base.copyWith(
+            borderSide: BorderSide(color: t.primary, width: 2),
+          ),
+        ),
+      ),
+      child: ModalGlassSurface(
+        borderRadius: 22,
+        padding: EdgeInsets.zero,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .92,
+          ),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              // A fixed footer on a short screen would hide the field and keyboard.
+              final inline =
+                  bounds.maxHeight < 380 ||
+                  (bounds.maxHeight < 520 &&
+                      MediaQuery.textScalerOf(context).scale(16) > 24);
+              final save = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_saveError != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _saveError!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
                           ),
                         ),
                       ),
-                    ],
+                    ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.primary,
+                      foregroundColor: t.isLight
+                          ? t.accentForeground
+                          : t.canvas,
+                      shape: QDoneShape.adapt(
+                        context,
+                        monochrome: taskControlShape,
+                        radius: 17,
+                        cut: 20,
+                      ),
+                      minimumSize: const Size(48, 52),
+                    ),
+                    onPressed: _saving ? null : _handleSubmitTap,
+                    icon: _saving
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            creating ? Icons.add_rounded : Icons.done_rounded,
+                          ),
+                    label: Text(
+                      creating ? 'Создать задачу' : 'Сохранить изменения',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
+                ],
+              );
+              return SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 8, 8, 4),
+                      child: Row(
+                        children: [
+                          Container(width: 4, height: 24, color: t.primary),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Semantics(
+                              header: true,
+                              child: Text(
+                                creating ? 'Новая задача' : 'Изменить задачу',
+                                style: text.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          QDoneCloseButton(
+                            tooltip: 'Закрыть',
+                            onPressed: _saving
+                                ? null
+                                : () => QDoneModalPresenter.close(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: t.line),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        controller: _formScroll,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextField(
+                              controller: _titleController,
+                              focusNode: _titleFocus,
+                              textCapitalization: TextCapitalization.sentences,
+                              textInputAction: TextInputAction.next,
+                              style: text.titleLarge,
+                              maxLines: 2,
+                              minLines: 1,
+                              decoration: const InputDecoration(
+                                labelText: 'Название',
+                                hintText: 'Что нужно сделать?',
+                              ),
+                            ),
+                            TextField(
+                              controller: _descriptionController,
+                              minLines: 1,
+                              maxLines: 6,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: const InputDecoration(
+                                labelText: 'Описание',
+                                hintText: 'Необязательно',
+                              ),
+                            ),
+                            _deadline(context),
+                            _checklist(context),
+                            _parameters(context),
+                            _schedule(context),
+                            _notifications(context),
+                            if (inline) ...[const SizedBox(height: 10), save],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (!inline)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+                        child: save,
+                      ),
+                  ],
                 ),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
       ),
     );
+  }
+
+  Widget _deadline(BuildContext context) {
+    final fmtDate = MaterialLocalizations.of(context).formatCompactDate;
+    return _FormSection(
+      key: _deadlinePanel,
+      title: 'Срок',
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final dateButton = TaskFormPickerButton(
+            icon: Icons.calendar_today_rounded,
+            label: fmtDate(_date),
+            hint: 'Выбрать дату',
+            onTap: _pickDate,
+          );
+          final timeButton = TaskFormPickerButton(
+            icon: Icons.schedule_rounded,
+            label: _time.format(context),
+            hint: 'Выбрать время',
+            onTap: _pickTime,
+          );
+          if (MediaQuery.textScalerOf(context).scale(14) > 22 ||
+              c.maxWidth < 245) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [dateButton, const SizedBox(height: 6), timeButton],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 3, child: dateButton),
+              const SizedBox(width: 8),
+              Expanded(flex: 2, child: timeButton),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _checklist(BuildContext context) {
+    return _FormSection(
+      key: _checklistPanel,
+      title: 'Подзадачи',
+      child: TaskChecklistEditor(
+        items: _subtasks,
+        validate: _showMissingSubtask,
+        readOnly:
+            _saving ||
+            (widget.initialTask?.isCompleted ?? false) ||
+            (widget.initialTask?.isArchived ?? false),
+        onChanged: (items) => _subtasks = items,
+      ),
+    );
+  }
+
+  Widget _parameters(BuildContext context) {
+    return _FormSection(
+      title: 'Параметры',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TaskFormScale<TaskPriority>(
+            label: 'Приоритет',
+            value: _priority,
+            values: TaskPriority.values,
+            itemLabel: (v) => v.label,
+            onChanged: (v) => setState(() => _priority = v),
+          ),
+          TaskFormScale<EnergyLevel>(
+            label: 'Энергия',
+            value: _energy,
+            values: EnergyLevel.values,
+            itemLabel: (v) => ['Низкая', 'Средняя', 'Высокая'][v.index],
+            onChanged: (v) => setState(() => _energy = v),
+          ),
+          TaskFormCategorySelector(
+            selected: _category,
+            customEnabled: _customCategoryEnabled,
+            customController: _customCategoryController,
+            onPresetSelected: (v) => setState(() {
+              _category = v;
+              _customCategoryEnabled = false;
+            }),
+            onCustomSelected: () =>
+                setState(() => _customCategoryEnabled = true),
+            onCustomChanged: (_) {},
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _schedule(BuildContext context) {
+    final fmtDate = MaterialLocalizations.of(context).formatCompactDate;
+    final text = Theme.of(context).textTheme;
+    final t = AppColors.tokens(context);
+    return _FormSection(
+      title: 'Расписание',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TaskFormSelect<RecurrenceType>(
+            key: const ValueKey('task-repeat'),
+            title: 'Повтор задачи',
+            icon: Icons.repeat_rounded,
+            value: _recurrenceType,
+            options: RecurrenceType.values,
+            label: (v) => v.label,
+            onChanged: (v) => setState(() => _recurrenceType = v),
+          ),
+          if (_recurrenceType == RecurrenceType.custom)
+            TaskFormIntervalEditor(
+              value: _recurrenceInterval,
+              unit: _recurrenceIntervalUnit,
+              onValueChanged: (v) => setState(() => _recurrenceInterval = v),
+              onUnitChanged: (v) => setState(() => _recurrenceIntervalUnit = v),
+            ),
+          if (_usesFixedTimes)
+            TaskFormMultipleTimesEditor(
+              times: _timesOfDay,
+              onAdd: _addRepeatTime,
+              onRemove: (time) => setState(() => _timesOfDay.remove(time)),
+            ),
+          if (_recurrenceType != RecurrenceType.none)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                _usesFixedTimes
+                    ? 'Время: ${_effectiveRecurrenceTimes.map((v) => v.format(context)).join(', ')}'
+                    : 'Отсчёт интервала: ${fmtDate(_date)}, ${_time.format(context)}',
+                style: text.bodySmall?.copyWith(color: t.subdued),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _notifications(BuildContext context) {
+    final fmtDate = MaterialLocalizations.of(context).formatCompactDate;
+    final text = Theme.of(context).textTheme;
+    final t = AppColors.tokens(context);
+    final now = DateTime.now();
+    final due = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      _time.hour,
+      _time.minute,
+    );
+    return _FormSection(
+      title: 'Уведомления',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Напомнить о задаче'),
+            value: _reminderEnabled,
+            onChanged: (v) {
+              setState(() {
+                if (v &&
+                    _hasComplexReminders &&
+                    !widget.initialTask!.reminders.any((r) => r.isEnabled)) {
+                  _replaceLegacyReminders = true;
+                  _leadMinutes = widget.defaultReminderMinutes;
+                  _secondMinutes = null;
+                }
+                _reminderEnabled = v;
+                _remindersTouched = true;
+              });
+              if (v) unawaited(_checkPermissions());
+            },
+          ),
+          if (_reminderEnabled) ...[
+            if (_hasComplexReminders) ...[
+              Text(
+                'Сохранено напоминаний: ${widget.initialTask!.reminders.length}. При переносе их интервалы и состояние сохранятся.',
+              ),
+              for (final r in widget.initialTask!.reminders)
+                Text(
+                  '${fmtDate(r.dateTime)}, ${TimeOfDay.fromDateTime(r.dateTime).format(context)} · ${r.isEnabled ? 'вкл.' : 'выкл.'}',
+                  style: text.bodySmall,
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() {
+                    _replaceLegacyReminders = true;
+                    _remindersTouched = true;
+                    _leadMinutes = widget.defaultReminderMinutes;
+                    _secondMinutes = null;
+                  }),
+                  child: const Text('Задать новые интервалы вместо этих'),
+                ),
+              ),
+            ] else ...[
+              TaskFormOffset(
+                key: const ValueKey('first-reminder'),
+                minutes: _leadMinutes,
+                onChanged: (v) => setState(() {
+                  _leadMinutes = v;
+                  _remindersTouched = true;
+                }),
+              ),
+              if (_secondMinutes != null) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Ещё одно напоминание',
+                        style: text.titleSmall,
+                      ),
+                    ),
+                    QDoneCloseButton(
+                      tooltip: 'Убрать второе напоминание',
+                      onPressed: () => setState(() {
+                        _secondMinutes = null;
+                        _remindersTouched = true;
+                      }),
+                    ),
+                  ],
+                ),
+                TaskFormOffset(
+                  key: const ValueKey('second-reminder'),
+                  minutes: _secondMinutes!,
+                  onChanged: (v) => setState(() {
+                    _secondMinutes = v;
+                    _remindersTouched = true;
+                  }),
+                ),
+              ] else
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TaskFormAddAction(
+                    onPressed: () => setState(() {
+                      _secondMinutes = _leadMinutes == 0 ? 15 : 0;
+                      _remindersTouched = true;
+                    }),
+                    icon: Icons.add_alarm_rounded,
+                    label: 'Добавить второе напоминание',
+                  ),
+                ),
+              Text(
+                _preview(due, now),
+                style: text.bodySmall?.copyWith(color: t.subdued),
+              ),
+            ],
+            if (!widget.notificationsEnabled)
+              const Text(
+                'Уведомления выключены в QDone. Включите их в меню приложения: расписание сохранится.',
+              )
+            else if (_capability != null &&
+                !_capability!.notificationsEnabled) ...[
+              Text(
+                _capability!.postPermissionEnabled
+                    ? 'Канал «Задачи QDONE» выключен в Android. Включите его, чтобы получать сигналы.'
+                    : 'Android блокирует уведомления QDone. Задача сохранится, но уведомление не появится.',
+              ),
+              Wrap(
+                children: [
+                  if (!_capability!.postPermissionEnabled)
+                    TextButton(
+                      onPressed: () => _checkPermissions(
+                        widget.notificationService!.requestPermissions,
+                      ),
+                      child: const Text('Разрешить уведомления'),
+                    ),
+                  TextButton(
+                    onPressed: () => _checkPermissions(
+                      widget
+                          .notificationService!
+                          .openAndroidNotificationSettings,
+                    ),
+                    child: const Text('Настройки Android'),
+                  ),
+                ],
+              ),
+            ] else if (_capability != null &&
+                !_capability!.exactAlarmsEnabled) ...[
+              const Text(
+                'Без точных сигналов Android может отложить уведомление.',
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => _checkPermissions(
+                    widget.notificationService!.requestExactAlarmPermission,
+                  ),
+                  child: const Text('Разрешить точное время'),
+                ),
+              ),
+            ],
+            if (_permissionError != null)
+              Text(_permissionError!, style: text.bodySmall),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _preview(DateTime due, DateTime now) {
+    final offsets = {_leadMinutes, ?_secondMinutes};
+    if (_recurrenceType != RecurrenceType.none) {
+      return 'Для каждого повтора: ${offsets.map(TaskFormOffset.label).map((s) => s.toLowerCase()).join(' и ')}.';
+    }
+    final times = _reminderTimes(due, now: now)..sort();
+    if (times.isEmpty) {
+      return 'Срок прошёл. Измените дату или время, чтобы получить напоминание.';
+    }
+    return 'В расписании: ${times.map((at) => "${at.day.toString().padLeft(2, '0')}.${at.month.toString().padLeft(2, '0')} в ${TimeOfDay.fromDateTime(at).format(context)}").join(' и ')}.';
+  }
+
+  List<DateTime> _reminderTimes(DateTime due, {DateTime? now}) {
+    if (!_reminderEnabled) return [];
+    final offsets = {_leadMinutes, ?_secondMinutes};
+    // Keep an offset template for repeats even when the first event is past.
+    if (_recurrenceType != RecurrenceType.none) {
+      return [for (final n in offsets) due.subtract(Duration(minutes: n))];
+    }
+    return {
+      for (final n in offsets)
+        ...buildDefaultReminderTimes(
+          dueDateTime: due,
+          enabled: true,
+          defaultReminderMinutes: n,
+          now: now,
+        ),
+    }.toList();
   }
 
   Future<void> _pickDate() async {
@@ -450,8 +686,8 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
       context: context,
       useRootNavigator: false,
       initialDate: _date,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 4)),
+      firstDate: _date.isBefore(DateTime(2000)) ? _date : DateTime(2000),
+      lastDate: _date.isAfter(DateTime(2200)) ? _date : DateTime(2200),
     );
     if (picked != null && mounted) {
       setState(() => _date = picked);
@@ -459,60 +695,112 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      useRootNavigator: false,
-      initialTime: _time,
-    );
+    final picked = await showTaskTimePicker(context, _time);
     if (picked != null && mounted) {
-      setState(() => _time = picked);
+      setState(() {
+        _time = picked;
+        _timesOfDay.remove(picked);
+      });
     }
   }
 
   Future<void> _addRepeatTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      useRootNavigator: false,
-      initialTime: TimeOfDay.now(),
-    );
+    final picked = await showTaskTimePicker(context, TimeOfDay.now());
     if (picked != null && mounted) {
+      if (picked == _time || _timesOfDay.contains(picked)) return;
       setState(() => _timesOfDay.add(picked));
     }
   }
 
   Future<void> _handleSubmitTap() async {
-    await TaskHaptics.tap();
+    unawaited(TaskHaptics.tap());
     FocusManager.instance.primaryFocus?.unfocus();
     await _submit();
   }
 
   Future<void> _submit() async {
-    if (_saving) {
-      return;
-    }
+    if (_saving || _awaitingPastDeadline) return;
     if (_titleController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Введите название задачи')));
+      setState(() => _saveError = 'Введите название задачи');
+      _titleFocus.requestFocus();
+      if (_formScroll.hasClients) _formScroll.jumpTo(0);
       return;
     }
-    if (_hasDuplicateReminderOffsets) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Первое и второе напоминания должны отличаться'),
-        ),
+    if (_recurrenceType == RecurrenceType.custom && _recurrenceInterval < 1) {
+      setState(() => _saveError = 'Укажите интервал повтора от 1 до 999.');
+      return;
+    }
+    if (_reminderEnabled &&
+        !_hasComplexReminders &&
+        _secondMinutes == _leadMinutes) {
+      setState(
+        () => _saveError = 'Выберите разное время для двух напоминаний.',
       );
       return;
     }
-    setState(() => _saving = true);
+    if (_subtasks.any((step) => step.title.trim().isEmpty)) {
+      setState(() => _showMissingSubtask = true);
+      final panel = _checklistPanel.currentContext;
+      if (panel != null) {
+        unawaited(Scrollable.ensureVisible(panel, alignment: .1));
+      }
+      return;
+    }
+    final dueDateTime = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      _effectiveDueTime.hour,
+      _effectiveDueTime.minute,
+    );
+    if (_reminderEnabled &&
+        _recurrenceType == RecurrenceType.none &&
+        dueDateTime.isBefore(DateTime.now()) &&
+        (widget.initialTask?.dueDateTime != dueDateTime || _remindersTouched)) {
+      _awaitingPastDeadline = true;
+      bool? withoutReminder;
+      try {
+        withoutReminder = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            scrollable: true,
+            title: const Text('Срок уже прошёл'),
+            content: const Text(
+              'Android не отправит уведомление задним числом. Вернитесь к сроку или сохраните задачу без напоминания.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Вернуться к сроку'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Без напоминания'),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        _awaitingPastDeadline = false;
+      }
+      if (!mounted) return;
+      if (withoutReminder != true) {
+        final panel = _deadlinePanel.currentContext;
+        if (panel != null && panel.mounted) {
+          unawaited(Scrollable.ensureVisible(panel, alignment: .1));
+        }
+        return;
+      }
+      setState(() {
+        _reminderEnabled = false;
+        _remindersTouched = true;
+      });
+    }
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
     try {
-      final dueDateTime = DateTime(
-        _date.year,
-        _date.month,
-        _date.day,
-        _effectiveDueTime.hour,
-        _effectiveDueTime.minute,
-      );
       await widget.onSubmit(
         TaskFormValue(
           title: _titleController.text.trim(),
@@ -522,23 +810,18 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
           priority: _priority,
           category: _customCategoryEnabled ? _customCategory() : _category,
           energyLevel: _energy,
-          recurrenceRule: RecurrenceRule(
-            type: _recurrenceType,
-            interval: _effectiveRecurrenceInterval,
-            intervalUnit: _effectiveRecurrenceIntervalUnit,
-            timesOfDay: _effectiveRecurrenceTimes,
-            startDate: _date,
-            isEnabled: _recurrenceType != RecurrenceType.none,
+          recurrenceRule: _effectiveRule,
+          subtasks: List.unmodifiable(
+            _subtasks
+                .where((s) => s.title.trim().isNotEmpty)
+                .map((s) => s.copyWith(title: s.title.trim())),
           ),
-          reminderTimes: buildReminderTimes(
-            dueDateTime: dueDateTime,
-            enabled: _reminderEnabled,
-            offsetsMinutes: <int>[
-              _reminderOffsetMinutes,
-              if (_secondReminderEnabled) _secondReminderOffsetMinutes,
-            ],
-          ),
-          subtasks: _buildSubtasks(),
+          preserveReminderOffsets:
+              widget.initialTask != null &&
+              (_remindersTouched == false ||
+                  (_reminderEnabled && _hasComplexReminders)),
+          keepSecondaryReminders: false,
+          reminderTimes: _reminderTimes(dueDateTime),
         ),
       );
       if (mounted) {
@@ -546,49 +829,12 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось сохранить задачу')),
-        );
+        setState(() {
+          _saving = false;
+          _saveError = 'Не удалось сохранить задачу. Черновик остался в форме.';
+        });
       }
     }
-  }
-
-  void _addSubtask() {
-    if (_subtaskDrafts.length >= _maxSubtasks) {
-      return;
-    }
-    setState(() {
-      _subtaskDrafts.add(
-        _SubtaskDraft(id: _uuid.v4(), controller: TextEditingController()),
-      );
-    });
-  }
-
-  void _removeSubtask(_SubtaskDraft draft) {
-    setState(() => _subtaskDrafts.remove(draft));
-    draft.controller.dispose();
-  }
-
-  void _toggleSubtaskDraft(_SubtaskDraft draft) {
-    setState(() {
-      draft.isCompleted = !draft.isCompleted;
-      draft.completedAt = draft.isCompleted ? DateTime.now() : null;
-    });
-  }
-
-  List<TaskSubtask> _buildSubtasks() {
-    return _subtaskDrafts
-        .map(
-          (draft) => TaskSubtask(
-            id: draft.id,
-            title: draft.controller.text.trim(),
-            isCompleted: draft.isCompleted,
-            completedAt: draft.completedAt,
-          ),
-        )
-        .where((subtask) => subtask.title.isNotEmpty)
-        .toList();
   }
 
   TaskCategory _customCategory() {
@@ -605,6 +851,31 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
     );
   }
 
+  RecurrenceRule get _effectiveRule {
+    final initial = widget.initialTask;
+    final old = initial?.recurrenceRule;
+    final kept =
+        old != null &&
+            old.type == _recurrenceType &&
+            old.interval == _effectiveRecurrenceInterval &&
+            old.intervalUnit == _effectiveRecurrenceIntervalUnit
+        ? old
+        : null;
+    final sameDate = DateUtils.isSameDay(initial?.dueDate, _date);
+    return RecurrenceRule(
+      type: _recurrenceType,
+      interval: _effectiveRecurrenceInterval,
+      intervalUnit: _effectiveRecurrenceIntervalUnit,
+      timesOfDay: _effectiveRecurrenceTimes,
+      // Editing only a title in February must not turn a 31st rule into a 28th.
+      startDate: sameDate ? kept?.startDate ?? _date : _date,
+      selectedWeekdays: kept?.selectedWeekdays ?? const [],
+      selectedMonthDays: kept?.selectedMonthDays ?? const [],
+      endDate: kept?.endDate,
+      isEnabled: _recurrenceType != RecurrenceType.none,
+    );
+  }
+
   int get _effectiveRecurrenceInterval {
     return _recurrenceType == RecurrenceType.custom
         ? _recurrenceInterval.clamp(1, 999).toInt()
@@ -617,16 +888,18 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
         : RecurrenceIntervalUnit.days;
   }
 
-  TimeOfDay get _effectiveDueTime {
-    final times = _effectiveRecurrenceTimes;
-    return times.isEmpty ? _time : times.first;
-  }
+  TimeOfDay get _effectiveDueTime => _time;
+
+  bool get _usesFixedTimes =>
+      _recurrenceType != RecurrenceType.none &&
+      !(_recurrenceType == RecurrenceType.custom &&
+          _recurrenceIntervalUnit.isElapsed);
 
   List<TimeOfDay> get _effectiveRecurrenceTimes {
-    if (_recurrenceType == RecurrenceType.none) {
+    if (!_usesFixedTimes) {
       return const <TimeOfDay>[];
     }
-    final source = _timesOfDay.isEmpty ? <TimeOfDay>[_time] : _timesOfDay;
+    final source = <TimeOfDay>[_time, ..._timesOfDay];
     final unique = <String, TimeOfDay>{};
     for (final time in source) {
       unique['${time.hour}:${time.minute}'] = time;
@@ -639,373 +912,43 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
       });
     return List<TimeOfDay>.unmodifiable(times);
   }
-
-  int get _reminderOffsetMinutes {
-    return _offsetMinutes(_reminderLeadValue, _reminderLeadUnit);
-  }
-
-  int get _secondReminderOffsetMinutes {
-    return _offsetMinutes(_secondReminderLeadValue, _secondReminderLeadUnit);
-  }
-
-  bool get _hasDuplicateReminderOffsets {
-    return _reminderEnabled &&
-        _secondReminderEnabled &&
-        _reminderOffsetMinutes == _secondReminderOffsetMinutes;
-  }
-
-  int _offsetMinutes(int value, RecurrenceIntervalUnit unit) {
-    final normalized = value.clamp(0, 999).toInt();
-    return switch (unit) {
-      RecurrenceIntervalUnit.minutes => normalized,
-      RecurrenceIntervalUnit.hours => normalized * 60,
-      RecurrenceIntervalUnit.days => normalized * 1440,
-      RecurrenceIntervalUnit.weeks => normalized * 10080,
-      RecurrenceIntervalUnit.months => normalized * 43200,
-    };
-  }
-
-  List<(int, RecurrenceIntervalUnit)> _initialReminderOffsets(Task? task) {
-    final reminders =
-        task?.reminders.where((reminder) => reminder.isEnabled).toList() ??
-        const <Reminder>[];
-    if (task == null || reminders.isEmpty) {
-      return <(int, RecurrenceIntervalUnit)>[_splitReminderOffset(15)];
-    }
-    reminders.sort((a, b) => a.dateTime.compareTo(b.dateTime));
-    return reminders.take(2).map((reminder) {
-      final minutes = task.dueDateTime.difference(reminder.dateTime).inMinutes;
-      return _splitReminderOffset(minutes < 0 ? 0 : minutes);
-    }).toList();
-  }
-
-  void _setFirstReminderOffset(int minutes) {
-    setState(() {
-      final offset = _splitReminderOffset(minutes);
-      _reminderLeadValue = offset.$1;
-      _reminderLeadUnit = offset.$2;
-    });
-  }
-
-  void _setSecondReminderOffset(int minutes) {
-    setState(() => _setSecondReminderOffsetState(minutes));
-  }
-
-  void _setSecondReminderOffsetState(int minutes) {
-    final offset = _splitReminderOffset(minutes);
-    _secondReminderLeadValue = offset.$1;
-    _secondReminderLeadUnit = offset.$2;
-  }
-
-  (int, RecurrenceIntervalUnit) _splitReminderOffset(int minutes) {
-    final safeMinutes = minutes.clamp(0, 525600).toInt();
-    if (safeMinutes == 0) {
-      return (0, RecurrenceIntervalUnit.minutes);
-    }
-    if (safeMinutes % 1440 == 0) {
-      return (safeMinutes ~/ 1440, RecurrenceIntervalUnit.days);
-    }
-    if (safeMinutes % 60 == 0) {
-      return (safeMinutes ~/ 60, RecurrenceIntervalUnit.hours);
-    }
-    return (safeMinutes, RecurrenceIntervalUnit.minutes);
-  }
 }
 
-class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({
-    required this.title,
-    required this.isSaving,
-    required this.onClose,
-  });
-
-  final String title;
-  final bool isSaving;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            gradient: AppColors.liquidGradientFor(context),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: AppColors.primaryFor(context).withValues(alpha: 0.24),
-                blurRadius: 22,
-              ),
-            ],
-          ),
-          child: const Icon(Icons.task_alt_rounded, color: Colors.white),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0,
-            ),
-          ),
-        ),
-        NeonIconButton(
-          tooltip: 'Закрыть',
-          onPressed: isSaving ? null : onClose,
-          icon: const Icon(Icons.close_rounded),
-          style: NeonControlStyle.danger,
-        ),
-      ],
-    );
-  }
-}
-
-class _FormPanel extends StatelessWidget {
-  const _FormPanel({
-    required this.icon,
-    required this.title,
-    required this.child,
-  });
-
-  final IconData icon;
+class _FormSection extends StatelessWidget {
+  const _FormSection({super.key, required this.title, required this.child});
   final String title;
   final Widget child;
-
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface(context),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: AppColors.line(context),
-          width: isLight ? 1.1 : 1,
-        ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: (isLight ? AppColors.lightText : Colors.black).withValues(
-              alpha: isLight ? 0.10 : 0.16,
-            ),
-            blurRadius: 20,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(icon, size: 18, color: AppColors.primaryFor(context)),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: AppColors.primaryFor(context),
-                    fontWeight: FontWeight.w900,
+    final t = AppColors.tokens(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Flexible(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TaskTextField extends StatelessWidget {
-  const _TaskTextField({
-    required this.controller,
-    required this.label,
-    required this.icon,
-    this.textInputAction,
-    this.minLines = 1,
-    this.maxLines = 1,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final IconData icon;
-  final TextInputAction? textInputAction;
-  final int minLines;
-  final int maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    return TextField(
-      controller: controller,
-      textInputAction: textInputAction,
-      minLines: minLines,
-      maxLines: maxLines,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon),
-        filled: true,
-        fillColor: AppColors.elevatedSurface(context),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: BorderSide(
-            color: AppColors.line(context),
-            width: isLight ? 1.2 : 1,
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: BorderSide(
-            color: AppColors.primaryFor(context),
-            width: 1.5,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SubtaskEditor extends StatelessWidget {
-  const _SubtaskEditor({
-    required this.drafts,
-    required this.canAdd,
-    required this.onAdd,
-    required this.onRemove,
-    required this.onToggle,
-  });
-
-  final List<_SubtaskDraft> drafts;
-  final bool canAdd;
-  final VoidCallback onAdd;
-  final ValueChanged<_SubtaskDraft> onRemove;
-  final ValueChanged<_SubtaskDraft> onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        if (drafts.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text(
-              'Разбейте задачу на небольшие последовательные шаги.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.subdued(context),
-                height: 1.4,
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(child: Divider(color: t.line, height: 1)),
+            ],
           ),
-        for (var index = 0; index < drafts.length; index++) ...<Widget>[
-          _SubtaskDraftRow(
-            key: ValueKey<String>(drafts[index].id),
-            index: index,
-            draft: drafts[index],
-            onRemove: () => onRemove(drafts[index]),
-            onToggle: () => onToggle(drafts[index]),
-          ),
-          if (index != drafts.length - 1) const SizedBox(height: 8),
+          const SizedBox(height: 8),
+          child,
         ],
-        if (drafts.isNotEmpty) const SizedBox(height: 10),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            key: const Key('add-subtask-button'),
-            onPressed: canAdd ? onAdd : null,
-            icon: const Icon(Icons.add_rounded),
-            label: Text(canAdd ? 'Добавить подзадачу' : 'Достигнут лимит 15'),
-          ),
-        ),
-      ],
+      ),
     );
   }
-}
-
-class _SubtaskDraftRow extends StatelessWidget {
-  const _SubtaskDraftRow({
-    super.key,
-    required this.index,
-    required this.draft,
-    required this.onRemove,
-    required this.onToggle,
-  });
-
-  final int index;
-  final _SubtaskDraft draft;
-  final VoidCallback onRemove;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = AppColors.primaryFor(context);
-    return Row(
-      children: <Widget>[
-        IconButton(
-          key: Key('toggle-subtask-draft-$index'),
-          onPressed: onToggle,
-          tooltip: draft.isCompleted ? 'Вернуть подзадачу' : 'Выполнить',
-          icon: Icon(
-            draft.isCompleted
-                ? Icons.check_circle_rounded
-                : Icons.radio_button_unchecked_rounded,
-            color: draft.isCompleted ? AppColors.successFor(context) : accent,
-          ),
-        ),
-        Expanded(
-          child: TextField(
-            key: Key('subtask-field-$index'),
-            controller: draft.controller,
-            textInputAction: TextInputAction.next,
-            style: TextStyle(
-              decoration: draft.isCompleted
-                  ? TextDecoration.lineThrough
-                  : TextDecoration.none,
-              color: draft.isCompleted
-                  ? AppColors.subdued(context)
-                  : AppColors.foreground(context),
-            ),
-            decoration: InputDecoration(
-              labelText: 'Шаг ${index + 1}',
-              isDense: true,
-              filled: true,
-              fillColor: AppColors.elevatedSurface(context),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-        ),
-        IconButton(
-          key: Key('remove-subtask-$index'),
-          onPressed: onRemove,
-          tooltip: 'Удалить подзадачу',
-          icon: Icon(Icons.close_rounded, color: AppColors.warningFor(context)),
-        ),
-      ],
-    );
-  }
-}
-
-class _SubtaskDraft {
-  _SubtaskDraft({
-    required this.id,
-    required this.controller,
-    this.isCompleted = false,
-    this.completedAt,
-  });
-
-  final String id;
-  final TextEditingController controller;
-  bool isCompleted;
-  DateTime? completedAt;
 }
 
 class TaskFormValue {
@@ -1019,7 +962,9 @@ class TaskFormValue {
     required this.energyLevel,
     required this.recurrenceRule,
     required this.reminderTimes,
-    required this.subtasks,
+    this.subtasks = const [],
+    this.preserveReminderOffsets = false,
+    this.keepSecondaryReminders = false,
   });
 
   final String title;
@@ -1032,4 +977,6 @@ class TaskFormValue {
   final RecurrenceRule recurrenceRule;
   final List<DateTime> reminderTimes;
   final List<TaskSubtask> subtasks;
+  final bool preserveReminderOffsets;
+  final bool keepSecondaryReminders;
 }

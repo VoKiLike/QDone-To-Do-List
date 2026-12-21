@@ -1,8 +1,9 @@
+import 'package:qdone/features/tasks/presentation/widgets/task_form_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_surface.dart';
 import 'package:qdone/core/theme/app_colors.dart';
-import 'package:qdone/core/widgets/neon_controls.dart';
-import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
@@ -13,90 +14,63 @@ class TaskFormPickerButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.hint,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    final primary = AppColors.primaryFor(context);
-    final secondary = AppColors.secondaryFor(context);
-    void handleTap() {
-      TaskHaptics.tap();
-      onTap();
-    }
-
-    final radius = BorderRadius.circular(20);
-    return QDoneTapFeedback(
-      onTap: handleTap,
-      borderRadius: radius,
-      builder: (context, tapped) {
-        final fill = isLight
-            ? Color.alphaBlend(
-                primary.withValues(alpha: tapped ? 0.12 : 0),
-                AppColors.lightElevatedSurface,
-              )
-            : Color.alphaBlend(
-                primary.withValues(alpha: tapped ? 0.16 : 0),
-                AppColors.surface(context),
-              );
-        return AnimatedScale(
-          scale: tapped ? 0.98 : 1,
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            height: 54,
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: radius,
-              border: Border.all(
-                color: (tapped ? primary : secondary).withValues(
-                  alpha: tapped ? 0.72 : 0.34,
-                ),
-                width: isLight ? 1.2 : 1,
-              ),
-              boxShadow: tapped
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: primary.withValues(alpha: 0.24),
-                        blurRadius: 18,
-                        offset: const Offset(0, 7),
-                      ),
-                    ]
-                  : const <BoxShadow>[],
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Icon(icon, size: 18, color: tapped ? primary : secondary),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: tapped ? primary : secondary,
-                      fontWeight: FontWeight.w900,
+    final t = AppColors.tokens(context);
+    final shape = QDoneShape.adapt(
+      context,
+      monochrome: taskControlShape,
+      radius: 13,
+      cut: 15,
+    );
+    return Semantics(
+      button: true,
+      label: hint,
+      child: Material(
+        color: t.mutedSurface,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: () {
+            TaskHaptics.tap();
+            onTap();
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(icon, size: 18, color: t.primary),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: Theme.of(context).textTheme.labelLarge,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
 
-class TaskFormSegment<T> extends StatelessWidget {
-  const TaskFormSegment({
+/// One native adjustable control (touch, keyboard and TalkBack). With divisions
+/// Flutter eases the thumb between stops; no ticker runs when untouched.
+class TaskFormScale<T> extends StatelessWidget {
+  const TaskFormScale({
     super.key,
     required this.label,
     required this.value,
@@ -113,29 +87,149 @@ class TaskFormSegment<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    final text = Theme.of(context).textTheme;
+    final index = values.indexOf(value);
+    final priority = value is TaskPriority;
+    final colors = t.isLight
+        ? const [Color(0xff117844), Color(0xff916400), Color(0xffbd333d)]
+        : const [Color(0xff56d694), Color(0xffffd247), Color(0xffff8289)];
+    final activeColor = priority ? colors[index] : t.primary;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: AppColors.primaryFor(context),
-            fontWeight: FontWeight.w900,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 4,
+          children: [
+            Text(label, style: text.titleSmall),
+            Text(
+              itemLabel(value),
+              style: text.labelLarge?.copyWith(
+                color: activeColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        Semantics(
+          label: label,
+          child: SizedBox(
+            height: 48,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (priority)
+                  PositionedDirectional(
+                    start: 24,
+                    end: 24,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        gradient: LinearGradient(
+                          colors: colors,
+                          begin: AlignmentDirectional.centerStart,
+                          end: AlignmentDirectional.centerEnd,
+                        ),
+                      ),
+                      child: const SizedBox(height: 4),
+                    ),
+                  ),
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 3,
+                    activeTrackColor: priority ? Colors.transparent : t.primary,
+                    inactiveTrackColor: priority ? Colors.transparent : t.line,
+                    thumbColor: activeColor,
+                    activeTickMarkColor: t.canvas,
+                    inactiveTickMarkColor: t.foreground,
+                    overlayColor: activeColor.withValues(alpha: .10),
+                    thumbShape: _RailHandle(
+                      t.isLight ? t.accentForeground : t.canvas,
+                      angular: QDoneShape.isAngular(context),
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 21,
+                    ),
+                  ),
+                  child: Slider(
+                    key: ValueKey('scale-$label'),
+                    value: index.toDouble(),
+                    max: (values.length - 1).toDouble(),
+                    divisions: values.length - 1,
+                    semanticFormatterCallback: (v) =>
+                        itemLabel(values[v.round()]),
+                    onChanged: (v) {
+                      final next = values[v.round()];
+                      if (value != next) {
+                        HapticFeedback.selectionClick();
+                        onChanged(next);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 9),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: values.map((item) {
-            return _TaskFormChip(
-              selected: item == value,
-              label: itemLabel(item),
-              onTap: () => onChanged(item),
-            );
-          }).toList(),
-        ),
       ],
+    );
+  }
+}
+
+/// Shares the create-key contour in the color palettes, at slider scale.
+/// The existing slider owns press feedback; there is no extra ticker.
+class _RailHandle extends SliderComponentShape {
+  const _RailHandle(this.notchInk, {required this.angular});
+  final Color notchInk;
+  final bool angular;
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(18, 22);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final canvas = context.canvas;
+    final w = 8.0 + activationAnimation.value;
+    final h = 10.0 + activationAnimation.value;
+    final x = center.dx, y = center.dy;
+    final path = angular
+        ? (Path()
+            ..moveTo(x - w, y - h)
+            ..lineTo(x + w - 4, y - h)
+            ..lineTo(x + w, y - h + 4)
+            ..lineTo(x + w, y + h)
+            ..lineTo(x - w, y + h)
+            ..close())
+        : QDoneShape.path(
+            Rect.fromCenter(center: center, width: w * 2, height: h * 2),
+            radius: 5.5,
+            cut: 5.5,
+            textDirection: textDirection,
+          );
+    canvas.drawPath(path, Paint()..color = sliderTheme.thumbColor!);
+    canvas.drawLine(
+      Offset(x, y - 4),
+      Offset(x, y + 4),
+      Paint()
+        ..color = notchInk
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round,
     );
   }
 }
@@ -150,7 +244,6 @@ class TaskFormCategorySelector extends StatelessWidget {
     required this.onCustomSelected,
     required this.onCustomChanged,
   });
-
   final TaskCategory selected;
   final bool customEnabled;
   final TextEditingController customController;
@@ -160,65 +253,30 @@ class TaskFormCategorySelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          'Для чего задача',
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: AppColors.primaryFor(context),
-            fontWeight: FontWeight.w900,
-          ),
+      children: [
+        TaskFormSelect<String>(
+          key: const ValueKey('task-category'),
+          title: 'Категория',
+          icon: Icons.category_outlined,
+          value: customEnabled ? 'custom' : selected.id,
+          options: [...TaskFormCategories.presets.map((p) => p.id), 'custom'],
+          label: (id) => id == 'custom'
+              ? 'Своя категория'
+              : TaskFormCategories.presets.firstWhere((p) => p.id == id).name,
+          onChanged: (id) => id == 'custom'
+              ? onCustomSelected()
+              : onPresetSelected(
+                  TaskFormCategories.presets.firstWhere((p) => p.id == id),
+                ),
         ),
-        const SizedBox(height: 9),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (final category in TaskFormCategories.presets)
-              _TaskFormChip(
-                selected: !customEnabled && selected.id == category.id,
-                label: category.name,
-                onTap: () => onPresetSelected(category),
-              ),
-            _TaskFormChip(
-              selected: customEnabled,
-              label: 'Своя',
-              onTap: onCustomSelected,
-            ),
-          ],
-        ),
-        if (customEnabled) ...<Widget>[
-          const SizedBox(height: 12),
+        if (customEnabled)
           TextField(
             controller: customController,
             onChanged: onCustomChanged,
-            decoration: InputDecoration(
-              labelText: 'Название категории',
-              prefixIcon: const Icon(Icons.edit_note_rounded),
-              filled: true,
-              fillColor: AppColors.elevatedSurface(context),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(20),
-                borderSide: BorderSide(
-                  color: AppColors.line(context),
-                  width: isLight ? 1.2 : 1,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(20),
-                borderSide: BorderSide(
-                  color: AppColors.primaryFor(context),
-                  width: 1.5,
-                ),
-              ),
-            ),
+            decoration: const InputDecoration(labelText: 'Название категории'),
           ),
-        ],
       ],
     );
   }
@@ -231,76 +289,179 @@ class TaskFormMultipleTimesEditor extends StatelessWidget {
     required this.onAdd,
     required this.onRemove,
   });
-
   final List<TimeOfDay> times;
   final VoidCallback onAdd;
   final ValueChanged<TimeOfDay> onRemove;
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.line(context),
-          width: isLight ? 1.1 : 1,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (times.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final time in times)
+                InputChip(
+                  label: Text(time.format(context)),
+                  shape: QDoneShape.isAngular(context)
+                      ? null
+                      : QDoneShape.of(context, radius: 10, cut: 12),
+                  onDeleted: () => onRemove(time),
+                  deleteButtonTooltipMessage:
+                      'Убрать время ${time.format(context)}',
+                ),
+            ],
+          ),
+        TextButton.icon(
+          onPressed: onAdd,
+          icon: const Icon(Icons.more_time_rounded),
+          label: const Text('Добавить время повтора'),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Время в течение дня',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: AppColors.primaryFor(context),
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                NeonIconButton(
-                  tooltip: 'Добавить время',
-                  onPressed: () async {
-                    await TaskHaptics.tap();
-                    onAdd();
-                  },
-                  icon: const Icon(Icons.add_rounded),
-                ),
-              ],
-            ),
-            if (times.isEmpty)
-              Text(
-                'Добавьте одно или несколько времен повтора',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.subdued(context),
-                ),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: times.map((time) {
-                  return InputChip(
-                    label: Text(time.format(context)),
-                    onDeleted: () async {
-                      await TaskHaptics.tap();
-                      onRemove(time);
-                    },
-                    avatar: const Icon(Icons.schedule_rounded, size: 16),
-                  );
-                }).toList(),
+      ],
+    );
+  }
+}
+
+/// Single tap for common lead times; custom numeric entry never requires
+/// stepping through 60 one-minute increments. A real route isolates draft input.
+class TaskFormOffset extends StatelessWidget {
+  const TaskFormOffset({
+    super.key,
+    required this.minutes,
+    required this.onChanged,
+  });
+  final int minutes;
+  final ValueChanged<int> onChanged;
+
+  static String label(int minutes) {
+    if (minutes == 0) return 'В срок';
+    if (minutes % 1440 == 0) return 'За ${minutes ~/ 1440} дн.';
+    if (minutes % 60 == 0) return 'За ${minutes ~/ 60} ч.';
+    return 'За $minutes мин.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const presets = [0, 5, 15, 60, 1440];
+    final custom = !presets.contains(minutes);
+    return Wrap(
+      spacing: 7,
+      runSpacing: 2,
+      children: [
+        for (final item in presets)
+          _Choice(
+            label: label(item),
+            selected: minutes == item,
+            onTap: () => onChanged(item),
+          ),
+        _Choice(
+          label: custom ? label(minutes) : 'Свой интервал',
+          selected: custom,
+          onTap: () async {
+            final result = await showDialog<int>(
+              context: context,
+              builder: (_) => _OffsetDialog(minutes: minutes),
+            );
+            if (context.mounted && result != null) onChanged(result);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _OffsetDialog extends StatefulWidget {
+  const _OffsetDialog({required this.minutes});
+  final int minutes;
+  @override
+  State<_OffsetDialog> createState() => _OffsetDialogState();
+}
+
+class _OffsetDialogState extends State<_OffsetDialog> {
+  late final TextEditingController _controller;
+  late int _unit;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _unit = widget.minutes > 0 && widget.minutes % 1440 == 0
+        ? 1440
+        : widget.minutes > 0 && widget.minutes % 60 == 0
+        ? 60
+        : 1;
+    _controller = TextEditingController(text: '${widget.minutes ~/ _unit}');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final n = int.tryParse(_controller.text);
+    if (n == null || n < 0 || n * _unit > 525600) {
+      setState(() => _error = 'Введите интервал от 0 до 365 дней.');
+      return;
+    }
+    Navigator.pop(context, n * _unit);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Когда напомнить?'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          decoration: InputDecoration(
+            labelText: 'За сколько до срока',
+            errorText: _error,
+          ),
+          onSubmitted: (_) => _save(),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final (unit, name) in [
+              (1, 'Минуты'),
+              (60, 'Часы'),
+              (1440, 'Дни'),
+            ])
+              _Choice(
+                selected: _unit == unit,
+                label: name,
+                onTap: () => setState(() {
+                  _unit = unit;
+                  _error = null;
+                }),
               ),
           ],
         ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Отмена'),
       ),
-    );
-  }
+      FilledButton(onPressed: _save, child: const Text('Готово')),
+    ],
+  );
 }
 
 class TaskFormIntervalEditor extends StatelessWidget {
@@ -311,433 +472,85 @@ class TaskFormIntervalEditor extends StatelessWidget {
     required this.onValueChanged,
     required this.onUnitChanged,
   });
-
   final int value;
   final RecurrenceIntervalUnit unit;
   final ValueChanged<int> onValueChanged;
   final ValueChanged<RecurrenceIntervalUnit> onUnitChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return _IntervalPanel(
-      title: 'Каждые',
-      value: value,
-      min: 1,
-      unit: unit,
-      units: RecurrenceIntervalUnit.values,
-      onValueChanged: onValueChanged,
-      onUnitChanged: onUnitChanged,
-    );
-  }
-}
-
-class TaskFormReminderTimingEditor extends StatelessWidget {
-  const TaskFormReminderTimingEditor({
-    super.key,
-    required this.title,
-    required this.value,
-    required this.unit,
-    required this.onPresetSelected,
-    required this.onValueChanged,
-    required this.onUnitChanged,
-  });
-
-  static const List<int> presetOffsetsMinutes = <int>[0, 5, 15, 30, 60, 1440];
-
-  final String title;
-  final int value;
-  final RecurrenceIntervalUnit unit;
-  final ValueChanged<int> onPresetSelected;
-  final ValueChanged<int> onValueChanged;
-  final ValueChanged<RecurrenceIntervalUnit> onUnitChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final selectedOffset = _reminderOffsetMinutes(value, unit);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          title,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: AppColors.primaryFor(context),
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 9),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: presetOffsetsMinutes.map((minutes) {
-            return _TaskFormChip(
-              selected: selectedOffset == minutes,
-              label: _reminderPresetLabel(minutes),
-              onTap: () => onPresetSelected(minutes),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 10),
-        _IntervalPanel(
-          title: 'Свой интервал',
-          value: value,
-          min: 0,
-          max: unit == RecurrenceIntervalUnit.days ? 365 : 999,
-          directInputEnabled: true,
-          unit: unit,
-          units: const <RecurrenceIntervalUnit>[
-            RecurrenceIntervalUnit.minutes,
-            RecurrenceIntervalUnit.hours,
-            RecurrenceIntervalUnit.days,
-          ],
-          zeroLabel: 'в срок',
-          onValueChanged: onValueChanged,
-          onUnitChanged: (nextUnit) {
-            if (nextUnit == RecurrenceIntervalUnit.days && value > 365) {
-              onValueChanged(365);
-            }
-            onUnitChanged(nextUnit);
-          },
-        ),
-      ],
-    );
-  }
-}
-
-int _reminderOffsetMinutes(int value, RecurrenceIntervalUnit unit) {
-  final normalized = value.clamp(0, 999).toInt();
-  return switch (unit) {
-    RecurrenceIntervalUnit.minutes => normalized,
-    RecurrenceIntervalUnit.hours => normalized * 60,
-    RecurrenceIntervalUnit.days => normalized * 1440,
-    RecurrenceIntervalUnit.weeks => normalized * 10080,
-    RecurrenceIntervalUnit.months => normalized * 43200,
-  };
-}
-
-String _reminderPresetLabel(int minutes) {
-  return switch (minutes) {
-    0 => 'В срок',
-    5 => 'За 5 мин',
-    15 => 'За 15 мин',
-    30 => 'За 30 мин',
-    60 => 'За 1 час',
-    1440 => 'За 1 день',
-    _ => 'За $minutes мин',
-  };
-}
-
-class _IntervalPanel extends StatelessWidget {
-  const _IntervalPanel({
-    required this.title,
-    required this.value,
-    required this.min,
-    required this.unit,
-    required this.units,
-    required this.onValueChanged,
-    required this.onUnitChanged,
-    this.zeroLabel,
-    this.directInputEnabled = false,
-    this.max = 999,
-  });
-
-  final String title;
-  final int value;
-  final int min;
-  final RecurrenceIntervalUnit unit;
-  final List<RecurrenceIntervalUnit> units;
-  final ValueChanged<int> onValueChanged;
-  final ValueChanged<RecurrenceIntervalUnit> onUnitChanged;
-  final String? zeroLabel;
-  final bool directInputEnabled;
-  final int max;
-
-  @override
-  Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    final primary = AppColors.primaryFor(context);
-    final normalizedValue = value.clamp(min, max).toInt();
-    final isAtMinimum = normalizedValue <= min;
-    final label = zeroLabel != null && normalizedValue == 0
-        ? zeroLabel!
-        : '$normalizedValue ${_unitLabel(unit, normalizedValue)}';
-    Future<void> changeValue(int nextValue) async {
-      await TaskHaptics.tap();
-      onValueChanged(nextValue);
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.line(context),
-          width: isLight ? 1.1 : 1,
-        ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      TextFormField(
+        key: const ValueKey('repeat-interval'),
+        initialValue: '$value',
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(3),
+        ],
+        validator: (s) =>
+            (int.tryParse(s ?? '') ?? 0) < 1 ? 'От 1 до 999' : null,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        decoration: const InputDecoration(labelText: 'Интервал повтора'),
+        onChanged: (s) => onValueChanged(int.tryParse(s) ?? 0),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: primary,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                NeonIconButton(
-                  tooltip: 'Уменьшить',
-                  onPressed: isAtMinimum
-                      ? null
-                      : () => changeValue(normalizedValue - 1),
-                  icon: const Icon(Icons.remove_rounded),
-                ),
-                const SizedBox(width: 8),
-                QDoneTapFeedback(
-                  onTap: directInputEnabled
-                      ? () => _editIntervalValue(context, normalizedValue)
-                      : null,
-                  borderRadius: BorderRadius.circular(14),
-                  builder: (context, tapped) {
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      decoration: BoxDecoration(
-                        color: primary.withValues(
-                          alpha: tapped
-                              ? (isLight ? 0.2 : 0.24)
-                              : (isLight ? 0.12 : 0.16),
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: primary.withValues(
-                            alpha: isLight ? 0.48 : 0.28,
-                          ),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            label,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  color: primary,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                          ),
-                          if (directInputEnabled) ...<Widget>[
-                            const SizedBox(width: 6),
-                            Icon(Icons.edit_rounded, size: 15, color: primary),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 8),
-                NeonIconButton(
-                  tooltip: 'Увеличить',
-                  onPressed: normalizedValue >= max
-                      ? null
-                      : () => changeValue(normalizedValue + 1),
-                  icon: const Icon(Icons.add_rounded),
-                ),
-              ],
+      const SizedBox(height: 4),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final item in RecurrenceIntervalUnit.values)
+            _Choice(
+              selected: unit == item,
+              label: item.label,
+              onTap: () => onUnitChanged(item),
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: units.map((item) {
-                return _TaskFormChip(
-                  selected: item == unit,
-                  label: _unitLabel(item, normalizedValue),
-                  onTap: () => onUnitChanged(item),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
+        ],
       ),
-    );
-  }
-
-  Future<void> _editIntervalValue(
-    BuildContext context,
-    int currentValue,
-  ) async {
-    await TaskHaptics.tap();
-    if (!context.mounted) {
-      return;
-    }
-    var inputValue = '$currentValue';
-    final result = await showDialog<int>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Свой интервал'),
-          content: TextFormField(
-            initialValue: inputValue,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: <TextInputFormatter>[
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(3),
-            ],
-            decoration: InputDecoration(
-              labelText: 'Значение',
-              suffixText: _unitLabel(unit, currentValue),
-              helperText: 'От $min до $max',
-            ),
-            onChanged: (value) => inputValue = value,
-            onFieldSubmitted: (_) {
-              final value = int.tryParse(inputValue);
-              if (value != null) {
-                Navigator.of(dialogContext).pop(value.clamp(min, max));
-              }
-            },
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final value = int.tryParse(inputValue);
-                if (value != null) {
-                  Navigator.of(dialogContext).pop(value.clamp(min, max));
-                }
-              },
-              child: const Text('Готово'),
-            ),
-          ],
-        );
-      },
-    );
-    if (result != null) {
-      onValueChanged(result);
-    }
-  }
+    ],
+  );
 }
 
-String _unitLabel(RecurrenceIntervalUnit unit, int value) {
-  return switch (unit) {
-    RecurrenceIntervalUnit.minutes => 'мин.',
-    RecurrenceIntervalUnit.hours => 'ч.',
-    RecurrenceIntervalUnit.days => 'дн.',
-    RecurrenceIntervalUnit.weeks => 'нед.',
-    RecurrenceIntervalUnit.months => 'мес.',
-  };
-}
-
-class _TaskFormChip extends StatelessWidget {
-  const _TaskFormChip({
-    required this.selected,
+class _Choice extends StatelessWidget {
+  const _Choice({
     required this.label,
+    required this.selected,
     required this.onTap,
   });
-
-  final bool selected;
   final String label;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    final primary = AppColors.primaryFor(context);
-    final secondary = AppColors.secondaryFor(context);
-    final foreground = selected
-        ? Theme.of(context).colorScheme.onPrimary
-        : isLight
-        ? AppColors.lightText
-        : AppColors.foreground(context);
-    void handleTap() {
-      TaskHaptics.tap();
-      onTap();
-    }
-
-    final radius = BorderRadius.circular(16);
-    return QDoneTapFeedback(
-      onTap: handleTap,
-      borderRadius: radius,
-      builder: (context, tapped) {
-        final baseFill = selected
-            ? primary
-            : AppColors.elevatedSurface(context);
-        final fill = tapped
-            ? Color.alphaBlend(secondary.withValues(alpha: 0.26), baseFill)
-            : baseFill;
-        return AnimatedScale(
-          scale: tapped
-              ? 0.98
-              : selected
-              ? 1.02
-              : 1,
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: radius,
-              border: Border.all(
-                color: tapped
-                    ? secondary
-                    : selected
-                    ? primary
-                    : AppColors.line(context),
-                width: isLight ? 1.1 : 1,
-              ),
-              boxShadow: selected || tapped
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: (tapped ? secondary : primary).withValues(
-                          alpha: 0.28,
-                        ),
-                        blurRadius: tapped ? 22 : 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ]
-                  : const <BoxShadow>[],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (selected) ...<Widget>[
-                  Icon(Icons.check_rounded, size: 17, color: foreground),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    final t = AppColors.tokens(context);
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      showCheckmark: false,
+      selectedColor: t.primary,
+      backgroundColor: t.elevatedSurface,
+      side: BorderSide(color: selected ? t.primary : t.line),
+      shape: QDoneShape.adapt(
+        context,
+        monochrome: taskControlShape,
+        radius: 11,
+        cut: 13,
+      ),
+      labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+        color: selected
+            ? (t.isLight ? t.accentForeground : t.canvas)
+            : t.foreground,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
     );
   }
 }
 
 class TaskFormCategories {
   const TaskFormCategories._();
-
   static const personal = TaskCategory(
     id: 'personal',
     name: 'Личное',
@@ -753,10 +566,7 @@ class TaskFormCategories {
     name: 'Учеба',
     colorValue: 0xFFA78BFA,
   );
-
   static const presets = <TaskCategory>[personal, work, study];
-
-  static bool isPreset(TaskCategory category) {
-    return presets.any((preset) => preset.id == category.id);
-  }
+  static bool isPreset(TaskCategory category) =>
+      presets.any((p) => p.id == category.id);
 }

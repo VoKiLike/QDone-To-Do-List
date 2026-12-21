@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
 import 'package:flutter/material.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
@@ -5,10 +8,11 @@ import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
+import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/recurrence_service.dart';
 import 'package:uuid/uuid.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 
 class TaskMutationService {
   TaskMutationService({
@@ -16,13 +20,16 @@ class TaskMutationService {
     required this.notificationScheduler,
     Uuid uuid = const Uuid(),
     RecurrenceService recurrenceService = const RecurrenceService(),
+    DateTime Function()? clock,
   }) : _uuid = uuid,
-       _recurrenceService = recurrenceService;
+       _recurrenceService = recurrenceService,
+       _clock = clock ?? DateTime.now;
 
   final TaskRepository repository;
   final NotificationScheduleCoordinator notificationScheduler;
   final Uuid _uuid;
   final RecurrenceService _recurrenceService;
+  final DateTime Function() _clock;
 
   Future<void> addTask({
     required String title,
@@ -34,7 +41,7 @@ class TaskMutationService {
     TaskCategory? category,
     RecurrenceRule recurrenceRule = const RecurrenceRule(),
     List<DateTime> reminderTimes = const <DateTime>[],
-    List<TaskSubtask> subtasks = const <TaskSubtask>[],
+    List<TaskSubtask> subtasks = const [],
   }) async {
     final id = _uuid.v4();
     await _save(
@@ -63,7 +70,7 @@ class TaskMutationService {
             )
             .toList(),
         energyLevel: energyLevel,
-        subtasks: _normalizedSubtasks(subtasks),
+        subtasks: List.unmodifiable(subtasks),
       ),
     );
   }
@@ -85,81 +92,249 @@ class TaskMutationService {
     required TaskCategory category,
     required RecurrenceRule recurrenceRule,
     required List<DateTime> reminderTimes,
-    required List<TaskSubtask> subtasks,
+    List<TaskSubtask>? subtasks,
+    bool preserveReminderOffsets = false,
+    bool keepSecondaryReminders = false,
   }) async {
-    final latest = await _latestTask(task.id) ?? task;
-    await _save(
-      latest.copyWith(
-        title: title.trim(),
-        description: description?.trim().isEmpty ?? true
-            ? null
-            : description?.trim(),
-        dueDate: dueDate,
-        dueTime: dueTime,
-        priority: priority,
-        energyLevel: energyLevel,
-        category: category,
-        recurrenceRule: recurrenceRule,
-        reminders: reminderTimes
-            .map(
-              (dateTime) => Reminder(
-                id: _uuid.v4(),
-                taskId: latest.id,
-                dateTime: dateTime,
-              ),
-            )
-            .toList(),
-        subtasks: _normalizedSubtasks(subtasks),
-      ),
-    );
+    await repository.completionTransaction(() async {
+      final latest = await _latestTask(task.id);
+      if (latest == null) throw StateError('Задача уже удалена.');
+      final targetDue = DateTime(
+        dueDate.year,
+        dueDate.month,
+        dueDate.day,
+        dueTime.hour,
+        dueTime.minute,
+      );
+      final movedReminders = _moveTaskSchedule(latest, targetDue).reminders;
+      final reminders = preserveReminderOffsets
+          ? movedReminders
+          : [
+              for (var i = 0; i < reminderTimes.length; i++)
+                Reminder(
+                  id:
+                      keepSecondaryReminders &&
+                          i == 0 &&
+                          movedReminders.isNotEmpty
+                      ? movedReminders.first.id
+                      : _uuid.v4(),
+                  taskId: latest.id,
+                  dateTime: reminderTimes[i],
+                ),
+              if (keepSecondaryReminders) ...movedReminders.skip(1),
+            ];
+      final checklist =
+          subtasks == null || latest.isArchived || latest.isCompleted
+          ? latest.subtasks
+          : TaskSubtask.mergeDraft(task.subtasks, subtasks, latest.subtasks);
+      await repository.upsert(
+        latest.copyWith(
+          title: title.trim(),
+          description: description?.trim().isEmpty ?? true
+              ? null
+              : description?.trim(),
+          dueDate: dueDate,
+          dueTime: dueTime,
+          priority: priority,
+          energyLevel: energyLevel,
+          category: category,
+          recurrenceRule: recurrenceRule,
+          reminders: reminders,
+          subtasks: checklist,
+        ),
+      );
+    });
+    // The edit is already durable; a system alarm refresh failure must not
+    // cause a retry of the just-committed form.
+    await _reconcileAfterCompletion();
   }
 
-  Future<void> complete(Task task) async {
-    final latest = await _latestTask(task.id) ?? task;
-    if (latest.recurrenceRule.isEnabled &&
-        latest.recurrenceRule.type != RecurrenceType.none) {
-      final nextOccurrence = _recurrenceService.nextOccurrenceAfter(
-        task: latest,
-        after: latest.dueDateTime,
+  Future<TaskCompletionReceipt?> complete(
+    Task shown, {
+    bool awaitReminders = false,
+  }) async {
+    final key = occurrenceKey(shown);
+    final receipt = await repository.completionTransaction(() async {
+      final latest = await _latestTask(shown.id);
+      if (latest == null ||
+          latest.isArchived ||
+          latest.isCompleted ||
+          await repository.completionFor(key) != null) {
+        return null;
+      }
+      final current = occurrenceKey(latest);
+      final repeats =
+          latest.recurrenceRule.isEnabled &&
+          latest.recurrenceRule.type != RecurrenceType.none;
+      if (key != current &&
+          (!repeats || !_isProjectedSlot(latest, shown.dueDateTime))) {
+        return null;
+      }
+
+      final now = _clock().toLocal();
+      final done = TaskOccurrenceCompletion(
+        id: _uuid.v4(),
+        key: key,
+        completedAt: now,
+        completedDay: localDayKey(now),
       );
-      if (nextOccurrence != null) {
-        await _save(
-          _moveTaskSchedule(latest, nextOccurrence).copyWith(
-            status: TaskStatus.active,
-            completedAt: DateTime.now(),
-            isArchived: false,
-            subtasks: latest.subtasks
-                .map(
-                  (subtask) => subtask.copyWith(
-                    isCompleted: false,
-                    clearCompletedAt: true,
-                  ),
-                )
-                .toList(),
-          ),
-        );
-        return;
+      await repository.putCompletion(done);
+      final atCursor = key == current;
+      var moved = latest;
+      if (atCursor) {
+        final next = repeats ? await _nextUnfinished(latest) : null;
+        moved = next == null
+            ? latest.copyWith(
+                status: TaskStatus.completed,
+                completedAt: now,
+                terminalCompletionEventId: done.id,
+                isArchived: false,
+              )
+            : _moveTaskSchedule(latest, next).copyWith(
+                recurrenceRule: latest.recurrenceRule.copyWith(
+                  startDate: latest.recurrenceRule.startDate ?? latest.dueDate,
+                ),
+                status: TaskStatus.active,
+                completedAt: now,
+                clearTerminalCompletion: true,
+                isArchived: false,
+              );
+        await repository.upsert(moved);
+      }
+      return TaskCompletionReceipt(
+        completed: done,
+        before: latest,
+        after: moved,
+        movedPointer: atCursor,
+      );
+    });
+    if (receipt != null) {
+      final reconciliation = _reconcileAfterCompletion();
+      if (awaitReminders) {
+        await reconciliation;
+      } else {
+        unawaited(reconciliation);
       }
     }
-
-    await _save(
-      latest.copyWith(
-        status: TaskStatus.completed,
-        completedAt: DateTime.now(),
-        isArchived: false,
-      ),
-    );
+    return receipt;
   }
 
-  Future<void> restore(Task task) async {
-    final latest = await _latestTask(task.id) ?? task;
-    await _save(
-      latest.copyWith(
-        status: TaskStatus.active,
-        clearCompletedAt: true,
-        isArchived: false,
-      ),
-    );
+  bool _isProjectedSlot(Task latest, DateTime slot) =>
+      !slot.isBefore(latest.dueDateTime) &&
+      _recurrenceService
+          .occurrencesInRange(task: latest, from: slot, to: slot)
+          .isNotEmpty;
+
+  Future<DateTime?> _nextUnfinished(Task task) async {
+    // Completing a projected later slot must not skip any unfinished earlier
+    // slots. As the pointer eventually advances, skip only persisted events.
+    var after = task.dueDateTime;
+    while (true) {
+      final next = _recurrenceService.nextOccurrenceAfter(
+        task: task,
+        after: after,
+      );
+      if (next == null) return null;
+      final key = (
+        taskId: task.id,
+        day: localDayKey(next),
+        minute: next.hour * 60 + next.minute,
+      );
+      if (await repository.completionFor(key) == null) return next;
+      after = next;
+    }
+  }
+
+  Future<bool> undoCompletion(TaskCompletionReceipt receipt) async {
+    final undone = await repository.completionTransaction(() async {
+      final key = receipt.completed.key;
+      final mark = await repository.completionFor(key);
+      final latest = await _latestTask(key.taskId);
+      if (mark?.id != receipt.completed.id ||
+          latest == null ||
+          latest.isArchived ||
+          latest.status == TaskStatus.archived) {
+        return false;
+      }
+      if (receipt.movedPointer) {
+        // If a later completion, archive or explicit move won, never overwrite
+        // that state from an expired toast action.
+        if (occurrenceKey(latest) != occurrenceKey(receipt.after) ||
+            latest.status != receipt.after.status ||
+            latest.completedAt != receipt.after.completedAt) {
+          return false;
+        }
+        await repository.upsert(
+          _moveTaskSchedule(latest, receipt.before.dueDateTime).copyWith(
+            status: TaskStatus.active,
+            completedAt: receipt.before.completedAt,
+            clearCompletedAt: receipt.before.completedAt == null,
+            clearTerminalCompletion: true,
+          ),
+        );
+      }
+      await repository.removeCompletion(key);
+      return true;
+    });
+    if (undone) unawaited(_reconcileAfterCompletion());
+    return undone;
+  }
+
+  Future<void> restore(Task shown, {bool awaitReminders = false}) async {
+    final changed = await repository.completionTransaction(() async {
+      final latest = await _latestTask(shown.id);
+      if (latest == null) return false;
+      final key = occurrenceKey(shown);
+      final current = occurrenceKey(latest);
+      if (key != current || !latest.isCompleted) {
+        if (await repository.completionFor(key) == null) return false;
+        await repository.removeCompletion(key);
+        if (shown.dueDateTime.isBefore(latest.dueDateTime) &&
+            !latest.isArchived) {
+          await repository.upsert(
+            _moveTaskSchedule(latest, shown.dueDateTime).copyWith(
+              status: TaskStatus.active,
+              clearCompletedAt: true,
+              clearTerminalCompletion: true,
+            ),
+          );
+        }
+        return true;
+      }
+      await _forgetTerminalCompletion(latest);
+      await repository.upsert(
+        latest.copyWith(
+          status: TaskStatus.active,
+          clearCompletedAt: true,
+          clearTerminalCompletion: true,
+          isArchived: false,
+        ),
+      );
+      return true;
+    });
+    if (changed) {
+      final reconciliation = _reconcileAfterCompletion();
+      if (awaitReminders) {
+        await reconciliation;
+      } else {
+        unawaited(reconciliation);
+      }
+    }
+  }
+
+  Future<void> _reconcileAfterCompletion() async {
+    // The local commit already succeeded. An Android alarm failure must not
+    // erase progress, but the background widget waits before it closes SQLite.
+    try {
+      await notificationScheduler.reconcile();
+    } catch (error, stack) {
+      developer.log(
+        'Не удалось обновить напоминания после изменения задачи',
+        name: 'qdone.notifications',
+        error: error,
+        stackTrace: stack,
+      );
+    }
   }
 
   Future<void> archive(Task task) async {
@@ -187,43 +362,75 @@ class TaskMutationService {
     await notificationScheduler.clear();
   }
 
+  Future<void> _forgetTerminalCompletion(Task task) async {
+    final event = task.terminalCompletionEventId;
+    if (event != null) {
+      await repository.removeTerminalCompletion(task.id, event);
+    } else if (task.status == TaskStatus.completed) {
+      await repository.removeCompletion(occurrenceKey(task));
+    }
+  }
+
+  Future<void> snooze(Task task, Duration duration) => _moveActive(task, (
+    latest,
+  ) {
+    final next = _clock().add(duration);
+    return latest.copyWith(
+      dueDate: DateTime(next.year, next.month, next.day),
+      recurrenceRule: _explicitMoveRule(latest, next),
+      dueTime: TimeOfDay(hour: next.hour, minute: next.minute),
+      reminders: [Reminder(id: _uuid.v4(), taskId: task.id, dateTime: next)],
+    );
+  });
+
+  Future<void> reschedule(Task task, DateTime dateTime) => _moveActive(
+    task,
+    (latest) => _moveTaskSchedule(
+      latest,
+      dateTime,
+    ).copyWith(recurrenceRule: _explicitMoveRule(latest, dateTime)),
+  );
+
+  Future<void> _moveActive(Task shown, Task Function(Task) move) async {
+    final changed = await repository.completionTransaction(() async {
+      final latest = await _latestTask(shown.id);
+      if (latest == null) return false;
+      if (latest.isCompleted) await _forgetTerminalCompletion(latest);
+      await repository.upsert(
+        move(latest).copyWith(
+          status: TaskStatus.active,
+          clearCompletedAt: true,
+          clearTerminalCompletion: true,
+          isArchived: false,
+        ),
+      );
+      return true;
+    });
+    if (changed) await _reconcileAfterCompletion();
+  }
+
   Future<bool> toggleFromWidget(String taskId) async {
     final task = await repository.getById(taskId);
     if (task == null) {
       return false;
     }
     if (task.isCompleted) {
-      await restore(task);
-    } else {
-      await complete(task);
+      await restore(task, awaitReminders: true);
+      return true;
     }
-    return true;
-  }
-
-  Future<Task?> toggleSubtask(Task task, String subtaskId) async {
-    final latest = await _latestTask(task.id) ?? task;
-    final index = latest.subtasks.indexWhere(
-      (subtask) => subtask.id == subtaskId,
-    );
-    if (index == -1) {
-      return null;
-    }
-    final subtasks = List<TaskSubtask>.of(latest.subtasks);
-    final current = subtasks[index];
-    final completed = !current.isCompleted;
-    subtasks[index] = current.copyWith(
-      isCompleted: completed,
-      completedAt: completed ? DateTime.now() : null,
-      clearCompletedAt: !completed,
-    );
-    final updated = latest.copyWith(subtasks: subtasks);
-    await repository.upsert(updated);
-    return updated;
+    return await complete(task, awaitReminders: true) != null;
   }
 
   Future<void> _save(Task task) async {
     await repository.upsert(task);
-    await notificationScheduler.reconcile();
+    await _reconcileAfterCompletion();
+  }
+
+  RecurrenceRule _explicitMoveRule(Task task, DateTime to) {
+    final rule = task.recurrenceRule;
+    if (!rule.isEnabled || DateUtils.isSameDay(task.dueDate, to)) return rule;
+    // Moving the schedule by hand explicitly chooses a new calendar anchor.
+    return rule.copyWith(startDate: DateTime(to.year, to.month, to.day));
   }
 
   Task _moveTaskSchedule(Task task, DateTime nextDueDateTime) {
@@ -251,17 +458,4 @@ class TaskMutationService {
   }
 
   Future<Task?> _latestTask(String taskId) => repository.getById(taskId);
-
-  List<TaskSubtask> _normalizedSubtasks(List<TaskSubtask> subtasks) {
-    return subtasks
-        .map(
-          (subtask) => subtask.copyWith(
-            id: subtask.id.isEmpty ? _uuid.v4() : subtask.id,
-            title: subtask.title.trim(),
-          ),
-        )
-        .where((subtask) => subtask.title.isNotEmpty)
-        .take(15)
-        .toList();
-  }
 }

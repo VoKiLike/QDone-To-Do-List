@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/app_colors.dart';
-import 'package:qdone/core/widgets/glass_panel.dart';
+
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_card.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_glyph.dart';
 
 class TaskSection extends StatefulWidget {
   const TaskSection({
@@ -16,9 +18,11 @@ class TaskSection extends StatefulWidget {
     required this.initiallyExpanded,
     required this.onDone,
     required this.onRestore,
-    required this.onArchive,
+    required this.onDelete,
+    required this.onSnooze,
+    required this.onReschedule,
     required this.onEdit,
-    required this.onToggleSubtask,
+    this.onSubtaskChange,
     required this.hasMore,
     required this.isLoadingMore,
     required this.onLoadMore,
@@ -27,14 +31,17 @@ class TaskSection extends StatefulWidget {
   final String title;
   final List<Task> tasks;
   final int totalCount;
-  final IconData icon;
+  final TaskGlyph icon;
   final Color accent;
   final bool initiallyExpanded;
   final ValueChanged<Task> onDone;
   final ValueChanged<Task> onRestore;
-  final ValueChanged<Task> onArchive;
+  final ValueChanged<Task> onDelete;
+  final ValueChanged<Task> onSnooze;
+  final ValueChanged<Task> onReschedule;
   final ValueChanged<Task> onEdit;
-  final void Function(Task task, String subtaskId) onToggleSubtask;
+  final Future<void> Function(Task parent, String id, bool done)?
+  onSubtaskChange;
   final bool hasMore;
   final bool isLoadingMore;
   final VoidCallback onLoadMore;
@@ -58,53 +65,68 @@ class _TaskSectionState extends State<TaskSection>
       slivers: <Widget>[
         SliverToBoxAdapter(
           child: RepaintBoundary(
-            child: GlassPanel(
-              padding: EdgeInsets.zero,
-              borderRadius: 22,
-              opacity: 0.09,
-              blurSigma: 0,
-              shadowBlurRadius: 6,
-              onTap: () {
-                TaskHaptics.tap();
-                if (mounted) {
-                  setState(() => _expanded = !_expanded);
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 11,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: widget.accent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(12),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  TaskHaptics.tap();
+                  if (mounted) {
+                    setState(() => _expanded = !_expanded);
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: QDoneShape.surface(
+                          context,
+                          BoxDecoration(
+                            color: widget.accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          radius: 12,
+                          cut: 16,
+                        ),
+                        child: Center(
+                          child: TaskGlyphIcon(
+                            widget.icon,
+                            color: widget.accent,
+                            size: 21,
+                          ),
+                        ),
                       ),
-                      child: Icon(widget.icon, color: widget.accent),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.title,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
                       ),
-                    ),
-                    Text(
-                      '${widget.totalCount}',
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                    const SizedBox(width: 8),
-                    AnimatedRotation(
-                      turns: _expanded ? 0.5 : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: const Icon(Icons.keyboard_arrow_down_rounded),
-                    ),
-                  ],
+                      Text(
+                        '${widget.totalCount}',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(width: 8),
+                      AnimatedRotation(
+                        turns: _expanded ? 0.5 : 0,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
+                        child: TaskGlyphIcon(
+                          TaskGlyph.chevron,
+                          color: AppColors.subdued(context),
+                          size: 20,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -126,6 +148,9 @@ class _TaskSectionState extends State<TaskSection>
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
             sliver: SliverList.builder(
+              // Each keyed row below already isolates repaint. Avoid a
+              // second compositing layer from the delegate.
+              addRepaintBoundaries: false,
               itemCount: widget.tasks.length,
               itemBuilder: (context, index) {
                 if (widget.hasMore &&
@@ -142,10 +167,14 @@ class _TaskSectionState extends State<TaskSection>
                       task: task,
                       onDone: () => widget.onDone(task),
                       onRestore: () => widget.onRestore(task),
-                      onArchive: () => widget.onArchive(task),
+                      onDelete: () => widget.onDelete(task),
+                      onSnooze: () => widget.onSnooze(task),
+                      onReschedule: () => widget.onReschedule(task),
                       onEdit: () => widget.onEdit(task),
-                      onToggleSubtask: (subtaskId) =>
-                          widget.onToggleSubtask(task, subtaskId),
+                      onSubtaskChange: widget.onSubtaskChange == null
+                          ? null
+                          : (id, done) =>
+                                widget.onSubtaskChange!(task, id, done),
                     ),
                   ),
                 );

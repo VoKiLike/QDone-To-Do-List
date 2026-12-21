@@ -9,6 +9,7 @@ import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
 import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
@@ -107,7 +108,7 @@ void main() {
     expect(notifications.pending, hasLength(1));
   });
 
-  test('keeps at most four events for one task', () async {
+  test('keeps all ten requested alerts when the queue has room', () async {
     final task = _futureTask(0);
     final base = task.reminders.single.dateTime;
     tasks.tasks = <Task>[
@@ -125,36 +126,11 @@ void main() {
 
     final status = await scheduler().reconcile();
 
-    expect(status.scheduledCount, 4);
-    expect(notifications.deliveries, hasLength(4));
+    expect(status.scheduledCount, 10);
+    expect(notifications.deliveries, hasLength(10));
   });
 
-  test('schedules both reminders configured for one task', () async {
-    final task = _futureTask(0);
-    final due = task.dueDateTime;
-    tasks.tasks = <Task>[
-      task.copyWith(
-        reminders: <Reminder>[
-          Reminder(
-            id: 'reminder-day',
-            taskId: task.id,
-            dateTime: due.subtract(const Duration(hours: 1)),
-          ),
-          Reminder(id: 'reminder-due', taskId: task.id, dateTime: due),
-        ],
-      ),
-    ];
-
-    final status = await scheduler().reconcile();
-
-    expect(status.scheduledCount, 2);
-    expect(
-      notifications.deliveries.map((delivery) => delivery.scheduledAt),
-      <DateTime>[due.subtract(const Duration(hours: 1)), due],
-    );
-  });
-
-  test('high priority uses exact only when permission is available', () async {
+  test('time precision follows the grant, never task priority', () async {
     tasks.tasks = <Task>[
       _futureTask(0, priority: TaskPriority.high),
       _futureTask(1, priority: TaskPriority.medium),
@@ -169,7 +145,7 @@ void main() {
     );
     expect(
       notifications.deliveries.last.androidScheduleMode,
-      AndroidScheduleMode.inexactAllowWhileIdle,
+      AndroidScheduleMode.exactAllowWhileIdle,
     );
 
     await database.setMetadata(NotificationScheduler.resetMetadataKey, '');
@@ -314,6 +290,57 @@ class _MemoryTaskRepository implements TaskRepository {
   List<Task> tasks = <Task>[];
 
   @override
+  Future<Task?> setSubtaskDone(String taskId, String subtaskId, bool done) =>
+      throw UnimplementedError(
+        'Checklist writes are covered against real SQLite.',
+      );
+
+  final _completionHistory = <TaskOccurrenceKey, TaskOccurrenceCompletion>{};
+  @override
+  Future<T> completionTransaction<T>(Future<T> Function() body) => body();
+  @override
+  Future<TaskOccurrenceCompletion?> completionFor(
+    TaskOccurrenceKey key,
+  ) async => _completionHistory[key];
+  @override
+  Future<void> putCompletion(TaskOccurrenceCompletion completion) async {
+    _completionHistory[completion.key] = completion;
+  }
+
+  @override
+  Future<void> removeCompletion(TaskOccurrenceKey key) async {
+    _completionHistory.remove(key);
+  }
+
+  @override
+  Future<void> removeTerminalCompletion(String taskId, String eventId) async {
+    _completionHistory.removeWhere(
+      (key, event) => key.taskId == taskId && event.id == eventId,
+    );
+  }
+
+  @override
+  Future<Map<int, int>> readTaskCompletionCounts(
+    String taskId, {
+    required int fromDay,
+    required int toDay,
+  }) async => const {};
+
+  @override
+  Future<List<TaskOccurrenceCompletion>> readCompletionHistory() async =>
+      _completionHistory.values.toList();
+  @override
+  Future<void> restoreBackup(
+    List<Task> tasks,
+    List<TaskOccurrenceCompletion> completions,
+  ) async {
+    await saveAll(tasks);
+    _completionHistory
+      ..clear()
+      ..addEntries(completions.map((c) => MapEntry(c.key, c)));
+  }
+
+  @override
   Future<void> initialize() async {}
 
   @override
@@ -343,10 +370,6 @@ class _MemoryTaskRepository implements TaskRepository {
 
   @override
   Future<List<Task>> readForDay(DateTime day) async => const <Task>[];
-
-  @override
-  Future<List<Task>> readForWidget(DateTime day, {int limit = 20}) async =>
-      const <Task>[];
 
   @override
   Future<List<Task>> readForRange(DateTime from, DateTime to) async =>

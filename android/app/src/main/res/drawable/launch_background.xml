@@ -3,13 +3,13 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#071226" />
+            <solid android:color="@color/qdone_launch_ink" />
         </shape>
     </item>
 
     <item
-        android:width="92dp"
-        android:height="92dp"
+        android:width="96dp"
+        android:height="96dp"
         android:gravity="center">
         <bitmap
             android:gravity="fill"

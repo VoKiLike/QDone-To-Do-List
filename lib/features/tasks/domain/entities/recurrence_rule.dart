@@ -34,7 +34,7 @@ class RecurrenceRule {
       return type.label;
     }
     final unit = intervalUnit.label;
-    final times = timesOfDay.isEmpty
+    final times = intervalUnit.isElapsed || timesOfDay.isEmpty
         ? ''
         : ' в ${timesOfDay.map((time) => time.format24).join(', ')}';
     return 'Каждые $interval $unit$times';

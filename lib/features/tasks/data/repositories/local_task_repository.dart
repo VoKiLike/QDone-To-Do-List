@@ -1,6 +1,7 @@
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
 import 'package:qdone/features/tasks/data/datasources/task_local_data_source.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_calendar_service.dart';
 
@@ -95,35 +96,63 @@ class LocalTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<List<Task>> readForWidget(DateTime day, {int limit = 20}) async {
+  Future<List<Task>> readForRange(DateTime from, DateTime to) async {
     await _ensureInitialized();
-    final start = DateTime(day.year, day.month, day.day);
-    final overdue = await _database.taskPage(
-      section: TaskSectionKind.overdue,
-      now: start,
-      limit: limit,
+    return _database.transaction(
+      () async => [
+        ...await _database.tasksForRange(from, to),
+        ...await _database.completedOccurrencesForRange(from, to),
+      ],
     );
-    final current = await _database.taskPage(
-      section: TaskSectionKind.current,
-      now: start,
-      limit: limit,
-    );
-    final completed = await _database.completedOnDay(day, limit: limit);
-    final byId = <String, Task>{};
-    for (final task in <Task>[
-      ...overdue.tasks,
-      ...current.tasks,
-      ...completed,
-    ]) {
-      byId[task.id] = task;
-    }
-    return byId.values.toList();
   }
 
   @override
-  Future<List<Task>> readForRange(DateTime from, DateTime to) async {
+  Future<T> completionTransaction<T>(Future<T> Function() body) async {
     await _ensureInitialized();
-    return _database.tasksForRange(from, to);
+    return _database.transaction(body);
+  }
+
+  @override
+  Future<TaskOccurrenceCompletion?> completionFor(TaskOccurrenceKey key) =>
+      _database.completionFor(key);
+  @override
+  Future<void> putCompletion(TaskOccurrenceCompletion completion) =>
+      _database.putCompletion(completion);
+  @override
+  Future<void> removeCompletion(TaskOccurrenceKey key) =>
+      _database.removeCompletion(key);
+
+  @override
+  Future<void> removeTerminalCompletion(String taskId, String eventId) =>
+      _database.removeTerminalCompletion(taskId, eventId);
+
+  @override
+  Future<List<TaskOccurrenceCompletion>> readCompletionHistory() async {
+    await _ensureInitialized();
+    return _database.allCompletions();
+  }
+
+  @override
+  Future<Map<int, int>> readTaskCompletionCounts(
+    String taskId, {
+    required int fromDay,
+    required int toDay,
+  }) async {
+    await _ensureInitialized();
+    return _database.taskCompletionCounts(
+      taskId,
+      fromDay: fromDay,
+      toDay: toDay,
+    );
+  }
+
+  @override
+  Future<void> restoreBackup(
+    List<Task> tasks,
+    List<TaskOccurrenceCompletion> completions,
+  ) async {
+    await _ensureInitialized();
+    await _database.replaceTasks(tasks, completions: completions);
   }
 
   @override
@@ -157,6 +186,16 @@ class LocalTaskRepository implements TaskRepository {
   Future<void> saveAll(List<Task> tasks) async {
     await _ensureInitialized();
     await _database.replaceTasks(tasks);
+  }
+
+  @override
+  Future<Task?> setSubtaskDone(
+    String taskId,
+    String subtaskId,
+    bool done,
+  ) async {
+    await _ensureInitialized();
+    return _database.setSubtaskDone(taskId, subtaskId, done);
   }
 
   @override

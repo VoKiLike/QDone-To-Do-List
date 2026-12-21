@@ -1,8 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
@@ -47,9 +46,7 @@ class NotificationService {
   }
 
   Future<void> _initialize() async {
-    timezone_data.initializeTimeZones();
-    await _configureLocalTimeZone();
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('ic_stat_qdone');
     const darwin = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -101,12 +98,31 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
+    final posting = await androidPlugin?.areNotificationsEnabled() ?? true;
+    final channels = await androidPlugin?.getNotificationChannels();
+    final channelEnabled = !(channels ?? const <AndroidNotificationChannel>[])
+        .any((c) => c.id == taskChannelId && c.importance == Importance.none);
     return NotificationCapabilityStatus(
-      notificationsEnabled:
-          await androidPlugin?.areNotificationsEnabled() ?? true,
+      notificationsEnabled: posting && channelEnabled,
+      postPermissionEnabled: posting,
+      channelEnabled: channelEnabled,
       exactAlarmsEnabled:
           await androidPlugin?.canScheduleExactNotifications() ?? true,
     );
+  }
+
+  /// Contextual action only. Never open Settings at startup or from a worker.
+  Future<bool> openAndroidNotificationSettings() async {
+    try {
+      return await const MethodChannel(
+            'qdone/notification_settings',
+          ).invokeMethod<bool>('open', {'channelId': taskChannelId}) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
   }
 
   Future<List<PendingNotificationRequest>> pendingRequests() async {
@@ -120,7 +136,10 @@ class NotificationService {
       delivery.id,
       delivery.title,
       delivery.body,
-      tz.TZDateTime.from(delivery.scheduledAt, tz.local),
+      // We schedule individual instants, not plugin-generated repetitions.
+      // UTC avoids Java choosing the earlier instant of a repeated local
+      // hour and avoids loading the entire tz database for every worker.
+      tz.TZDateTime.from(delivery.scheduledAt, tz.UTC),
       NotificationDetails(
         android: AndroidNotificationDetails(
           taskChannelId,
@@ -150,15 +169,6 @@ class NotificationService {
     await ensureInitialized();
     await _plugin.cancelAllPendingNotifications();
   }
-
-  Future<void> _configureLocalTimeZone() async {
-    try {
-      final timeZone = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(timeZone.identifier));
-    } catch (_) {
-      tz.setLocalLocation(tz.UTC);
-    }
-  }
 }
 
 class NotificationDelivery {
@@ -183,8 +193,12 @@ class NotificationCapabilityStatus {
   const NotificationCapabilityStatus({
     required this.notificationsEnabled,
     required this.exactAlarmsEnabled,
-  });
+    bool? postPermissionEnabled,
+    this.channelEnabled = true,
+  }) : postPermissionEnabled = postPermissionEnabled ?? notificationsEnabled;
 
   final bool notificationsEnabled;
   final bool exactAlarmsEnabled;
+  final bool postPermissionEnabled;
+  final bool channelEnabled;
 }

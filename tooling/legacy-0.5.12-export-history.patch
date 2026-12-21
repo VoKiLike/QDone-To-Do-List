@@ -1,0 +1,70 @@
+--- a/lib/features/settings/presentation/pages/menu_page.dart
++++ b/lib/features/settings/presentation/pages/menu_page.dart
+@@ -1,4 +1,5 @@
+ import 'dart:io';
++import 'dart:convert';
+
+ import 'package:flutter/material.dart';
+ import 'package:flutter/services.dart';
+@@ -1425,15 +1426,55 @@
+   }
+
+   Future<String> _buildBackup(WidgetRef ref) async {
+-    final tasks = await ref.read(taskRepositoryProvider).readAll();
+-    final settings =
+-        ref.read(settingsControllerProvider).valueOrNull ??
+-        const UserSettings();
+-    return QDoneBackup.encode(tasks: tasks, settings: settings);
++    final repo = ref.read(taskRepositoryProvider);
++    final db = ref.read(qdoneDatabaseProvider);
++    final settings = ref.read(settingsControllerProvider).requireValue;
++    await repo.initialize();
++    return db.transaction(() async {
++      final tasks = await db.allTasks();
++      final payload = jsonDecode(QDoneBackup.encode(tasks: tasks, settings: settings))
++          as Map<String, dynamic>;
++      final byId = {for (final t in payload['tasks'] as List) t['id']: t};
++      final history = <Map<String, dynamic>>[];
++      final keys = <(String, int, int)>{};
++      int day(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
++      DateTime instant(int n) => n.abs() >= 100000000000000
++          ? DateTime.fromMicrosecondsSinceEpoch(n)
++          : DateTime.fromMillisecondsSinceEpoch(n.abs() >= 100000000000 ? n : n * 1000);
++      for (final row in await db.customSelect(
++        'SELECT id, task_id, scheduled_for, completed_at FROM task_completion_events ORDER BY id',
++      ).get()) {
++        final id = row.read<String>('id');
++        final taskId = row.read<String>('task_id');
++        final scheduled = instant(row.read<int>('scheduled_for'));
++        final completed = instant(row.read<int>('completed_at'));
++        final minute = scheduled.hour * 60 + scheduled.minute;
++        final task = byId[taskId];
++        if (task == null || !keys.add((taskId, day(scheduled), minute))) {
++          throw const FormatException('История содержит несовместимые записи. Исходная база не изменена.');
++        }
++        history.add({'id': id, 'taskId': taskId, 'scheduledDay': day(scheduled),
++          'scheduledMinute': minute, 'completedAt': completed.toUtc().toIso8601String(),
++          'completedDay': day(completed)});
++        if (task['status'] == 'completed' && day(DateTime.parse(task['dueDate'])) == day(scheduled)
++            && task['dueTime'] == '${scheduled.hour}:${scheduled.minute}') {
++          task['terminalCompletionEventId'] = id;
++        }
++      }
++      payload['schemaVersion'] = 4;
++      payload['completions'] = history;
++      return const JsonEncoder.withIndent('  ').convert(payload);
++    });
+   }
+
+   Future<void> _exportData(BuildContext context, WidgetRef ref) async {
+-    final backup = await _buildBackup(ref);
++    late final String backup;
++    try {
++      backup = await _buildBackup(ref);
++    } catch (error) {
++      if (context.mounted) _showSnack(context, 'Экспорт не выполнен: $error');
++      return;
++    }
+     if (!context.mounted) {
+       return;
+     }

@@ -199,4 +199,230 @@ void main() {
       DateTime(2026, 11, 10, 8),
     ]);
   });
+
+  test('legacy fixed times never replace an hourly interval', () {
+    final task = taskWithRule(
+      const RecurrenceRule(
+        type: RecurrenceType.custom,
+        intervalUnit: RecurrenceIntervalUnit.hours,
+        timesOfDay: [
+          TimeOfDay(hour: 8, minute: 0),
+          TimeOfDay(hour: 20, minute: 0),
+        ],
+        isEnabled: true,
+      ),
+    );
+    final list = service.occurrencesForRange(
+      task: task,
+      from: DateTime(2026, 5, 10, 8),
+      to: DateTime(2026, 5, 10, 11),
+    );
+    expect(list, [
+      for (var hour = 8; hour <= 11; hour++) DateTime(2026, 5, 10, hour),
+    ]);
+    expect(task.recurrenceRule.summary, isNot(contains('08:00')));
+    expect(
+      service.nextOccurrenceAfter(
+        task: task,
+        after: DateTime(2026, 5, 10, 8, 59, 59),
+      ),
+      DateTime(2026, 5, 10, 9),
+    );
+  });
+
+  test('seeks to an old minute schedule and stops at an inclusive end', () {
+    final cutoff = DateTime(2045, 7, 5, 13, 3);
+    final task = taskWithRule(
+      RecurrenceRule(
+        type: RecurrenceType.custom,
+        intervalUnit: RecurrenceIntervalUnit.minutes,
+        endDate: cutoff,
+        isEnabled: true,
+      ),
+    );
+    expect(
+      service.occurrencesForRange(
+        task: task,
+        from: DateTime(2045, 7, 5, 13, 1, 1),
+        to: DateTime(2045, 7, 6),
+      ),
+      [DateTime(2045, 7, 5, 13, 2), cutoff],
+    );
+    expect(service.nextOccurrenceAfter(task: task, after: cutoff), isNull);
+  });
+
+  test('weekly selections repeat in anchored Monday-based weeks only', () {
+    final task = taskWithRule(
+      RecurrenceRule(
+        type: RecurrenceType.weekly,
+        interval: 2,
+        selectedWeekdays: const [
+          DateTime.friday,
+          DateTime.monday,
+          DateTime.wednesday,
+          DateTime.monday,
+        ],
+        startDate: DateTime(2026, 5, 13),
+        isEnabled: true,
+      ),
+    );
+    expect(
+      service.occurrencesForRange(
+        task: task,
+        from: DateTime(2026, 5, 10),
+        to: DateTime(2026, 5, 29, 8),
+      ),
+      [
+        for (final day in [13, 15, 25, 27, 29]) DateTime(2026, 5, day, 8),
+      ],
+    );
+  });
+
+  test(
+    'a short month clamps without permanently changing the original day',
+    () {
+      final task = taskWithRule(
+        const RecurrenceRule(type: RecurrenceType.monthly, isEnabled: true),
+      ).copyWith(dueDate: DateTime(2027, 1, 31));
+      expect(
+        service.occurrencesForRange(
+          task: task,
+          from: DateTime(2027),
+          to: DateTime(2027, 5),
+        ),
+        [
+          DateTime(2027, 1, 31, 8),
+          DateTime(2027, 2, 28, 8),
+          DateTime(2027, 3, 31, 8),
+          DateTime(2027, 4, 30, 8),
+        ],
+      );
+    },
+  );
+
+  test(
+    'leap-day anchor returns after non-leap years; supports sparse intervals',
+    () {
+      final task = taskWithRule(
+        const RecurrenceRule(
+          type: RecurrenceType.yearly,
+          interval: 2,
+          isEnabled: true,
+        ),
+      ).copyWith(dueDate: DateTime(2024, 2, 29));
+      expect(
+        service.nextOccurrenceAfter(
+          task: task,
+          after: DateTime(2024, 2, 29, 8),
+        ),
+        DateTime(2026, 2, 28, 8),
+      );
+      expect(
+        service.nextOccurrenceAfter(
+          task: task,
+          after: DateTime(2026, 2, 28, 8),
+        ),
+        DateTime(2028, 2, 29, 8),
+      );
+    },
+  );
+
+  test(
+    'explicit times are unique, sorted and not hidden by a later due time',
+    () {
+      final task = taskWithRule(
+        const RecurrenceRule(
+          type: RecurrenceType.daily,
+          timesOfDay: [
+            TimeOfDay(hour: 10, minute: 0),
+            TimeOfDay(hour: 8, minute: 0),
+            TimeOfDay(hour: 8, minute: 0),
+          ],
+          isEnabled: true,
+        ),
+      ).copyWith(dueTime: const TimeOfDay(hour: 20, minute: 0));
+      expect(
+        service.occurrencesForRange(
+          task: task,
+          from: DateTime(2026, 5, 10, 7),
+          to: DateTime(2026, 5, 10, 10),
+        ),
+        [DateTime(2026, 5, 10, 8), DateTime(2026, 5, 10, 10)],
+      );
+    },
+  );
+
+  test(
+    'date-based rules retain local wall time across spring/autumn DST boundaries',
+    () {
+      for (final (month, day) in [(3, 28), (10, 24)]) {
+        final task = taskWithRule(
+          const RecurrenceRule(type: RecurrenceType.daily, isEnabled: true),
+        ).copyWith(dueDate: DateTime(2026, month, day));
+        expect(
+          service.occurrencesForRange(
+            task: task,
+            from: DateTime(2026, month, day),
+            to: DateTime(2026, month, day + 2, 9),
+          ),
+          [
+            for (var offset = 0; offset <= 2; offset++)
+              DateTime(2026, month, day + offset, 8),
+          ],
+        );
+      }
+    },
+  );
+
+  test(
+    'impossible or malformed date filters terminate without inventing a next date',
+    () {
+      for (final rule in [
+        const RecurrenceRule(
+          type: RecurrenceType.weekly,
+          selectedWeekdays: [8],
+          isEnabled: true,
+        ),
+        const RecurrenceRule(
+          type: RecurrenceType.yearly,
+          selectedMonthDays: [31],
+          isEnabled: true,
+        ),
+      ]) {
+        final task = taskWithRule(rule);
+        expect(
+          service.nextOccurrenceAfter(task: task, after: task.dueDateTime),
+          isNull,
+        );
+      }
+    },
+  );
+  test(
+    'elapsed alerts keep real-time cadence but completing a stored wall time advances',
+    () {
+      final task =
+          taskWithRule(
+            const RecurrenceRule(
+              type: RecurrenceType.custom,
+              intervalUnit: RecurrenceIntervalUnit.hours,
+              isEnabled: true,
+            ),
+          ).copyWith(
+            dueDate: DateTime(2026, 10, 25),
+            dueTime: const TimeOfDay(hour: 0, minute: 0),
+          );
+      final from = task.dueDateTime;
+      final to = DateTime(2026, 10, 25, 4);
+      final ticks = service.occurrencesForRange(task: task, from: from, to: to);
+      expect(ticks, [
+        for (var i = 0; i <= to.difference(from).inHours; i++)
+          from.add(Duration(hours: i)),
+      ]);
+      final saved = task.copyWith(dueTime: const TimeOfDay(hour: 2, minute: 0));
+      expect(
+        service.nextOccurrenceAfter(task: saved, after: saved.dueDateTime),
+        DateTime(2026, 10, 25, 3),
+      );
+    },
+  );
 }

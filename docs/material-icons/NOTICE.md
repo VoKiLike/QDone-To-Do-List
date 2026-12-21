@@ -1,0 +1,5 @@
+Google Material Icons, Google LLC. Apache License 2.0. Original filled 24dp paths converted from SVG to Android VectorDrawable.
+
+https://github.com/google/material-design-icons/blob/master/src/navigation/check/materialicons/24px.svg
+https://github.com/google/material-design-icons/blob/master/src/action/settings/materialicons/24px.svg
+https://github.com/google/material-design-icons/blob/master/src/content/undo/materialicons/24px.svg

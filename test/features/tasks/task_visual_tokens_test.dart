@@ -75,7 +75,7 @@ void main() {
         TaskStatus.archived,
         brightness: Brightness.light,
       ),
-      AppColors.lightViolet,
+      AppColors.lightMuted,
     );
   });
 }

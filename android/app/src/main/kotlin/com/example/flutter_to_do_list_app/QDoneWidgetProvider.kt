@@ -4,16 +4,22 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetBackgroundIntent
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
+import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
-import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
 
 class QDoneWidgetProvider : HomeWidgetProvider() {
     override fun onUpdate(
@@ -22,275 +28,227 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         appWidgetIds: IntArray,
         widgetData: SharedPreferences
     ) {
-        appWidgetIds.forEach { widgetId ->
-            appWidgetManager.updateAppWidget(widgetId, buildViews(context, widgetData))
-        }
+        render(context, appWidgetManager, appWidgetIds, widgetData)
     }
 
-    private fun buildViews(
+    override fun onAppWidgetOptionsChanged(
         context: Context,
-        widgetData: SharedPreferences?
-    ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.qdone_widget)
-        views.setImageViewResource(
-            R.id.widget_title,
-            R.drawable.qdone_widget_brand
-        )
-
-        views.setOnClickPendingIntent(
-            R.id.widget_open_app,
-            HomeWidgetLaunchIntent.getActivity(
-                context,
-                MainActivity::class.java,
-                Uri.parse("qdone://home")
-            )
-        )
-        views.setOnClickPendingIntent(
-            R.id.widget_open_menu,
-            HomeWidgetLaunchIntent.getActivity(
-                context,
-                MainActivity::class.java,
-                Uri.parse("qdone://menu")
-            )
-        )
-
-        views.removeAllViews(R.id.widget_rows)
-        renderRows(context, views, widgetData)
-        return views
-    }
-
-    private fun renderRows(
-        context: Context,
-        views: RemoteViews,
-        widgetData: SharedPreferences?
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
     ) {
-        val prefs = flutterPreferences(context)
-        val settings = readSettings(prefs, widgetData)
-        val palette = WidgetPalette.forTheme(settings.theme)
-        val rows = readWidgetTasks(
-            raw = widgetData?.getString(WIDGET_TASKS_JSON_KEY, null),
-            compact = settings.compact,
-            showCompleted = settings.showCompleted,
-            taskLimit = settings.taskLimit
-        )
-            ?: emptyList()
+        render(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
 
-        if (rows.isEmpty()) {
-            val emptyRow = RemoteViews(context.packageName, R.layout.qdone_widget_row)
-            emptyRow.setTextViewText(R.id.widget_task_time, "")
-            emptyRow.setTextViewText(R.id.widget_task_category, "")
-            emptyRow.setTextViewText(R.id.widget_task_title, "\u041D\u0435\u0442 \u0431\u043B\u0438\u0436\u0430\u0439\u0448\u0438\u0445 \u0437\u0430\u0434\u0430\u0447")
-            emptyRow.setTextViewText(R.id.widget_task_done, "")
-            emptyRow.setViewVisibility(R.id.widget_task_done, View.INVISIBLE)
-            emptyRow.setBoolean(R.id.widget_task_done, "setEnabled", false)
-            views.addView(R.id.widget_rows, emptyRow)
-            return
+    override fun onDisabled(context: Context) {
+        WidgetClockReceiver.cancelMidnight(context)
+        super.onDisabled(context)
+    }
+
+    companion object {
+        private const val SNAPSHOT_KEY = "qdone_widget_snapshot_v1"
+        private val dayFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"))
+
+        internal fun render(
+            context: Context,
+            manager: AppWidgetManager,
+            ids: IntArray,
+            widgetData: SharedPreferences = HomeWidgetPlugin.getData(context)
+        ) {
+            if (ids.isEmpty()) return
+            val raw = runCatching { widgetData.getString(SNAPSHOT_KEY, null) }.getOrNull()
+            val now = LocalDateTime.now()
+            val snapshot = WidgetDaySnapshot.read(raw, now.toLocalDate().toString())
+            val transparency = snapshot?.transparency ?: WidgetDaySnapshot.lastTransparency(raw)
+            val selected = snapshot?.theme ?: WidgetDaySnapshot.lastTheme(raw)
+            val systemLight = (context.resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
+            val palette = WidgetPalette.forTheme(if (selected == "system" && systemLight) "light" else selected)
+            val rows = snapshot?.rows?.let { values ->
+                (0 until values.length()).map { WidgetTask.fromJson(values.getJSONObject(it), now) }
+            }
+            val largeText = context.resources.configuration.fontScale >= 1.45f
+            for (id in ids) {
+                val options = manager.getAppWidgetOptions(id)
+                val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                // The host reports minimum width and maximum height for portrait;
+                // use the other pair in landscape as Android's guidance recommends.
+                val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                    else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 115)
+                val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                    else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180)
+                val table = snapshot != null && !snapshot.compact && !rows.isNullOrEmpty() &&
+                    width >= (315 * context.resources.configuration.fontScale.coerceAtLeast(1f)) &&
+                    height >= 133 && !largeText
+                val fit = WidgetLayoutFit.rows(
+                    height - (if (table) 24 else 0), rows?.size ?: 0, snapshot?.compact == true
+                )
+                manager.updateAppWidget(id, buildViews(
+                    context, snapshot, rows, fit, palette, now, width >= 225, largeText, table, transparency
+                ))
+            }
+            WidgetClockReceiver.scheduleMidnight(context)
         }
 
-        rows.forEach { item ->
-            val layout = if (settings.compact) {
-                R.layout.qdone_widget_row_compact
-            } else {
-                R.layout.qdone_widget_row
+        private fun buildViews(
+            context: Context,
+            snapshot: WidgetDaySnapshot?,
+            rows: List<WidgetTask>?,
+            fit: WidgetLayoutFit,
+            palette: WidgetPalette,
+            now: LocalDateTime,
+            wide: Boolean,
+            largeText: Boolean,
+            table: Boolean,
+            transparency: Double
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.qdone_widget)
+            val frameAlpha = ((1.0 - transparency) * 255).roundToInt()
+            // Keep a contrast floor under type even with a fully clear outer frame.
+            val density = 1.0 - transparency
+            val inkPlateAlpha = (178 + 77 * density * density * density).roundToInt()
+            // At high transparency prefer full-contrast ink; status still has a label.
+            val inkPalette = if (inkPlateAlpha < 215) palette.copy(
+                muted = palette.text, warning = palette.text, success = palette.text
+            ) else palette
+            background(views, R.id.widget_back, palette.frame, frameAlpha)
+            background(views, R.id.widget_header_back, palette.tile, inkPlateAlpha)
+            background(views, R.id.widget_body_back, palette.tile, inkPlateAlpha)
+            views.setViewVisibility(R.id.widget_table_labels, if (table) View.VISIBLE else View.GONE)
+            if (table) {
+                for (id in intArrayOf(R.id.widget_col_time, R.id.widget_col_category, R.id.widget_col_title))
+                    views.setTextColor(id, palette.text)
             }
-            val row = RemoteViews(context.packageName, layout)
-            val done = item.isCompleted
-            val overdue = !done &&
-                item.overdueAtMillis?.let { System.currentTimeMillis() >= it } == true
-            val taskId = item.id
+            for (id in intArrayOf(R.id.widget_open_app, R.id.widget_open_menu, R.id.widget_launch,
+                R.id.widget_status, R.id.widget_more)) {
+                views.setInt(id, "setBackgroundResource", palette.action)
+            }
+            views.setInt(R.id.widget_launch, "setColorFilter", palette.text)
+            views.setTextColor(R.id.widget_headline, palette.text)
+            views.setTextColor(R.id.widget_day_label, inkPalette.muted)
+            views.setTextColor(R.id.widget_status, palette.text)
+            views.setTextColor(R.id.widget_more, palette.accent)
+            views.setViewVisibility(R.id.widget_title, if (wide && !largeText) View.VISIBLE else View.GONE)
+            views.setImageViewResource(R.id.widget_title,
+                if (palette.isLight) R.drawable.qdone_widget_q_mark_light else R.drawable.qdone_widget_q_mark)
+            views.setImageViewResource(R.id.widget_open_menu, R.drawable.qdone_material_settings)
+            views.setInt(R.id.widget_open_menu, "setColorFilter", palette.text)
+            views.setTextViewText(R.id.widget_headline, context.getString(
+                if (snapshot?.compact == true) R.string.widget_focus else R.string.widget_today
+            ))
+            views.setTextViewText(R.id.widget_day_label, dayFormatter.format(now))
+            views.setViewVisibility(R.id.widget_day_label, if (largeText) View.GONE else View.VISIBLE)
 
-            row.setTextViewText(
-                R.id.widget_task_time,
-                if (overdue) "\u041F\u0440\u043E\u0441\u0440." else item.time
-            )
-            row.setTextViewText(R.id.widget_task_category, item.category)
-            row.setTextViewText(R.id.widget_task_title, item.title)
-            row.setTextViewText(
-                R.id.widget_task_done,
-                if (done && item.canToggle) "\u21BA" else "\u2713"
-            )
+            val openPlan = open(context, Uri.parse("qdone://home"))
+            views.setOnClickPendingIntent(R.id.widget_open_app, openPlan)
+            views.setOnClickPendingIntent(R.id.widget_launch, openPlan)
+            views.setOnClickPendingIntent(R.id.widget_open_menu, open(context, Uri.parse("qdone://widget")))
+            views.setOnClickPendingIntent(R.id.widget_status, openPlan)
+            views.setOnClickPendingIntent(R.id.widget_more, openPlan)
+            views.removeAllViews(R.id.widget_rows)
 
-            row.setTextColor(
-                R.id.widget_task_time,
+            if (snapshot == null || rows.isNullOrEmpty()) {
+                views.setViewVisibility(R.id.widget_rows, View.GONE)
+                views.setViewVisibility(R.id.widget_more, View.GONE)
+                views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                views.setTextViewText(R.id.widget_status, context.getString(
+                    if (snapshot == null) R.string.widget_refresh_today else R.string.widget_empty_today
+                ))
+                return views
+            }
+
+            views.setViewVisibility(R.id.widget_status, View.GONE)
+            views.setViewVisibility(R.id.widget_rows, View.VISIBLE)
+            val showMore = fit.overflow > 0 && !largeText
+            views.setViewVisibility(R.id.widget_more, if (showMore) View.VISIBLE else View.GONE)
+            if (showMore) views.setTextViewText(R.id.widget_more, context.getString(R.string.widget_more, fit.overflow))
+            val visibleRows = rows.take(fit.visible)
+            visibleRows.forEachIndexed { index, item ->
+                views.addView(R.id.widget_rows, buildRow(context, item, snapshot, inkPalette, wide, largeText, table, index < visibleRows.lastIndex || showMore))
+            }
+            return views
+        }
+
+        private fun buildRow(
+            context: Context,
+            item: WidgetTask,
+            snapshot: WidgetDaySnapshot,
+            palette: WidgetPalette,
+            wide: Boolean,
+            largeText: Boolean,
+            table: Boolean,
+            showDivider: Boolean
+        ): RemoteViews {
+            val row = RemoteViews(context.packageName,
                 when {
-                    done -> palette.success
-                    overdue || item.status == STATUS_OVERDUE -> palette.warning
-                    else -> palette.primary
-                }
-            )
-            row.setTextColor(
-                R.id.widget_task_category,
-                if (done) palette.completedCategory else palette.secondary
-            )
-            row.setTextColor(
-                R.id.widget_task_title,
-                if (done) palette.completedTitle else palette.foreground
-            )
-            row.setInt(
-                R.id.widget_task_done,
-                "setBackgroundResource",
-                if (done) R.drawable.qdone_widget_restore_button else R.drawable.qdone_widget_done_button
-            )
-            row.setViewVisibility(
-                R.id.widget_task_done,
-                if (item.canToggle) View.VISIBLE else View.INVISIBLE
-            )
-            row.setBoolean(R.id.widget_task_done, "setEnabled", item.canToggle)
-            setStrike(row, R.id.widget_task_time, done)
-            setStrike(row, R.id.widget_task_category, done)
-            setStrike(row, R.id.widget_task_title, done)
-
+                    table -> R.layout.qdone_widget_row_table
+                    snapshot.compact -> R.layout.qdone_widget_row_compact
+                    else -> R.layout.qdone_widget_row
+                })
+            val state = when {
+                item.done -> context.getString(R.string.widget_task_completed)
+                item.overdue -> context.getString(R.string.widget_task_overdue)
+                else -> null
+            }
+            val meta = listOfNotNull(state, item.time.takeIf { it.isNotBlank() },
+                item.category.takeIf { wide && !snapshot.compact && it.isNotBlank() }).joinToString(" · ")
+            row.setTextViewText(R.id.widget_task_title, item.title)
+            row.setTextColor(R.id.widget_task_title, if (item.done) palette.muted else palette.text)
+            val visibleMeta = if (table) state.orEmpty() else meta
+            row.setTextViewText(R.id.widget_task_meta, visibleMeta)
+            if (table) {
+                row.setTextViewText(R.id.widget_task_time, item.time)
+                row.setTextViewText(R.id.widget_task_category, item.category)
+                row.setTextColor(R.id.widget_task_time, palette.text)
+                row.setTextColor(R.id.widget_task_category, palette.text)
+            }
+            row.setTextColor(R.id.widget_task_meta, when {
+                item.done -> palette.success
+                item.overdue -> palette.warning
+                else -> palette.muted
+            })
+            row.setInt(R.id.widget_task_title, "setPaintFlags",
+                if (item.done) Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG else Paint.ANTI_ALIAS_FLAG)
+            row.setInt(R.id.widget_task_content, "setBackgroundResource", palette.action)
+            row.setInt(R.id.widget_rule, "setBackgroundColor", (palette.text and 0x00FFFFFF) or 0x32000000)
+            row.setViewVisibility(R.id.widget_rule, if (showDivider) View.VISIBLE else View.GONE)
+            row.setContentDescription(R.id.widget_task_content, listOf(item.title, meta).joinToString(". "))
+            row.setViewVisibility(R.id.widget_task_meta, if (largeText || visibleMeta.isBlank()) View.GONE else View.VISIBLE)
             row.setOnClickPendingIntent(
                 R.id.widget_task_content,
-                HomeWidgetLaunchIntent.getActivity(
-                    context,
-                    MainActivity::class.java,
-                    Uri.parse("qdone://focus/$taskId")
-                )
+                open(context, Uri.Builder().scheme("qdone").authority("focus").appendPath(item.id).build())
             )
+            row.setViewVisibility(R.id.widget_task_done, if (item.canToggle) View.VISIBLE else if (table) View.INVISIBLE else View.GONE)
             if (item.canToggle) {
-                row.setOnClickPendingIntent(
-                    R.id.widget_task_done,
-                    toggleIntent(context, taskId)
-                )
+                row.setInt(R.id.widget_task_done, "setBackgroundResource", palette.action)
+                row.setImageViewResource(R.id.widget_task_done,
+                    if (item.done) R.drawable.qdone_material_undo else R.drawable.qdone_material_check)
+                row.setInt(R.id.widget_task_done, "setColorFilter", if (item.done) palette.success else palette.accent)
+                row.setContentDescription(R.id.widget_task_done, context.getString(
+                    if (item.done) R.string.widget_restore_task else R.string.widget_complete_task,
+                    item.title
+                ))
+                row.setOnClickPendingIntent(R.id.widget_task_done, toggleIntent(context, item, snapshot.day))
             }
-            views.addView(R.id.widget_rows, row)
-        }
-    }
-
-    private fun readWidgetTasks(
-        raw: String?,
-        compact: Boolean,
-        showCompleted: Boolean = true,
-        taskLimit: Int = if (compact) 6 else 4
-    ): List<WidgetTask>? {
-        if (raw.isNullOrBlank()) return null
-
-        val source = runCatching { JSONArray(raw) }.getOrNull() ?: return null
-        val tasks = mutableListOf<WidgetTask>()
-        for (index in 0 until source.length()) {
-            val item = source.optJSONObject(index) ?: continue
-            val task = WidgetTask.fromWidgetJson(item)
-            val visible = showCompleted || !task.isCompleted
-            if (visible) {
-                tasks.add(task)
-            }
+            return row
         }
 
-        return tasks.take(taskLimit.coerceIn(1, 10))
-    }
-
-    private fun readSettings(
-        prefs: SharedPreferences,
-        widgetData: SharedPreferences?
-    ): WidgetSettings {
-        val raw = prefs.getString(SETTINGS_KEY, null)
-        val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val storedSettings = if (json == null) {
-            WidgetSettings()
-        } else {
-            WidgetSettings(
-                showCompleted = json.optBoolean("widgetShowsCompleted", false),
-                taskLimit = json.optInt("widgetTaskLimit", 5).coerceIn(1, 10),
-                compact = json.optBoolean("compactWidget", false),
-                theme = json.optString("themeMode", THEME_DARK)
-            )
+        private fun background(views: RemoteViews, viewId: Int, drawable: Int, alpha: Int) {
+            views.setImageViewResource(viewId, drawable)
+            views.setInt(viewId, "setImageAlpha", alpha)
         }
 
-        if (widgetData == null) {
-            return storedSettings
-        }
+        private fun open(context: Context, uri: Uri): PendingIntent =
+            HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java, uri)
 
-        return WidgetSettings(
-            showCompleted = if (widgetData.contains(WIDGET_SHOW_COMPLETED_KEY)) {
-                widgetData.getBoolean(WIDGET_SHOW_COMPLETED_KEY, storedSettings.showCompleted)
-            } else {
-                storedSettings.showCompleted
-            },
-            taskLimit = if (widgetData.contains(WIDGET_TASK_LIMIT_KEY)) {
-                widgetData.getInt(WIDGET_TASK_LIMIT_KEY, storedSettings.taskLimit).coerceIn(1, 10)
-            } else {
-                storedSettings.taskLimit
-            },
-            compact = if (widgetData.contains(WIDGET_COMPACT_KEY)) {
-                widgetData.getBoolean(WIDGET_COMPACT_KEY, storedSettings.compact)
-            } else {
-                storedSettings.compact
-            },
-            theme = if (widgetData.contains(WIDGET_THEME_KEY)) {
-                widgetData.getString(WIDGET_THEME_KEY, storedSettings.theme)
-                    ?: storedSettings.theme
-            } else {
-                storedSettings.theme
-            }
-        )
-    }
-
-    private fun flutterPreferences(context: Context): SharedPreferences =
-        context.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE)
-
-    private fun toggleIntent(context: Context, taskId: String): PendingIntent {
-        return HomeWidgetBackgroundIntent.getBroadcast(
-            context,
-            Uri.parse("qdone://toggle/$taskId")
-        )
-    }
-
-    private fun setStrike(row: RemoteViews, viewId: Int, enabled: Boolean) {
-        val flags = if (enabled) {
-            Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG
-        } else {
-            Paint.ANTI_ALIAS_FLAG
-        }
-        row.setInt(viewId, "setPaintFlags", flags)
-    }
-
-    private data class WidgetSettings(
-        val showCompleted: Boolean = false,
-        val taskLimit: Int = 5,
-        val compact: Boolean = false,
-        val theme: String = THEME_DARK
-    )
-
-    private data class WidgetPalette(
-        val primary: Int,
-        val secondary: Int,
-        val warning: Int,
-        val success: Int,
-        val foreground: Int,
-        val completedTitle: Int,
-        val completedCategory: Int
-    ) {
-        companion object {
-            fun forTheme(theme: String): WidgetPalette = when (theme) {
-                THEME_INDIGO -> WidgetPalette(
-                    primary = Color.rgb(169, 140, 245),
-                    secondary = Color.rgb(192, 132, 252),
-                    warning = Color.rgb(243, 166, 107),
-                    success = Color.rgb(103, 215, 178),
-                    foreground = Color.rgb(247, 243, 252),
-                    completedTitle = Color.rgb(195, 185, 216),
-                    completedCategory = Color.rgb(169, 140, 245)
-                )
-                THEME_TURQUOISE -> WidgetPalette(
-                    primary = Color.rgb(82, 211, 206),
-                    secondary = Color.rgb(88, 180, 207),
-                    warning = Color.rgb(241, 162, 97),
-                    success = Color.rgb(97, 213, 169),
-                    foreground = Color.rgb(240, 249, 250),
-                    completedTitle = Color.rgb(169, 196, 201),
-                    completedCategory = Color.rgb(101, 214, 168)
-                )
-                else -> WidgetPalette(
-                    primary = Color.rgb(85, 196, 238),
-                    secondary = Color.rgb(136, 116, 241),
-                    warning = Color.rgb(242, 160, 91),
-                    success = Color.rgb(93, 214, 172),
-                    foreground = Color.rgb(243, 246, 252),
-                    completedTitle = Color.rgb(173, 184, 208),
-                    completedCategory = Color.rgb(160, 120, 232)
-                )
-            }
+        private fun toggleIntent(context: Context, item: WidgetTask, day: String): PendingIntent {
+            val uri = Uri.Builder().scheme("qdone").authority("toggle")
+                .appendPath(item.id)
+                .appendQueryParameter("day", day)
+                .appendQueryParameter("done", if (item.done) "1" else "0")
+                .apply { item.dueKey?.let { appendQueryParameter("due", it) } }
+                .build()
+            return HomeWidgetBackgroundIntent.getBroadcast(context, uri)
         }
     }
 
@@ -299,46 +257,55 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val title: String,
         val time: String,
         val category: String,
-        val status: String,
-        val isCompleted: Boolean,
-        val overdueAtMillis: Long?,
-        val canToggle: Boolean = true
+        val overdue: Boolean,
+        val done: Boolean,
+        val canToggle: Boolean,
+        val dueKey: String?
     ) {
         companion object {
-            fun fromWidgetJson(json: JSONObject): WidgetTask {
-                val status = json.optString("status", STATUS_ACTIVE)
+            fun fromJson(json: JSONObject, now: LocalDateTime): WidgetTask {
+                val status = json.optString("status")
+                val dueKey = json.optString("dueKey").takeIf { it.isNotBlank() }
+                val overdue = dueKey?.let { runCatching { LocalDateTime.parse(it).isBefore(now) }.getOrNull() }
+                    ?: (status == "overdue")
                 return WidgetTask(
-                    id = json.optString("id"),
-                    title = json.optString("title"),
-                    time = json.optString("time"),
-                    category = json.optString("category"),
-                    status = status,
-                    isCompleted = json.optBoolean(
-                        "isCompleted",
-                        status == STATUS_COMPLETED || status == STATUS_ARCHIVED
-                    ),
-                    overdueAtMillis = json.optLong("overdueAtMillis", 0L)
-                        .takeIf { it > 0L },
-                    canToggle = json.optBoolean("canToggle", true)
+                    json.getString("id"), json.optString("title"), json.optString("time"),
+                    json.optString("category"), overdue,
+                    json.optBoolean("isCompleted", status == "completed" || status == "archived"),
+                    json.optBoolean("canToggle", true), dueKey
                 )
             }
         }
     }
 
-    companion object {
-        private const val FLUTTER_PREFS = "FlutterSharedPreferences"
-        private const val SETTINGS_KEY = "flutter.qdone.settings.v1"
-        private const val WIDGET_TASKS_JSON_KEY = "widget_tasks_json"
-        private const val WIDGET_SHOW_COMPLETED_KEY = "widget_show_completed"
-        private const val WIDGET_TASK_LIMIT_KEY = "widget_task_limit"
-        private const val WIDGET_COMPACT_KEY = "widget_compact"
-        private const val WIDGET_THEME_KEY = "widget_theme"
-        private const val STATUS_ACTIVE = "active"
-        private const val STATUS_OVERDUE = "overdue"
-        private const val STATUS_COMPLETED = "completed"
-        private const val STATUS_ARCHIVED = "archived"
-        private const val THEME_DARK = "dark"
-        private const val THEME_INDIGO = "indigo"
-        private const val THEME_TURQUOISE = "turquoise"
+    private data class WidgetPalette(
+        val isLight: Boolean,
+        val frame: Int,
+        val tile: Int,
+        val action: Int,
+        val text: Int,
+        val muted: Int,
+        val accent: Int,
+        val warning: Int,
+        val success: Int
+    ) {
+        companion object {
+            private fun c(hex: String) = Color.parseColor("#" + hex)
+
+            fun forTheme(theme: String) = when (theme) {
+                "light" -> WidgetPalette(true,
+                    R.drawable.qdone_widget_light_frame, R.drawable.qdone_widget_light_tile, R.drawable.qdone_widget_light_action,
+                    c("1B1B1D"), c("515151"), c("242426"), c("873C19"), c("17664B"))
+                "indigo" -> WidgetPalette(false,
+                    R.drawable.qdone_widget_indigo_frame, R.drawable.qdone_widget_indigo_tile, R.drawable.qdone_widget_indigo_action,
+                    c("F7F3FC"), c("C3B9D8"), c("C8B3FF"), c("F3A66B"), c("67D7B2"))
+                "turquoise" -> WidgetPalette(false,
+                    R.drawable.qdone_widget_turquoise_frame, R.drawable.qdone_widget_turquoise_tile, R.drawable.qdone_widget_turquoise_action,
+                    c("F0F9FA"), c("B0CBD0"), c("7CE6E0"), c("F1A261"), c("61D5A9"))
+                else -> WidgetPalette(false,
+                    R.drawable.qdone_widget_graphite_frame, R.drawable.qdone_widget_graphite_tile, R.drawable.qdone_widget_graphite_action,
+                    c("F3F6FC"), c("ADB8D0"), c("80D9F6"), c("F2A05B"), c("5DD6AC"))
+            }
+        }
     }
 }

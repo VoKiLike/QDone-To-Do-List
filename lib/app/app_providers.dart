@@ -52,6 +52,7 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
 final notificationSchedulerProvider = Provider<NotificationScheduler>((ref) {
   return NotificationScheduler(
     notificationService: ref.watch(notificationServiceProvider),
+    adjustRefill: ref.watch(notificationBackgroundWorkerProvider).setCadence,
     taskRepository: ref.watch(taskRepositoryProvider),
     settingsRepository: ref.watch(settingsRepositoryProvider),
     database: ref.watch(qdoneDatabaseProvider),

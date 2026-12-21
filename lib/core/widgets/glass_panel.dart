@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 
@@ -32,47 +33,47 @@ class GlassPanel extends StatelessWidget {
     final radius = BorderRadius.circular(borderRadius);
 
     Widget buildPanel(bool tapped) {
-      final boxShadows = shadowBlurRadius > 0 || tapped
-          ? <BoxShadow>[
-              if (shadowBlurRadius > 0)
-                BoxShadow(
-                  color: AppColors.shadowFor(
-                    context,
-                  ).withValues(alpha: isLight ? 0.10 : 0.18),
-                  blurRadius: shadowBlurRadius.clamp(6, 14),
-                  offset: const Offset(0, 7),
-                ),
-              if (tapped)
-                BoxShadow(
-                  color: tapAccent.withValues(alpha: isLight ? 0.16 : 0.24),
-                  blurRadius: 20,
-                  offset: const Offset(0, 7),
-                ),
-            ]
-          : const <BoxShadow>[];
-      return ClipRRect(
-        borderRadius: radius,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              tapAccent.withValues(alpha: tapped ? 0.08 : 0),
-              surfaceColor.withValues(alpha: isLight ? 0.96 : 0.84),
-            ),
-            borderRadius: radius,
-            border: Border.all(
-              color: tapped
-                  ? tapAccent.withValues(alpha: 0.72)
-                  : AppColors.line(
-                      context,
-                    ).withValues(alpha: isLight ? 1 : borderOpacity + 0.22),
-              width: isLight ? 1.1 : 1,
-            ),
-            boxShadow: boxShadows,
+      // Flat, cut-corner plates echo the + Задача key without putting
+      // borders around every inner row. An inert panel has no ticker, clip,
+      // shadow blur or implicit animation and can be retained as a picture.
+      final shape = QDoneShape.adapt(
+        context,
+        radius: borderRadius * .78,
+        cut: borderRadius * .90,
+        monochrome: BeveledRectangleBorder(
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(3),
+            topRight: Radius.circular((borderRadius * .48).clamp(4.0, 15.0)),
+            bottomLeft: Radius.circular(isLight ? 3 : 7),
+            bottomRight: const Radius.circular(3),
           ),
-          child: Padding(padding: padding, child: child),
+          side: BorderSide(
+            color: tapped
+                ? tapAccent
+                : AppColors.line(context).withValues(
+                    alpha: isLight ? .67 : (borderOpacity + .25).clamp(0, 1),
+                  ),
+          ),
         ),
+      );
+      final decoration = ShapeDecoration(
+        shape: shape,
+        color: Color.alphaBlend(
+          tapAccent.withValues(alpha: tapped ? .08 : 0),
+          surfaceColor.withValues(alpha: isLight ? .98 : .93),
+        ),
+      );
+      final content = Padding(padding: padding, child: child);
+      if (onTap == null) {
+        return DecoratedBox(decoration: decoration, child: content);
+      }
+      return AnimatedContainer(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 130),
+        curve: Curves.easeOutCubic,
+        decoration: decoration,
+        child: content,
       );
     }
 

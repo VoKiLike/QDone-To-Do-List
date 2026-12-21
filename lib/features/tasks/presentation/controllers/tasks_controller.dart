@@ -10,40 +10,56 @@ import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
+import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
+
+class TaskCompletionFeedback {
+  const TaskCompletionFeedback(this.receipt, this.summary);
+  final TaskCompletionReceipt receipt;
+  final TaskDailySummary? summary;
+}
+
+final taskCompletionFeedbackProvider = StateProvider<TaskCompletionFeedback?>(
+  (ref) => null,
+);
 
 final tasksControllerProvider =
     StateNotifierProvider<TasksController, AsyncValue<TasksFeedState>>((ref) {
       return TasksController(
         ref.watch(taskRepositoryProvider),
         ref.watch(notificationSchedulerProvider),
+        onCompletion: (feedback) =>
+            ref.read(taskCompletionFeedbackProvider.notifier).state = feedback,
       )..load();
     });
 
-final taskByIdProvider = FutureProvider.family<Task?, String>((ref, taskId) {
+final taskByIdProvider = FutureProvider.autoDispose.family<Task?, String>((
+  ref,
+  taskId,
+) {
   ref.watch(tasksControllerProvider);
   return ref.watch(taskRepositoryProvider).getById(taskId);
 });
 
-final tasksForDayProvider = FutureProvider.family<List<Task>, DateTime>((
-  ref,
-  date,
-) {
-  ref.watch(tasksControllerProvider);
-  return ref.watch(taskRepositoryProvider).readForDay(date);
-});
+final tasksForDayProvider = FutureProvider.autoDispose
+    .family<List<Task>, DateTime>((ref, date) {
+      ref.watch(tasksControllerProvider);
+      return ref.watch(taskRepositoryProvider).readForDay(date);
+    });
 
-final tasksForRangeProvider = FutureProvider.family<List<Task>, TaskDateRange>((
-  ref,
-  range,
-) {
-  ref.watch(tasksControllerProvider);
-  return ref.watch(taskRepositoryProvider).readForRange(range.from, range.to);
-});
+final tasksForRangeProvider = FutureProvider.autoDispose
+    .family<List<Task>, TaskDateRange>((ref, range) {
+      ref.watch(tasksControllerProvider);
+      return ref
+          .watch(taskRepositoryProvider)
+          .readForRange(range.from, range.to);
+    });
 
-final completedTasksPageProvider = FutureProvider<List<Task>>((ref) {
+final completedTasksPageProvider = FutureProvider.autoDispose<List<Task>>((
+  ref,
+) {
   ref.watch(tasksControllerProvider);
   return ref.watch(taskRepositoryProvider).readCompletedPage();
 });
@@ -51,21 +67,25 @@ final completedTasksPageProvider = FutureProvider<List<Task>>((ref) {
 class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
   TasksController(
     TaskRepository repository,
-    NotificationScheduleCoordinator notificationScheduler,
-  ) : _repository = repository,
-      _notificationScheduler = notificationScheduler,
-      _mutations = TaskMutationService(
-        repository: repository,
-        notificationScheduler: notificationScheduler,
-      ),
-      super(const AsyncValue.loading());
+    NotificationScheduleCoordinator notificationScheduler, {
+    this.onCompletion,
+  }) : _repository = repository,
+       _notificationScheduler = notificationScheduler,
+       _mutations = TaskMutationService(
+         repository: repository,
+         notificationScheduler: notificationScheduler,
+       ),
+       super(const AsyncValue.loading());
 
   final TaskRepository _repository;
   final NotificationScheduleCoordinator _notificationScheduler;
   final TaskMutationService _mutations;
-  bool _notificationRefreshQueued = false;
+  final void Function(TaskCompletionFeedback?)? onCompletion;
+  Future<void> _completionQueue = Future<void>.value();
 
-  Future<void> load() => _reload(showLoading: true);
+  Future<void> load() async {
+    await _reload(showLoading: true);
+  }
 
   Future<void> reloadExternal() async {
     await _repository.reloadExternal();
@@ -73,7 +93,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     scheduleNotificationRefresh();
   }
 
-  Future<void> _reload({required bool showLoading}) async {
+  Future<TaskDailySummary?> _reload({required bool showLoading}) async {
     if (showLoading) {
       state = const AsyncValue.loading();
     }
@@ -91,6 +111,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
           nextCursor: page.nextCursor,
         );
       }
+      if (!mounted) return null;
       state = AsyncValue.data(
         TasksFeedState(
           sections: sections,
@@ -98,12 +119,15 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
           dailySummary: summary,
         ),
       );
+      return summary;
     } catch (error, stackTrace) {
+      if (!mounted) return null;
       if (!showLoading && previous != null) {
         state = AsyncValue.data(previous);
       } else {
         state = AsyncValue.error(error, stackTrace);
       }
+      return null;
     }
   }
 
@@ -157,16 +181,23 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
   }
 
   void scheduleNotificationRefresh({bool force = false}) {
-    if (_notificationRefreshQueued) {
-      return;
-    }
-    _notificationRefreshQueued = true;
+    // The coordinator coalesces pending refreshes without losing an edit or
+    // force-reset that arrives after an in-flight snapshot.
     _trace('notification refresh');
     unawaited(
       _notificationScheduler
           .reconcile(forceReset: force)
-          .catchError((_) => _notificationScheduler.status())
-          .whenComplete(() => _notificationRefreshQueued = false),
+          .then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              developer.log(
+                'Не удалось обновить напоминания',
+                name: 'qdone.notifications',
+                error: error,
+                stackTrace: stack,
+              );
+            },
+          ),
     );
   }
 
@@ -179,6 +210,38 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     }
   }
 
+  // The modal keeps its draft open when persistence fails.
+  Future<void> _saveForm(Future<void> Function() action) async {
+    await action();
+    if (mounted) await _reload(showLoading: false);
+  }
+
+  /// Update just the visible row after SQLite confirms the click. No ring,
+  /// page cursor, day counters or system alarm needs to change.
+  Future<void> setSubtaskDone(Task shown, String id, bool done) async {
+    if (shown.isCompletedOccurrenceProjection) return;
+    final updated = await _repository.setSubtaskDone(shown.id, id, done);
+    if (updated == null) throw StateError('Подзадача больше недоступна.');
+    if (!mounted) return;
+    final previous = state.valueOrNull;
+    if (previous == null) return;
+    var feed = previous;
+    for (final section in TaskSectionKind.values) {
+      final old = feed.section(section);
+      if (!old.tasks.any((task) => task.id == updated.id)) continue;
+      feed = feed.copyWithSection(
+        section,
+        old.copyWith(
+          tasks: [
+            for (final item in old.tasks)
+              if (item.id == updated.id) updated.effectiveStatus() else item,
+          ],
+        ),
+      );
+    }
+    state = AsyncValue.data(feed);
+  }
+
   Future<void> addTask({
     required String title,
     String? description,
@@ -189,9 +252,9 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     TaskCategory? category,
     RecurrenceRule recurrenceRule = const RecurrenceRule(),
     List<DateTime> reminderTimes = const <DateTime>[],
-    List<TaskSubtask> subtasks = const <TaskSubtask>[],
+    List<TaskSubtask> subtasks = const [],
   }) {
-    return _mutate(
+    return _saveForm(
       () => _mutations.addTask(
         title: title,
         description: description,
@@ -222,9 +285,11 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     required TaskCategory category,
     required RecurrenceRule recurrenceRule,
     required List<DateTime> reminderTimes,
-    required List<TaskSubtask> subtasks,
+    List<TaskSubtask>? subtasks,
+    bool preserveReminderOffsets = false,
+    bool keepSecondaryReminders = false,
   }) {
-    return _mutate(
+    return _saveForm(
       () => _mutations.editTask(
         task: task,
         title: title,
@@ -237,13 +302,50 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
         recurrenceRule: recurrenceRule,
         reminderTimes: reminderTimes,
         subtasks: subtasks,
+        preserveReminderOffsets: preserveReminderOffsets,
+        keepSecondaryReminders: keepSecondaryReminders,
       ),
     );
   }
 
-  Future<void> complete(Task task) => _mutate(() => _mutations.complete(task));
+  Future<void> complete(Task task) {
+    final queued = _completionQueue.then((_) async {
+      if (!mounted) return;
+      try {
+        final receipt = await _mutations.complete(task);
+        if (!mounted || receipt == null) return;
+        final freshlyRead = await _reload(showLoading: false);
+        if (mounted) {
+          onCompletion?.call(TaskCompletionFeedback(receipt, freshlyRead));
+        }
+      } catch (error, stackTrace) {
+        if (mounted) state = AsyncValue.error(error, stackTrace);
+      }
+    });
+    _completionQueue = queued;
+    return queued;
+  }
 
-  Future<void> restore(Task task) => _mutate(() => _mutations.restore(task));
+  Future<bool> undoCompletion(TaskCompletionReceipt receipt) async {
+    var undone = false;
+    final queued = _completionQueue.then((_) async {
+      if (!mounted) return;
+      try {
+        undone = await _mutations.undoCompletion(receipt);
+        if (mounted && undone) await _reload(showLoading: false);
+      } catch (error, stackTrace) {
+        if (mounted) state = AsyncValue.error(error, stackTrace);
+      }
+    });
+    _completionQueue = queued;
+    await queued;
+    return undone;
+  }
+
+  Future<void> restore(Task task) {
+    if (mounted) onCompletion?.call(null);
+    return _mutate(() => _mutations.restore(task));
+  }
 
   Future<void> archive(Task task) => _mutate(() => _mutations.archive(task));
 
@@ -255,16 +357,12 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     await _mutations.cancelAllNotifications();
   }
 
-  Future<void> toggleSubtask(Task task, String subtaskId) async {
-    try {
-      final updated = await _mutations.toggleSubtask(task, subtaskId);
-      final current = state.valueOrNull;
-      if (updated != null && current != null) {
-        state = AsyncValue.data(current.replaceTask(updated.effectiveStatus()));
-      }
-    } catch (error, stackTrace) {
-      state = AsyncValue.error(error, stackTrace);
-    }
+  Future<void> snooze(Task task, Duration duration) {
+    return _mutate(() => _mutations.snooze(task, duration));
+  }
+
+  Future<void> reschedule(Task task, DateTime dateTime) {
+    return _mutate(() => _mutations.reschedule(task, dateTime));
   }
 
   List<Task> _withEffectiveStatus(List<Task> tasks) {
@@ -292,21 +390,6 @@ class TasksFeedState {
   ) {
     return TasksFeedState(
       sections: <TaskSectionKind, TaskSectionFeed>{...sections, kind: section},
-      counts: counts,
-      dailySummary: dailySummary,
-    );
-  }
-
-  TasksFeedState replaceTask(Task task) {
-    return TasksFeedState(
-      sections: <TaskSectionKind, TaskSectionFeed>{
-        for (final entry in sections.entries)
-          entry.key: entry.value.copyWith(
-            tasks: entry.value.tasks
-                .map((existing) => existing.id == task.id ? task : existing)
-                .toList(),
-          ),
-      },
       counts: counts,
       dailySummary: dailySummary,
     );

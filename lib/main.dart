@@ -13,6 +13,7 @@ import 'package:qdone/core/notifications/notification_background_worker.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
+import 'package:qdone/features/home_widget/data/widget_storage_contract.dart';
 import 'package:qdone/features/settings/data/local_settings_repository.dart';
 import 'package:qdone/features/settings/data/settings_local_data_source.dart';
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
@@ -24,15 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 @pragma('vm:entry-point')
 Future<void> qdoneWidgetCallback(Uri? uri) async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (uri?.host != 'toggle') {
-    return;
-  }
-  final taskId = uri?.pathSegments.isNotEmpty == true
-      ? uri!.pathSegments.first
-      : uri?.queryParameters['taskId'];
-  if (taskId == null || taskId.isEmpty) {
-    return;
-  }
+  if (uri == null || uri.scheme != 'qdone' || uri.host != 'toggle') return;
 
   final preferences = await SharedPreferences.getInstance();
   final database = QDoneDatabase.defaults();
@@ -53,17 +46,42 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
       settingsRepository: settingsRepository,
       database: database,
     );
-    await TaskMutationService(
-      repository: taskRepository,
-      notificationScheduler: scheduler,
-    ).toggleFromWidget(taskId);
-    final settings = await settingsRepository.read();
-    await const HomeWidgetSyncService().sync(
-      tasks: await taskRepository.readForWidget(
-        DateTime.now(),
-        limit: settings.widgetTaskLimit * 2,
-      ),
-      settings: settings,
+    await WidgetStorageContract.handleToggle(
+      uri: uri,
+      toggle: (id) async {
+        final task = await taskRepository.getById(id);
+        if (task == null || task.isArchived) return;
+        final expectedDue = uri.queryParameters['due'];
+        final expectedState = uri.queryParameters['done'];
+        if ((expectedDue != null &&
+                expectedDue !=
+                    WidgetStorageContract.dueKey(task.dueDateTime)) ||
+            (expectedState != null &&
+                expectedState != (task.isCompleted ? '1' : '0'))) {
+          return;
+        }
+        final mutations = TaskMutationService(
+          repository: taskRepository,
+          notificationScheduler: scheduler,
+        );
+        // A second queued press must never invert the first press. Operations
+        // are tied to the presented occurrence instead of re-reading a new one.
+        if (task.isCompleted) {
+          await mutations.restore(task, awaitReminders: true);
+        } else {
+          await mutations.complete(task, awaitReminders: true);
+        }
+      },
+      refresh: (asOf) async {
+        const service = HomeWidgetSyncService();
+        await service.publishSnapshot(
+          await service.buildRollingSnapshot(
+            taskRepository: taskRepository,
+            settings: await settingsRepository.read(),
+            asOf: asOf,
+          ),
+        );
+      },
     );
   } finally {
     await database.close();
@@ -76,17 +94,14 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks(const <String>[
       'Orbitron',
     ], await rootBundle.loadString('assets/fonts/OFL-Orbitron.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'Onest',
+    ], await rootBundle.loadString('assets/fonts/OFL-Onest.txt'));
   });
   final preferences = await SharedPreferences.getInstance();
   final notificationService = NotificationService(
     FlutterLocalNotificationsPlugin(),
   );
-  const notificationWorker = NotificationBackgroundWorker();
-  await notificationWorker.initialize();
-  final settings = await LocalSettingsRepository(
-    SettingsLocalDataSource(preferences),
-  ).read();
-  await notificationWorker.configure(enabled: settings.notificationsEnabled);
 
   runApp(
     ProviderScope(
@@ -106,10 +121,30 @@ Future<void> main() async {
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     _trace('first frame');
+    unawaited(_configureNotificationWorker(preferences));
     Timer(const Duration(seconds: 2), () {
       unawaited(notificationService.ensureInitialized().catchError((_) {}));
     });
   });
+}
+
+// Opening a local task list must not wait on Android background registration.
+Future<void> _configureNotificationWorker(SharedPreferences preferences) async {
+  const worker = NotificationBackgroundWorker();
+  try {
+    await worker.initialize();
+    final settings = await LocalSettingsRepository(
+      SettingsLocalDataSource(preferences),
+    ).read();
+    await worker.configure(enabled: settings.notificationsEnabled);
+  } catch (error, stack) {
+    developer.log(
+      'Background registration unavailable at startup',
+      name: 'qdone.startup',
+      error: error,
+      stackTrace: stack,
+    );
+  }
 }
 
 void _trace(String name) {

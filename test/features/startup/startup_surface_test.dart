@@ -1,0 +1,160 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/features/startup/presentation/qdone_startup_gate.dart';
+import 'package:qdone/features/startup/presentation/startup_artwork.dart';
+
+void main() {
+  Widget mount({
+    bool ready = true,
+    ImageProvider? image,
+    bool reduced = false,
+    required VoidCallback released,
+    Widget? child,
+  }) => MaterialApp(
+    home: MediaQuery(
+      data: MediaQueryData(disableAnimations: reduced),
+      child: QDoneStartupSurface(
+        ready: ready,
+        photo: image,
+        onReleased: released,
+        child: child ?? const Text('Задачи'),
+      ),
+    ),
+  );
+
+  testWidgets(
+    'ready standard start is immediately interactive; home is not remounted',
+    (tester) async {
+      var initializations = 0;
+      var releases = 0;
+      await tester.pumpWidget(
+        mount(
+          released: () => releases++,
+          child: _CounterMount(() => initializations++),
+        ),
+      );
+      expect(releases, 1);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump();
+      expect(find.byType(StartupArtwork), findsNothing);
+      expect(initializations, 1);
+      expect(releases, 1);
+    },
+  );
+  testWidgets('reduced motion removes the brand overlay immediately', (
+    tester,
+  ) async {
+    await tester.pumpWidget(mount(reduced: true, released: () {}));
+    await tester.pump();
+    expect(find.byType(StartupArtwork), findsNothing);
+  });
+  testWidgets('stalled preferences or tasks cannot leave an infinite splash', (
+    tester,
+  ) async {
+    var releases = 0;
+    await tester.pumpWidget(mount(ready: false, released: () => releases++));
+    await tester.pump(const Duration(milliseconds: 6999));
+    expect(releases, 0);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(releases, 1);
+  });
+  testWidgets('personal photo has four seconds from its first actual frame', (
+    tester,
+  ) async {
+    final photo = _ControlledPhoto();
+    var releases = 0;
+    await tester.pumpWidget(mount(image: photo, released: () => releases++));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Пропустить'), findsNothing);
+    photo.show();
+    // Deliver image stream, paint decoded frame, then materialize the skip control.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(find.text('Пропустить'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 3999));
+    expect(releases, 0);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(releases, 1);
+  });
+  testWidgets('explicit skip releases without erasing the selected photo', (
+    tester,
+  ) async {
+    final photo = _ControlledPhoto();
+    var releases = 0;
+    await tester.pumpWidget(mount(image: photo, released: () => releases++));
+    photo.show();
+    // Deliver image stream, paint decoded frame, then materialize the skip control.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    await tester.tap(find.text('Пропустить'));
+    expect(releases, 1);
+  });
+  testWidgets(
+    'missing / corrupt image falls back without the four-second hold',
+    (tester) async {
+      final photo = _ControlledPhoto();
+      var releases = 0;
+      await tester.pumpWidget(mount(image: photo, released: () => releases++));
+      photo.frame.completeError(StateError('Missing file'));
+      await tester.pump();
+      await tester.pump();
+      expect(releases, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('slow disk falls back to brand if there is no decoded frame', (
+    tester,
+  ) async {
+    final photo = _ControlledPhoto();
+    var releases = 0;
+    await tester.pumpWidget(mount(image: photo, released: () => releases++));
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(releases, 1);
+  });
+}
+
+class _CounterMount extends StatefulWidget {
+  const _CounterMount(this.created);
+  final VoidCallback created;
+  @override
+  State<_CounterMount> createState() => _CounterMountState();
+}
+
+class _CounterMountState extends State<_CounterMount> {
+  @override
+  void initState() {
+    super.initState();
+    widget.created();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Задачи');
+}
+
+class _ControlledPhoto extends ImageProvider<_ControlledPhoto> {
+  final frame = Completer<ImageInfo>();
+  @override
+  Future<_ControlledPhoto> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+  @override
+  ImageStreamCompleter loadImage(
+    _ControlledPhoto key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(frame.future);
+  void show() {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawColor(const Color(0xFF415360), ui.BlendMode.src);
+    final pic = recorder.endRecording();
+    final img = pic.toImageSync(2, 2);
+    pic.dispose();
+    frame.complete(ImageInfo(image: img));
+  }
+}

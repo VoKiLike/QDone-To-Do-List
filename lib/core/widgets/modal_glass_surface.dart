@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 
 class ModalGlassSurface extends StatelessWidget {
@@ -21,15 +22,26 @@ class ModalGlassSurface extends StatelessWidget {
     final primary = AppColors.primaryFor(context);
     final secondary = AppColors.secondaryFor(context);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaceColor.withValues(alpha: isLight ? 0.99 : 0.98),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(borderRadius)),
-        border: Border.all(
-          color: lineColor.withValues(alpha: isLight ? 1 : 0.78),
+    final shape = QDoneShape.adapt(
+      context,
+      radius: borderRadius * .78,
+      cut: borderRadius,
+      monochrome: BeveledRectangleBorder(
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(3),
+          topRight: Radius.circular((borderRadius * .56).clamp(7.0, 20.0)),
+        ),
+        side: BorderSide(
+          color: lineColor.withValues(alpha: isLight ? 1 : .78),
           width: isLight ? 1.2 : 1,
         ),
-        boxShadow: <BoxShadow>[
+      ),
+    );
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: shape,
+        color: surfaceColor.withValues(alpha: isLight ? 0.99 : 0.98),
+        shadows: <BoxShadow>[
           BoxShadow(
             color: AppColors.shadowFor(
               context,
@@ -39,8 +51,8 @@ class ModalGlassSurface extends StatelessWidget {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(borderRadius)),
+      child: ClipPath(
+        clipper: ShapeBorderClipper(shape: shape),
         child: Stack(
           children: <Widget>[
             Positioned(

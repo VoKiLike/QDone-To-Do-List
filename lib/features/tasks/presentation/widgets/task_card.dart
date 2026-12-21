@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/theme/app_colors.dart';
-import 'package:qdone/core/widgets/glass_panel.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_surface.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_visual_tokens.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_checklist.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_glyph.dart';
 
 class TaskCard extends StatefulWidget {
   const TaskCard({
@@ -14,17 +17,21 @@ class TaskCard extends StatefulWidget {
     required this.task,
     required this.onDone,
     required this.onRestore,
-    required this.onArchive,
+    required this.onDelete,
+    required this.onSnooze,
+    required this.onReschedule,
     required this.onEdit,
-    required this.onToggleSubtask,
+    this.onSubtaskChange,
   });
 
   final Task task;
   final VoidCallback onDone;
   final VoidCallback onRestore;
-  final VoidCallback onArchive;
+  final VoidCallback onDelete;
+  final VoidCallback onSnooze;
+  final VoidCallback onReschedule;
   final VoidCallback onEdit;
-  final ValueChanged<String> onToggleSubtask;
+  final Future<void> Function(String id, bool done)? onSubtaskChange;
 
   @override
   State<TaskCard> createState() => _TaskCardState();
@@ -32,6 +39,7 @@ class TaskCard extends StatefulWidget {
 
 class _TaskCardState extends State<TaskCard> {
   bool _expanded = false;
+  bool _stepsExpanded = false;
 
   Task get task => widget.task;
 
@@ -42,13 +50,27 @@ class _TaskCardState extends State<TaskCard> {
     final accent = TaskVisualTokens.colorForStatusIn(context, status);
     final muted =
         status == TaskStatus.completed || status == TaskStatus.archived;
+    final details = _expanded
+        ? _ExpandedTaskDetails(
+            task: task,
+            onEdit: widget.onEdit,
+            onArchive: widget.onDelete,
+          )
+        : const SizedBox(width: double.infinity);
 
-    return GlassPanel(
-      borderRadius: 20,
-      opacity: muted ? 0.055 : 0.085,
-      blurSigma: 0,
-      shadowBlurRadius: 0,
-      padding: EdgeInsets.zero,
+    final t = AppColors.tokens(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: QDoneShape.adapt(
+          context,
+          monochrome: taskControlShape.copyWith(
+            side: BorderSide(color: t.line.withValues(alpha: .70)),
+          ),
+          radius: 17,
+          cut: 21,
+        ),
+        color: muted ? t.mutedSurface : t.surface,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -77,42 +99,44 @@ class _TaskCardState extends State<TaskCard> {
                   semanticLabel: _expanded
                       ? 'Свернуть подробности задачи'
                       : 'Развернуть подробности задачи',
-                  icon: Icons.keyboard_arrow_down_rounded,
-                  color: accent,
+                  icon: TaskGlyph.chevron,
+                  color: AppColors.subdued(context),
                   turns: _expanded ? 0.5 : 0,
                   onTap: _toggleExpanded,
                 ),
                 _CompactIconButton(
-                  tooltip: 'Режим фокуса',
-                  semanticLabel: 'Открыть режим фокуса',
-                  icon: Icons.center_focus_strong_rounded,
-                  color: AppColors.secondaryFor(context),
-                  onTap: () async {
-                    await TaskHaptics.tap();
-                    if (context.mounted) {
-                      context.push('/focus/${task.id}');
-                    }
+                  tooltip: 'Открыть задачу',
+                  semanticLabel: 'Открыть задачу на весь экран',
+                  icon: TaskGlyph.expand,
+                  color: AppColors.subdued(context),
+                  onTap: () {
+                    TaskHaptics.tap();
+                    context.push('/focus/${Uri.encodeComponent(task.id)}');
                   },
                 ),
               ],
             ),
           ),
-          ClipRect(
-            child: AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: _expanded
-                  ? _ExpandedTaskDetails(
-                      task: task,
-                      accent: accent,
-                      onEdit: widget.onEdit,
-                      onArchive: widget.onArchive,
-                      onToggleSubtask: widget.onToggleSubtask,
-                    )
-                  : const SizedBox(width: double.infinity),
+          if (task.subtasks.isNotEmpty)
+            TaskChecklistShelf(
+              items: task.subtasks,
+              expanded: _stepsExpanded,
+              onExpand: () => setState(() => _stepsExpanded = !_stepsExpanded),
+              onChange: muted || task.isCompletedOccurrenceProjection
+                  ? null
+                  : widget.onSubtaskChange,
             ),
-          ),
+          if (MediaQuery.disableAnimationsOf(context))
+            details
+          else
+            ClipRect(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: details,
+              ),
+            ),
         ],
       ),
     );
@@ -120,7 +144,10 @@ class _TaskCardState extends State<TaskCard> {
 
   void _toggleExpanded() {
     TaskHaptics.tap();
-    setState(() => _expanded = !_expanded);
+    setState(() {
+      _expanded = !_expanded;
+      _stepsExpanded = _expanded;
+    });
   }
 }
 
@@ -141,14 +168,16 @@ class _CompactTaskSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final categoryColor = Color(task.category.colorValue);
+    final categoryColor = AppColors.tokens(context).isLight
+        ? AppColors.secondaryFor(context)
+        : Color(task.category.colorValue);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Text(
           task.title,
-          maxLines: 1,
+          maxLines: MediaQuery.textScalerOf(context).scale(14) > 19 ? 2 : 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w700,
@@ -159,50 +188,44 @@ class _CompactTaskSummary extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 3),
-        Row(
-          children: <Widget>[
-            Icon(Icons.schedule_rounded, size: 13, color: accent),
-            const SizedBox(width: 4),
-            Flexible(
+        Wrap(
+          spacing: 7,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.schedule_rounded, size: 13, color: accent),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    _compactDateLabel(task, now),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: status == TaskStatus.overdue
+                          ? accent
+                          : AppColors.subdued(context),
+                      fontWeight: status == TaskStatus.overdue
+                          ? FontWeight.w700
+                          : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: categoryColor.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(99),
+              ),
               child: Text(
-                _compactDateLabel(task, now),
-                maxLines: 1,
+                task.category.name,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: status == TaskStatus.overdue
-                      ? accent
-                      : AppColors.subdued(context),
-                  fontWeight: status == TaskStatus.overdue
-                      ? FontWeight.w700
-                      : FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 7),
-            Container(
-              width: 3,
-              height: 3,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.subdued(context).withValues(alpha: 0.55),
-              ),
-            ),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: categoryColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  task.category.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: categoryColor,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  color: TaskVisualTokens.categoryInkIn(context, categoryColor),
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -216,17 +239,13 @@ class _CompactTaskSummary extends StatelessWidget {
 class _ExpandedTaskDetails extends StatelessWidget {
   const _ExpandedTaskDetails({
     required this.task,
-    required this.accent,
     required this.onEdit,
     required this.onArchive,
-    required this.onToggleSubtask,
   });
 
   final Task task;
-  final Color accent;
   final VoidCallback onEdit;
   final VoidCallback onArchive;
-  final ValueChanged<String> onToggleSubtask;
 
   @override
   Widget build(BuildContext context) {
@@ -245,37 +264,27 @@ class _ExpandedTaskDetails extends StatelessWidget {
           children: <Widget>[
             if (task.description?.trim().isNotEmpty ?? false) ...<Widget>[
               Text(
-                'Описание',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: accent,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
                 task.description!.trim(),
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppColors.subdued(context),
                   height: 1.4,
                 ),
               ),
-              if (task.subtasks.isNotEmpty) const SizedBox(height: 12),
+              const SizedBox(height: 10),
             ],
-            if (task.subtasks.isNotEmpty)
-              _SubtaskChecklist(
-                task: task,
-                accent: accent,
-                onToggle: onToggleSubtask,
-              ),
             if ((task.description?.trim().isEmpty ?? true) &&
                 task.subtasks.isEmpty)
-              Text(
-                'Описание и подзадачи пока не добавлены.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.subdued(context),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Описание и подзадачи пока не добавлены.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.subdued(context),
+                  ),
                 ),
               ),
-            const SizedBox(height: 10),
             Row(
               children: <Widget>[
                 _ActionButton(
@@ -326,9 +335,8 @@ class _StatusControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = TaskVisualTokens.statusIcon(status);
-    final selected =
-        status == TaskStatus.completed || status == TaskStatus.archived;
+    final glyph = TaskGlyph.forStatus(status);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final semanticLabel = switch (status) {
       TaskStatus.completed => 'Вернуть выполненную задачу',
       TaskStatus.archived => 'Вернуть задачу из архива',
@@ -341,56 +349,40 @@ class _StatusControl extends StatelessWidget {
       label: semanticLabel,
       child: QDoneTapFeedback(
         onTap: _handleTap,
-        customBorder: const CircleBorder(),
-        builder: (context, tapped) {
-          return SizedBox.square(
-            dimension: 44,
-            child: Center(
-              child: AnimatedScale(
-                scale: tapped ? 0.88 : 1,
-                duration: const Duration(milliseconds: 120),
-                curve: Curves.easeOutCubic,
-                child: AnimatedContainer(
-                  width: 24,
-                  height: 24,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected
-                        ? accent.withValues(
-                            alpha: status == TaskStatus.completed ? 0.92 : 0.2,
-                          )
-                        : tapped
-                        ? accent.withValues(alpha: 0.2)
-                        : Colors.transparent,
-                    border: Border.all(
-                      color: accent.withValues(alpha: tapped ? 1 : 0.76),
-                      width: 1.25,
+        borderRadius: BorderRadius.circular(14),
+        builder: (context, tapped) => SizedBox.square(
+          dimension: 48,
+          child: Center(
+            child: AnimatedScale(
+              scale: tapped && !reduceMotion ? 0.93 : 1,
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 125),
+              curve: Curves.easeOutCubic,
+              child: DecoratedBox(
+                decoration: QDoneShape.surface(
+                  context,
+                  BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    color: accent.withValues(
+                      alpha: tapped
+                          ? .13
+                          : status == TaskStatus.completed
+                          ? .08
+                          : 0,
                     ),
-                    boxShadow: tapped
-                        ? <BoxShadow>[
-                            BoxShadow(
-                              color: accent.withValues(alpha: 0.34),
-                              blurRadius: 12,
-                            ),
-                          ]
-                        : const <BoxShadow>[],
                   ),
-                  child: icon == null
-                      ? null
-                      : Icon(
-                          icon,
-                          size: status == TaskStatus.archived ? 13 : 15,
-                          color: status == TaskStatus.completed
-                              ? Colors.white
-                              : accent,
-                        ),
+                  radius: 9,
+                  cut: 13,
+                ),
+                child: SizedBox.square(
+                  dimension: 28,
+                  child: Center(child: TaskGlyphIcon(glyph, color: accent)),
                 ),
               ),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -408,7 +400,7 @@ class _CompactIconButton extends StatelessWidget {
 
   final String tooltip;
   final String semanticLabel;
-  final IconData icon;
+  final TaskGlyph icon;
   final Color color;
   final VoidCallback onTap;
   final double turns;
@@ -423,13 +415,15 @@ class _CompactIconButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         flashColor: color.withValues(alpha: 0.2),
         child: SizedBox.square(
-          dimension: 44,
+          dimension: 48,
           child: Center(
             child: AnimatedRotation(
               turns: turns,
-              duration: const Duration(milliseconds: 180),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
-              child: Icon(icon, size: 20, color: color),
+              child: TaskGlyphIcon(icon, size: 20, color: color),
             ),
           ),
         ),
@@ -459,15 +453,15 @@ class _ActionButton extends StatelessWidget {
         child: QDoneMaterialTapFeedback(
           onTap: onTap == null
               ? null
-              : () async {
-                  await TaskHaptics.tap();
+              : () {
+                  TaskHaptics.tap();
                   onTap?.call();
                 },
           semanticLabel: label,
           borderRadius: BorderRadius.circular(14),
           flashColor: color.withValues(alpha: 0.18),
           child: SizedBox(
-            height: 44,
+            height: 48,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
@@ -496,138 +490,10 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-class _SubtaskChecklist extends StatelessWidget {
-  const _SubtaskChecklist({
-    required this.task,
-    required this.accent,
-    required this.onToggle,
-  });
-
-  final Task task;
-  final Color accent;
-  final ValueChanged<String> onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final completed = task.completedSubtaskCount;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                'Подзадачи',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: accent,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            Text(
-              '$completed/${task.subtasks.length}',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: AppColors.subdued(context),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        for (var index = 0; index < task.subtasks.length; index++) ...<Widget>[
-          _SubtaskRow(
-            subtaskId: task.subtasks[index].id,
-            title: task.subtasks[index].title,
-            completed: task.subtasks[index].isCompleted,
-            accent: accent,
-            onToggle: onToggle,
-          ),
-          if (index != task.subtasks.length - 1) const SizedBox(height: 5),
-        ],
-      ],
-    );
-  }
-}
-
-class _SubtaskRow extends StatelessWidget {
-  const _SubtaskRow({
-    required this.subtaskId,
-    required this.title,
-    required this.completed,
-    required this.accent,
-    required this.onToggle,
-  });
-
-  final String subtaskId;
-  final String title;
-  final bool completed;
-  final Color accent;
-  final ValueChanged<String> onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = completed ? AppColors.successFor(context) : accent;
-    return Semantics(
-      button: true,
-      checked: completed,
-      label: completed
-          ? 'Вернуть подзадачу: $title'
-          : 'Выполнить подзадачу: $title',
-      child: QDoneMaterialTapFeedback(
-        key: Key('subtask-$subtaskId'),
-        semanticLabel: completed
-            ? 'Вернуть подзадачу: $title'
-            : 'Выполнить подзадачу: $title',
-        onTap: () async {
-          await TaskHaptics.tap();
-          onToggle(subtaskId);
-        },
-        borderRadius: BorderRadius.circular(15),
-        flashColor: color.withValues(alpha: 0.16),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: completed ? 0.09 : 0.055),
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: color.withValues(alpha: 0.16)),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                completed
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                size: 20,
-                color: color,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: completed
-                        ? AppColors.subdued(context)
-                        : AppColors.foreground(context),
-                    decoration: completed ? TextDecoration.lineThrough : null,
-                    decorationColor: color,
-                    fontWeight: completed ? FontWeight.w500 : FontWeight.w700,
-                    height: 1.35,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 String _compactDateLabel(Task task, DateTime now) {
   final due = task.dueDateTime;
-  final today = DateTime(now.year, now.month, now.day);
-  final dueDay = DateTime(due.year, due.month, due.day);
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final dueDay = DateTime.utc(due.year, due.month, due.day);
   final difference = dueDay.difference(today).inDays;
   final time = _timeLabel(due);
   return switch (difference) {
