@@ -21,15 +21,37 @@ import 'package:qdone/features/settings/data/backup_file_service.dart';
 import 'package:qdone/features/settings/domain/qdone_backup.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:qdone/features/startup/presentation/qdone_startup_visual.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
+import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 
-class MenuPage extends ConsumerWidget {
+class MenuPage extends ConsumerStatefulWidget {
   const MenuPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MenuPage> createState() => _MenuPageState();
+}
+
+class _MenuPageState extends ConsumerState<MenuPage> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    QDoneScrollCoordinator.instance.attach(2, _scrollController);
+  }
+
+  @override
+  void dispose() {
+    QDoneScrollCoordinator.instance.detach(2, _scrollController);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final strings = QDoneLocalizations.of(context);
     final settings =
         ref.watch(settingsControllerProvider).valueOrNull ??
@@ -42,7 +64,8 @@ class MenuPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 112),
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 140),
         children: <Widget>[
           Text(
             strings.text('menu'),
@@ -59,10 +82,7 @@ class MenuPage extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          _StartupScreenSettings(
-            settings: settings,
-            completedCount: completedCount,
-          ),
+          _StartupScreenSettings(settings: settings),
           const SizedBox(height: 14),
           _NotificationSettings(settings: settings),
           const SizedBox(height: 14),
@@ -393,19 +413,17 @@ class _LanguageInfo extends StatelessWidget {
 }
 
 class _StartupScreenSettings extends ConsumerWidget {
-  const _StartupScreenSettings({
-    required this.settings,
-    required this.completedCount,
-  });
+  const _StartupScreenSettings({required this.settings});
 
   final UserSettings settings;
-  final int completedCount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedPath = settings.selectedStartupBackgroundPath;
     final hasCustom =
-        settings.startupUseCustomBackground && selectedPath != null;
+        settings.startupUseCustomBackground &&
+        selectedPath != null &&
+        File(selectedPath).existsSync();
     return _SettingsSection(
       children: <Widget>[
         const _SectionTitle(
@@ -420,42 +438,81 @@ class _StartupScreenSettings extends ConsumerWidget {
           ).textTheme.bodyMedium?.copyWith(color: AppColors.subdued(context)),
         ),
         const SizedBox(height: 12),
-        _StartupPreview(
-          path: hasCustom ? selectedPath : null,
-          completedCount: completedCount,
+        _StartupPreview(path: hasCustom ? selectedPath : null),
+        const SizedBox(height: 10),
+        Row(
+          children: <Widget>[
+            Icon(
+              hasCustom ? Icons.photo_rounded : Icons.wallpaper_rounded,
+              size: 18,
+              color: AppColors.primaryFor(context),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                hasCustom
+                    ? 'Сейчас используется выбранное фото'
+                    : 'Сейчас используется стандартный фон темы',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.subdued(context),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             NeonActionButton(
               onPressed: () => _pickBackground(context, ref),
               icon: const Icon(Icons.add_photo_alternate_rounded),
-              label: const Text('Выбрать фон'),
+              fullWidth: true,
+              label: const Text('Выбрать своё фото'),
             ),
-            NeonActionButton(
-              onPressed: hasCustom
-                  ? () => ref
-                        .read(settingsControllerProvider.notifier)
-                        .resetStartupBackground()
-                  : null,
-              icon: const Icon(Icons.wallpaper_rounded),
-              style: NeonControlStyle.quiet,
-              label: const Text('Стандартный фон'),
-            ),
-            NeonActionButton(
-              onPressed: hasCustom
-                  ? () => _removeBackground(context, ref, selectedPath)
-                  : null,
-              icon: const Icon(Icons.delete_outline_rounded),
-              style: NeonControlStyle.danger,
-              label: const Text('Удалить фон'),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: NeonActionButton(
+                    onPressed: () => _setStandardBackground(context, ref),
+                    icon: Icon(
+                      hasCustom
+                          ? Icons.wallpaper_rounded
+                          : Icons.check_circle_rounded,
+                    ),
+                    fullWidth: true,
+                    style: NeonControlStyle.quiet,
+                    label: const Text('Стандартный'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: NeonActionButton(
+                    onPressed: hasCustom
+                        ? () => _removeBackground(context, ref, selectedPath)
+                        : null,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    fullWidth: true,
+                    style: NeonControlStyle.danger,
+                    label: const Text('Удалить фото'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-        if (settings.startupBackgroundPaths.length > 1) ...<Widget>[
+        if (settings.startupBackgroundPaths.isNotEmpty) ...<Widget>[
           const SizedBox(height: 12),
+          Text(
+            'Сохранённые фото',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: AppColors.foreground(context),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -482,16 +539,28 @@ class _StartupScreenSettings extends ConsumerWidget {
 
   Future<void> _pickBackground(BuildContext context, WidgetRef ref) async {
     try {
-      await ref
+      final selected = await ref
           .read(settingsControllerProvider.notifier)
           .addStartupBackground();
-      if (context.mounted) {
+      if (context.mounted && selected) {
         _showSnack(context, 'Фон экрана запуска обновлён');
       }
     } catch (_) {
       if (context.mounted) {
         _showSnack(context, 'Не удалось выбрать изображение');
       }
+    }
+  }
+
+  Future<void> _setStandardBackground(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    await ref
+        .read(settingsControllerProvider.notifier)
+        .resetStartupBackground();
+    if (context.mounted) {
+      _showSnack(context, 'Установлен стандартный фон выбранной темы');
     }
   }
 
@@ -510,115 +579,18 @@ class _StartupScreenSettings extends ConsumerWidget {
 }
 
 class _StartupPreview extends StatelessWidget {
-  const _StartupPreview({required this.path, required this.completedCount});
+  const _StartupPreview({required this.path});
 
   final String? path;
-  final int completedCount;
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    final hasImage = path != null;
-    final useDarkText = isLight && !hasImage;
-    final previewForeground = useDarkText
-        ? AppColors.lightText
-        : AppColors.white;
-    final previewMuted = useDarkText
-        ? AppColors.lightMuted
-        : AppColors.white.withValues(alpha: 0.78);
-    final badgeFill = useDarkText
-        ? AppColors.lightElevatedSurface
-        : AppColors.white.withValues(alpha: 0.18);
-    final badgeBorder = useDarkText
-        ? AppColors.lightLine
-        : AppColors.white.withValues(alpha: 0.24);
-    final cacheWidth =
-        (MediaQuery.sizeOf(context).width *
-                MediaQuery.devicePixelRatioOf(context))
-            .clamp(540, 1080)
-            .round();
     return SizedBox(
       width: double.infinity,
-      height: 112,
+      height: 168,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: AppColors.backgroundGradientFor(context),
-              ),
-            ),
-            if (hasImage)
-              Image.file(
-                File(path!),
-                fit: BoxFit.cover,
-                cacheWidth: cacheWidth,
-                filterQuality: FilterQuality.low,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: hasImage
-                    ? Colors.black.withValues(alpha: 0.38)
-                    : useDarkText
-                    ? AppColors.lightSurface.withValues(alpha: 0.22)
-                    : Colors.transparent,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: badgeFill,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: badgeBorder),
-                    ),
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
-                      color: previewForeground,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'Один ясный шаг сильнее длинного списка.',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                color: previewForeground,
-                                fontWeight: FontWeight.w900,
-                              ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Выполнено задач: $completedCount',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: previewMuted,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+        child: QDoneStartupVisual(customBackgroundPath: path, isPreview: true),
       ),
     );
   }
@@ -642,31 +614,10 @@ class _NotificationSettings extends ConsumerWidget {
           icon: Icons.notifications_rounded,
           title: 'Локальные уведомления',
           subtitle: settings.notificationsEnabled
-              ? 'Новые задачи будут получать напоминания'
-              : 'Напоминания не создаются для новых задач',
+              ? 'Время напоминаний задаётся отдельно в каждой задаче'
+              : 'Системные уведомления отключены',
           value: settings.notificationsEnabled,
           onChanged: (value) => _setNotifications(context, ref, value),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Напоминание по умолчанию',
-          style: Theme.of(
-            context,
-          ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <int>[0, 15, 30, 60].map((minutes) {
-            return _QDoneOptionChip(
-              selected: settings.defaultReminderMinutes == minutes,
-              label: Text(minutes == 0 ? 'В срок' : 'За $minutes мин'),
-              onSelected: (_) => ref
-                  .read(settingsControllerProvider.notifier)
-                  .setDefaultReminderMinutes(minutes),
-            );
-          }).toList(),
         ),
         const SizedBox(height: 10),
         NeonActionButton(
@@ -1033,7 +984,7 @@ class _WidgetSettings extends ConsumerWidget {
     try {
       final tasks = await ref
           .read(taskRepositoryProvider)
-          .readForDay(DateTime.now());
+          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
       await ref
           .read(homeWidgetSyncServiceProvider)
           .sync(tasks: tasks, settings: settings);
@@ -1059,7 +1010,7 @@ class _WidgetSettings extends ConsumerWidget {
     try {
       final tasks = await ref
           .read(taskRepositoryProvider)
-          .readForDay(DateTime.now());
+          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
       await ref
           .read(homeWidgetSyncServiceProvider)
           .sync(tasks: tasks, settings: settings);
@@ -1240,14 +1191,9 @@ class _KnowledgeBasePage extends StatelessWidget {
           'Открывает форму редактирования названия, даты, повтора и напоминаний.',
         ),
         _KnowledgeItem(
-          Icons.snooze_rounded,
-          'Отложить',
-          'Переносит задачу на ближайшее удобное время, например на 15 минут или 1 час.',
-        ),
-        _KnowledgeItem(
-          Icons.delete_outline_rounded,
-          'Удалить',
-          'Удаляет задачу из локального хранилища.',
+          Icons.archive_outlined,
+          'В архив',
+          'Перемещает задачу в архив, откуда её можно восстановить.',
         ),
         _KnowledgeItem(
           Icons.restore_rounded,
@@ -1617,7 +1563,7 @@ class _DataManagementSettings extends ConsumerWidget {
     try {
       final tasks = await ref
           .read(taskRepositoryProvider)
-          .readForDay(DateTime.now());
+          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
       await ref
           .read(homeWidgetSyncServiceProvider)
           .sync(tasks: tasks, settings: settings);

@@ -7,7 +7,6 @@ void main() {
     const settings = UserSettings(
       themeMode: AppThemeMode.system,
       notificationsEnabled: false,
-      defaultReminderMinutes: 30,
       calendarShowCompleted: false,
       calendarShowOverdue: false,
       calendarShowRecurring: false,
@@ -24,7 +23,6 @@ void main() {
 
     expect(restored.themeMode, AppThemeMode.system);
     expect(restored.notificationsEnabled, isFalse);
-    expect(restored.defaultReminderMinutes, 30);
     expect(restored.calendarShowCompleted, isFalse);
     expect(restored.calendarShowOverdue, isFalse);
     expect(restored.calendarShowRecurring, isFalse);
@@ -49,6 +47,7 @@ void main() {
 
     expect(restored.languageCode, 'ru');
     expect(restored.notificationsEnabled, isTrue);
+    expect(restored.toJson(), isNot(contains('defaultReminderMinutes')));
     expect(restored.calendarShowCompleted, isTrue);
     expect(restored.calendarShowOverdue, isTrue);
     expect(restored.calendarShowRecurring, isTrue);

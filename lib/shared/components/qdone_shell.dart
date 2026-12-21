@@ -1,13 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/app_fonts.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
+import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 
 const double _navCurveSpan = 0.2;
 const double _navBarHeight = 72;
-const double _navTotalHeight = 104;
+const double _navTotalHeight = 128;
 const double _positionTolerance = 0.000001;
 
 class QDoneShell extends StatelessWidget {
@@ -59,9 +62,18 @@ class _LiquidQDoneNavigation extends StatelessWidget {
       isLight: isLight,
       edgeToEdge: !isLandscape,
       onTap: (index) {
-        navigationShell.goBranch(
+        if (index == navigationShell.currentIndex) {
+          return;
+        }
+        navigationShell.goBranch(index, initialLocation: false);
+      },
+      onDoubleTap: (index) {
+        if (index != navigationShell.currentIndex) {
+          return;
+        }
+        QDoneScrollCoordinator.instance.scrollToTop(
           index,
-          initialLocation: index == navigationShell.currentIndex,
+          reduceMotion: MediaQuery.disableAnimationsOf(context),
         );
       },
     );
@@ -89,6 +101,7 @@ class _CurvedLiquidNavigationBar extends StatefulWidget {
     required this.isLight,
     required this.edgeToEdge,
     required this.onTap,
+    required this.onDoubleTap,
   }) : assert(items.length > 0),
        assert(index >= 0 && index < items.length);
 
@@ -97,6 +110,7 @@ class _CurvedLiquidNavigationBar extends StatefulWidget {
   final bool isLight;
   final bool edgeToEdge;
   final ValueChanged<int> onTap;
+  final ValueChanged<int> onDoubleTap;
 
   @override
   State<_CurvedLiquidNavigationBar> createState() =>
@@ -165,6 +179,10 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
 
   void _handleTap(int index) {
     if (_animationController.isAnimating) {
+      return;
+    }
+    if (index == widget.index) {
+      widget.onTap(index);
       return;
     }
     widget.onTap(index);
@@ -274,6 +292,28 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                 ),
               ),
               Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _navBarHeight,
+                child: Row(
+                  children: <Widget>[
+                    for (var index = 0; index < widget.items.length; index++)
+                      _CurvedLiquidNavItemWidget(
+                        onTap: _handleTap,
+                        onDoubleTap: widget.onDoubleTap,
+                        position: _pos,
+                        length: _length,
+                        index: index,
+                        icon: widget.items[index].icon,
+                        label: widget.items[index].label,
+                        iconColor: inactiveColor,
+                        labelStyle: labelStyle,
+                      ),
+                  ],
+                ),
+              ),
+              Positioned(
                 bottom: _navBarHeight - 105,
                 left: textDirection == TextDirection.rtl
                     ? null
@@ -296,24 +336,23 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                 ),
               ),
               Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: _navBarHeight,
-                child: Row(
-                  children: <Widget>[
-                    for (var index = 0; index < widget.items.length; index++)
-                      _CurvedLiquidNavItemWidget(
-                        onTap: _handleTap,
-                        position: _pos,
-                        length: _length,
-                        index: index,
-                        icon: widget.items[index].icon,
-                        label: widget.items[index].label,
-                        iconColor: inactiveColor,
-                        labelStyle: labelStyle,
-                      ),
-                  ],
+                bottom: _navBarHeight - 25 - _buttonHide * 80,
+                left: textDirection == TextDirection.rtl
+                    ? null
+                    : _pos * maxWidth,
+                right: textDirection == TextDirection.rtl
+                    ? _pos * maxWidth
+                    : null,
+                width: maxWidth / _length,
+                child: Center(
+                  child: IgnorePointer(
+                    ignoring: _buttonHide > 0.05,
+                    child: _ActiveNavHitTarget(
+                      label: widget.items[_visibleButtonIndex].label,
+                      onDoubleTap: () =>
+                          widget.onDoubleTap(_visibleButtonIndex),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -324,44 +363,182 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
   }
 }
 
-class _FloatingLiquidButton extends StatelessWidget {
+class _FloatingLiquidButton extends StatefulWidget {
   const _FloatingLiquidButton({required this.icon, required this.isLight});
 
   final IconData icon;
   final bool isLight;
 
   @override
+  State<_FloatingLiquidButton> createState() => _FloatingLiquidButtonState();
+}
+
+class _FloatingLiquidButtonState extends State<_FloatingLiquidButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3800),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion == _reduceMotion) {
+      if (!reduceMotion && !_pulseController.isAnimating) {
+        _pulseController.repeat();
+      }
+      return;
+    }
+    _reduceMotion = reduceMotion;
+    if (reduceMotion) {
+      _pulseController
+        ..stop()
+        ..value = 0.35;
+    } else {
+      _pulseController.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ClipOval(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: AppColors.liquidGradientFor(context),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: isLight ? 0.58 : 0.34),
-            width: 1.2,
-          ),
-          boxShadow: <BoxShadow>[
-            BoxShadow(
-              color: AppColors.primaryFor(context).withValues(alpha: 0.34),
-              blurRadius: 18,
-              offset: const Offset(0, 9),
+    return ExcludeSemantics(
+      child: ClipOval(
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _pulseController,
+            builder: (context, child) => CustomPaint(
+              painter: _ActiveNavPulsePainter(
+                progress: _pulseController.value,
+                edgeColor: AppColors.foreground(context),
+              ),
+              child: child,
             ),
-          ],
-        ),
-        child: SizedBox(
-          width: 58,
-          height: 58,
-          child: Icon(icon, color: Colors.white, size: 27),
+            child: SizedBox.square(
+              dimension: 66,
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: AppColors.liquidGradientFor(context),
+                    border: Border.all(
+                      color: Colors.white.withValues(
+                        alpha: widget.isLight ? 0.58 : 0.34,
+                      ),
+                      width: 1.2,
+                    ),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: AppColors.shadowFor(
+                          context,
+                        ).withValues(alpha: widget.isLight ? 0.12 : 0.24),
+                        blurRadius: 12,
+                        offset: const Offset(0, 7),
+                      ),
+                    ],
+                  ),
+                  child: SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: Icon(widget.icon, color: Colors.white, size: 27),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+class _ActiveNavHitTarget extends StatefulWidget {
+  const _ActiveNavHitTarget({required this.label, required this.onDoubleTap});
+
+  final String label;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_ActiveNavHitTarget> createState() => _ActiveNavHitTargetState();
+}
+
+class _ActiveNavHitTargetState extends State<_ActiveNavHitTarget> {
+  DateTime? _lastTapAt;
+
+  void _registerTap() {
+    final now = DateTime.now();
+    final previous = _lastTapAt;
+    if (previous != null &&
+        now.difference(previous) <= const Duration(milliseconds: 650)) {
+      _lastTapAt = null;
+      widget.onDoubleTap();
+      return;
+    }
+    _lastTapAt = now;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: true,
+      label: widget.label,
+      hint: 'Дважды нажмите, чтобы перейти в начало страницы',
+      child: ClipOval(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _registerTap,
+          child: const SizedBox.square(dimension: 66),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveNavPulsePainter extends CustomPainter {
+  const _ActiveNavPulsePainter({
+    required this.progress,
+    required this.edgeColor,
+  });
+
+  final double progress;
+  final Color edgeColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final pulse = 0.5 - math.cos(progress * math.pi * 2) * 0.5;
+    final edgePaint = Paint()
+      ..color = edgeColor.withValues(alpha: 0.10 + pulse * 0.13)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7 + pulse * 0.55;
+    canvas.drawCircle(center, 30.2 + pulse * 0.55, edgePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ActiveNavPulsePainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.edgeColor != edgeColor;
+  }
+}
+
 class _CurvedLiquidNavItemWidget extends StatelessWidget {
   const _CurvedLiquidNavItemWidget({
     required this.onTap,
+    required this.onDoubleTap,
     required this.position,
     required this.length,
     required this.index,
@@ -372,6 +549,7 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
   });
 
   final ValueChanged<int> onTap;
+  final ValueChanged<int> onDoubleTap;
   final double position;
   final int length;
   final int index;
@@ -391,6 +569,7 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () => onTap(index),
+          onDoubleTap: () => onDoubleTap(index),
           child: Column(
             children: <Widget>[
               Expanded(

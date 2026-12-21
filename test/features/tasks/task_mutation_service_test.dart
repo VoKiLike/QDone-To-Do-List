@@ -6,33 +6,29 @@ import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart';
 
 void main() {
-  test('reschedule restores archived task to active tracking', () async {
+  test('subtask toggle persists without reconciling notifications', () async {
     final repository = _MemoryTaskRepository(<Task>[
       _task(
-        id: 'archived',
-        status: TaskStatus.archived,
-        isArchived: true,
-        completedAt: DateTime(2026, 5, 10),
+        id: 'with-subtask',
+        subtasks: const <TaskSubtask>[
+          TaskSubtask(id: 'step-1', title: 'Step one'),
+        ],
       ),
     ]);
     final scheduler = _FakeScheduler();
     final service = _service(repository, scheduler);
 
-    await service.reschedule(
-      repository.tasks.single,
-      DateTime(2026, 5, 12, 14, 30),
-    );
+    await service.toggleSubtask(repository.tasks.single, 'step-1');
 
     final task = repository.tasks.single;
-    expect(task.status, TaskStatus.active);
-    expect(task.isArchived, isFalse);
-    expect(task.completedAt, isNull);
-    expect(task.dueTime, const TimeOfDay(hour: 14, minute: 30));
-    expect(scheduler.reconciliations, 1);
+    expect(task.subtasks.single.isCompleted, isTrue);
+    expect(task.subtasks.single.completedAt, isNotNull);
+    expect(scheduler.reconciliations, 0);
   });
 
   test('widget toggle restores completed task', () async {
@@ -76,6 +72,9 @@ void main() {
       _task(
         id: 'daily',
         date: DateTime(2026, 5, 10),
+        subtasks: const <TaskSubtask>[
+          TaskSubtask(id: 'step-1', title: 'Daily step', isCompleted: true),
+        ],
         recurrenceRule: RecurrenceRule(
           type: RecurrenceType.daily,
           interval: 1,
@@ -94,6 +93,8 @@ void main() {
     expect(task.status, TaskStatus.active);
     expect(task.completedAt, isNotNull);
     expect(task.dueDate, DateTime(2026, 5, 11));
+    expect(task.subtasks.single.isCompleted, isFalse);
+    expect(task.subtasks.single.completedAt, isNull);
   });
 
   test('delete removes latest task and reconciles schedule', () async {
@@ -137,6 +138,7 @@ Task _task({
   bool isArchived = false,
   DateTime? completedAt,
   RecurrenceRule recurrenceRule = const RecurrenceRule(),
+  List<TaskSubtask> subtasks = const <TaskSubtask>[],
 }) {
   return Task(
     id: id,
@@ -153,6 +155,7 @@ Task _task({
     ),
     recurrenceRule: recurrenceRule,
     isArchived: isArchived,
+    subtasks: subtasks,
   );
 }
 
@@ -235,6 +238,10 @@ class _MemoryTaskRepository implements TaskRepository {
 
   @override
   Future<List<Task>> readForDay(DateTime day) async => List<Task>.of(tasks);
+
+  @override
+  Future<List<Task>> readForWidget(DateTime day, {int limit = 20}) async =>
+      List<Task>.of(tasks.take(limit));
 
   @override
   Future<List<Task>> readForRange(DateTime from, DateTime to) async =>

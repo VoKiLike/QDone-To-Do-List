@@ -4,12 +4,15 @@ import 'package:qdone/core/widgets/modal_glass_surface.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
+import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/services/reminder_time_factory.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
+import 'package:uuid/uuid.dart';
 
 class TaskFormSheet extends StatefulWidget {
   const TaskFormSheet({
@@ -17,7 +20,6 @@ class TaskFormSheet extends StatefulWidget {
     this.initialTask,
     this.initialDate,
     this.initialTime,
-    this.defaultReminderMinutes = 15,
     this.notificationsEnabled = true,
     required this.onSubmit,
   });
@@ -25,7 +27,6 @@ class TaskFormSheet extends StatefulWidget {
   final Task? initialTask;
   final DateTime? initialDate;
   final TimeOfDay? initialTime;
-  final int defaultReminderMinutes;
   final bool notificationsEnabled;
   final Future<void> Function(TaskFormValue value) onSubmit;
 
@@ -34,6 +35,9 @@ class TaskFormSheet extends StatefulWidget {
 }
 
 class _TaskFormSheetState extends State<TaskFormSheet> {
+  static const _maxSubtasks = 15;
+
+  final Uuid _uuid = const Uuid();
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _customCategoryController;
@@ -46,10 +50,14 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
   late bool _reminderEnabled;
   late int _reminderLeadValue;
   late RecurrenceIntervalUnit _reminderLeadUnit;
+  late bool _secondReminderEnabled;
+  late int _secondReminderLeadValue;
+  late RecurrenceIntervalUnit _secondReminderLeadUnit;
   late RecurrenceType _recurrenceType;
   late int _recurrenceInterval;
   late RecurrenceIntervalUnit _recurrenceIntervalUnit;
   late final List<TimeOfDay> _timesOfDay;
+  late final List<_SubtaskDraft> _subtaskDrafts;
   bool _saving = false;
 
   @override
@@ -69,17 +77,37 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
     _customCategoryController = TextEditingController(
       text: _customCategoryEnabled ? _category.name : '',
     );
+    final reminderOffsets = _initialReminderOffsets(task);
     _reminderEnabled =
-        task?.reminders.isNotEmpty ?? widget.notificationsEnabled;
-    final reminderOffset = _initialReminderOffset(task);
-    _reminderLeadValue = reminderOffset.$1;
-    _reminderLeadUnit = reminderOffset.$2;
+        task?.reminders.any((reminder) => reminder.isEnabled) ??
+        widget.notificationsEnabled;
+    final firstReminderOffset = reminderOffsets.first;
+    _reminderLeadValue = firstReminderOffset.$1;
+    _reminderLeadUnit = firstReminderOffset.$2;
+    _secondReminderEnabled = reminderOffsets.length > 1;
+    final secondReminderOffset = reminderOffsets.length > 1
+        ? reminderOffsets[1]
+        : _splitReminderOffset(_reminderOffsetMinutes == 0 ? 15 : 0);
+    _secondReminderLeadValue = secondReminderOffset.$1;
+    _secondReminderLeadUnit = secondReminderOffset.$2;
     final recurrenceRule = task?.recurrenceRule;
     _recurrenceType = recurrenceRule?.type ?? RecurrenceType.none;
     _recurrenceInterval = (recurrenceRule?.interval ?? 1).clamp(1, 999).toInt();
     _recurrenceIntervalUnit =
         recurrenceRule?.intervalUnit ?? RecurrenceIntervalUnit.days;
     _timesOfDay = <TimeOfDay>[...?recurrenceRule?.timesOfDay];
+    _subtaskDrafts =
+        task?.subtasks
+            .map(
+              (subtask) => _SubtaskDraft(
+                id: subtask.id,
+                controller: TextEditingController(text: subtask.title),
+                isCompleted: subtask.isCompleted,
+                completedAt: subtask.completedAt,
+              ),
+            )
+            .toList() ??
+        <_SubtaskDraft>[];
   }
 
   @override
@@ -87,6 +115,9 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
     _titleController.dispose();
     _descriptionController.dispose();
     _customCategoryController.dispose();
+    for (final draft in _subtaskDrafts) {
+      draft.controller.dispose();
+    }
     super.dispose();
   }
 
@@ -156,6 +187,18 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
                               maxLines: 5,
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _FormPanel(
+                        icon: Icons.checklist_rounded,
+                        title: 'Подзадачи',
+                        child: _SubtaskEditor(
+                          drafts: _subtaskDrafts,
+                          canAdd: _subtaskDrafts.length < _maxSubtasks,
+                          onAdd: _addSubtask,
+                          onRemove: _removeSubtask,
+                          onToggle: _toggleSubtaskDraft,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -250,13 +293,84 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
                             if (_reminderEnabled) ...<Widget>[
                               const SizedBox(height: 14),
                               TaskFormReminderTimingEditor(
+                                title: 'Первое напоминание',
                                 value: _reminderLeadValue,
                                 unit: _reminderLeadUnit,
+                                onPresetSelected: _setFirstReminderOffset,
                                 onValueChanged: (value) =>
                                     setState(() => _reminderLeadValue = value),
                                 onUnitChanged: (unit) =>
                                     setState(() => _reminderLeadUnit = unit),
                               ),
+                              const SizedBox(height: 14),
+                              NeonSwitchTile(
+                                icon: Icons.notification_add_rounded,
+                                title: 'Второе напоминание',
+                                subtitle:
+                                    'Дополнительный сигнал, например за день и затем в срок',
+                                value: _secondReminderEnabled,
+                                onChanged: (value) async {
+                                  await TaskHaptics.tap();
+                                  if (mounted) {
+                                    setState(() {
+                                      _secondReminderEnabled = value;
+                                      if (value &&
+                                          _secondReminderOffsetMinutes ==
+                                              _reminderOffsetMinutes) {
+                                        _setSecondReminderOffsetState(
+                                          _reminderOffsetMinutes == 0 ? 15 : 0,
+                                        );
+                                      }
+                                    });
+                                  }
+                                },
+                              ),
+                              if (_secondReminderEnabled) ...<Widget>[
+                                const SizedBox(height: 14),
+                                TaskFormReminderTimingEditor(
+                                  title: 'Время второго напоминания',
+                                  value: _secondReminderLeadValue,
+                                  unit: _secondReminderLeadUnit,
+                                  onPresetSelected: _setSecondReminderOffset,
+                                  onValueChanged: (value) => setState(
+                                    () => _secondReminderLeadValue = value,
+                                  ),
+                                  onUnitChanged: (unit) => setState(
+                                    () => _secondReminderLeadUnit = unit,
+                                  ),
+                                ),
+                                if (_hasDuplicateReminderOffsets) ...<Widget>[
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.info_outline_rounded,
+                                        size: 17,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Expanded(
+                                        child: Text(
+                                          'Выберите разное время для первого и второго напоминания.',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: Theme.of(
+                                                  context,
+                                                ).colorScheme.error,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
                             ],
                             const SizedBox(height: 16),
                             TaskFormSegment<RecurrenceType>(
@@ -382,6 +496,14 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
       ).showSnackBar(const SnackBar(content: Text('Введите название задачи')));
       return;
     }
+    if (_hasDuplicateReminderOffsets) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Первое и второе напоминания должны отличаться'),
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       final dueDateTime = DateTime(
@@ -408,11 +530,15 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
             startDate: _date,
             isEnabled: _recurrenceType != RecurrenceType.none,
           ),
-          reminderTimes: buildDefaultReminderTimes(
+          reminderTimes: buildReminderTimes(
             dueDateTime: dueDateTime,
             enabled: _reminderEnabled,
-            defaultReminderMinutes: _reminderOffsetMinutes,
+            offsetsMinutes: <int>[
+              _reminderOffsetMinutes,
+              if (_secondReminderEnabled) _secondReminderOffsetMinutes,
+            ],
           ),
+          subtasks: _buildSubtasks(),
         ),
       );
       if (mounted) {
@@ -426,6 +552,43 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
         );
       }
     }
+  }
+
+  void _addSubtask() {
+    if (_subtaskDrafts.length >= _maxSubtasks) {
+      return;
+    }
+    setState(() {
+      _subtaskDrafts.add(
+        _SubtaskDraft(id: _uuid.v4(), controller: TextEditingController()),
+      );
+    });
+  }
+
+  void _removeSubtask(_SubtaskDraft draft) {
+    setState(() => _subtaskDrafts.remove(draft));
+    draft.controller.dispose();
+  }
+
+  void _toggleSubtaskDraft(_SubtaskDraft draft) {
+    setState(() {
+      draft.isCompleted = !draft.isCompleted;
+      draft.completedAt = draft.isCompleted ? DateTime.now() : null;
+    });
+  }
+
+  List<TaskSubtask> _buildSubtasks() {
+    return _subtaskDrafts
+        .map(
+          (draft) => TaskSubtask(
+            id: draft.id,
+            title: draft.controller.text.trim(),
+            isCompleted: draft.isCompleted,
+            completedAt: draft.completedAt,
+          ),
+        )
+        .where((subtask) => subtask.title.isNotEmpty)
+        .toList();
   }
 
   TaskCategory _customCategory() {
@@ -478,24 +641,60 @@ class _TaskFormSheetState extends State<TaskFormSheet> {
   }
 
   int get _reminderOffsetMinutes {
-    final value = _reminderLeadValue.clamp(0, 999).toInt();
-    return switch (_reminderLeadUnit) {
-      RecurrenceIntervalUnit.minutes => value,
-      RecurrenceIntervalUnit.hours => value * 60,
-      RecurrenceIntervalUnit.days => value * 1440,
-      RecurrenceIntervalUnit.weeks => value * 10080,
-      RecurrenceIntervalUnit.months => value * 43200,
+    return _offsetMinutes(_reminderLeadValue, _reminderLeadUnit);
+  }
+
+  int get _secondReminderOffsetMinutes {
+    return _offsetMinutes(_secondReminderLeadValue, _secondReminderLeadUnit);
+  }
+
+  bool get _hasDuplicateReminderOffsets {
+    return _reminderEnabled &&
+        _secondReminderEnabled &&
+        _reminderOffsetMinutes == _secondReminderOffsetMinutes;
+  }
+
+  int _offsetMinutes(int value, RecurrenceIntervalUnit unit) {
+    final normalized = value.clamp(0, 999).toInt();
+    return switch (unit) {
+      RecurrenceIntervalUnit.minutes => normalized,
+      RecurrenceIntervalUnit.hours => normalized * 60,
+      RecurrenceIntervalUnit.days => normalized * 1440,
+      RecurrenceIntervalUnit.weeks => normalized * 10080,
+      RecurrenceIntervalUnit.months => normalized * 43200,
     };
   }
 
-  (int, RecurrenceIntervalUnit) _initialReminderOffset(Task? task) {
-    if (task == null || task.reminders.isEmpty) {
-      return _splitReminderOffset(widget.defaultReminderMinutes);
+  List<(int, RecurrenceIntervalUnit)> _initialReminderOffsets(Task? task) {
+    final reminders =
+        task?.reminders.where((reminder) => reminder.isEnabled).toList() ??
+        const <Reminder>[];
+    if (task == null || reminders.isEmpty) {
+      return <(int, RecurrenceIntervalUnit)>[_splitReminderOffset(15)];
     }
-    final minutes = task.dueDateTime
-        .difference(task.reminders.first.dateTime)
-        .inMinutes;
-    return _splitReminderOffset(minutes < 0 ? 0 : minutes);
+    reminders.sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    return reminders.take(2).map((reminder) {
+      final minutes = task.dueDateTime.difference(reminder.dateTime).inMinutes;
+      return _splitReminderOffset(minutes < 0 ? 0 : minutes);
+    }).toList();
+  }
+
+  void _setFirstReminderOffset(int minutes) {
+    setState(() {
+      final offset = _splitReminderOffset(minutes);
+      _reminderLeadValue = offset.$1;
+      _reminderLeadUnit = offset.$2;
+    });
+  }
+
+  void _setSecondReminderOffset(int minutes) {
+    setState(() => _setSecondReminderOffsetState(minutes));
+  }
+
+  void _setSecondReminderOffsetState(int minutes) {
+    final offset = _splitReminderOffset(minutes);
+    _secondReminderLeadValue = offset.$1;
+    _secondReminderLeadUnit = offset.$2;
   }
 
   (int, RecurrenceIntervalUnit) _splitReminderOffset(int minutes) {
@@ -675,6 +874,140 @@ class _TaskTextField extends StatelessWidget {
   }
 }
 
+class _SubtaskEditor extends StatelessWidget {
+  const _SubtaskEditor({
+    required this.drafts,
+    required this.canAdd,
+    required this.onAdd,
+    required this.onRemove,
+    required this.onToggle,
+  });
+
+  final List<_SubtaskDraft> drafts;
+  final bool canAdd;
+  final VoidCallback onAdd;
+  final ValueChanged<_SubtaskDraft> onRemove;
+  final ValueChanged<_SubtaskDraft> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: <Widget>[
+        if (drafts.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              'Разбейте задачу на небольшие последовательные шаги.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.subdued(context),
+                height: 1.4,
+              ),
+            ),
+          ),
+        for (var index = 0; index < drafts.length; index++) ...<Widget>[
+          _SubtaskDraftRow(
+            key: ValueKey<String>(drafts[index].id),
+            index: index,
+            draft: drafts[index],
+            onRemove: () => onRemove(drafts[index]),
+            onToggle: () => onToggle(drafts[index]),
+          ),
+          if (index != drafts.length - 1) const SizedBox(height: 8),
+        ],
+        if (drafts.isNotEmpty) const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            key: const Key('add-subtask-button'),
+            onPressed: canAdd ? onAdd : null,
+            icon: const Icon(Icons.add_rounded),
+            label: Text(canAdd ? 'Добавить подзадачу' : 'Достигнут лимит 15'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SubtaskDraftRow extends StatelessWidget {
+  const _SubtaskDraftRow({
+    super.key,
+    required this.index,
+    required this.draft,
+    required this.onRemove,
+    required this.onToggle,
+  });
+
+  final int index;
+  final _SubtaskDraft draft;
+  final VoidCallback onRemove;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppColors.primaryFor(context);
+    return Row(
+      children: <Widget>[
+        IconButton(
+          key: Key('toggle-subtask-draft-$index'),
+          onPressed: onToggle,
+          tooltip: draft.isCompleted ? 'Вернуть подзадачу' : 'Выполнить',
+          icon: Icon(
+            draft.isCompleted
+                ? Icons.check_circle_rounded
+                : Icons.radio_button_unchecked_rounded,
+            color: draft.isCompleted ? AppColors.successFor(context) : accent,
+          ),
+        ),
+        Expanded(
+          child: TextField(
+            key: Key('subtask-field-$index'),
+            controller: draft.controller,
+            textInputAction: TextInputAction.next,
+            style: TextStyle(
+              decoration: draft.isCompleted
+                  ? TextDecoration.lineThrough
+                  : TextDecoration.none,
+              color: draft.isCompleted
+                  ? AppColors.subdued(context)
+                  : AppColors.foreground(context),
+            ),
+            decoration: InputDecoration(
+              labelText: 'Шаг ${index + 1}',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.elevatedSurface(context),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          key: Key('remove-subtask-$index'),
+          onPressed: onRemove,
+          tooltip: 'Удалить подзадачу',
+          icon: Icon(Icons.close_rounded, color: AppColors.warningFor(context)),
+        ),
+      ],
+    );
+  }
+}
+
+class _SubtaskDraft {
+  _SubtaskDraft({
+    required this.id,
+    required this.controller,
+    this.isCompleted = false,
+    this.completedAt,
+  });
+
+  final String id;
+  final TextEditingController controller;
+  bool isCompleted;
+  DateTime? completedAt;
+}
+
 class TaskFormValue {
   const TaskFormValue({
     required this.title,
@@ -686,6 +1019,7 @@ class TaskFormValue {
     required this.energyLevel,
     required this.recurrenceRule,
     required this.reminderTimes,
+    required this.subtasks,
   });
 
   final String title;
@@ -697,4 +1031,5 @@ class TaskFormValue {
   final EnergyLevel energyLevel;
   final RecurrenceRule recurrenceRule;
   final List<DateTime> reminderTimes;
+  final List<TaskSubtask> subtasks;
 }

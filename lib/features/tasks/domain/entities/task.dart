@@ -3,6 +3,7 @@ import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 
 class Task {
   const Task({
@@ -20,6 +21,7 @@ class Task {
     this.reminders = const <Reminder>[],
     this.energyLevel = EnergyLevel.medium,
     this.isArchived = false,
+    this.subtasks = const <TaskSubtask>[],
   });
 
   final String id;
@@ -36,6 +38,10 @@ class Task {
   final List<Reminder> reminders;
   final EnergyLevel energyLevel;
   final bool isArchived;
+  final List<TaskSubtask> subtasks;
+
+  int get completedSubtaskCount =>
+      subtasks.where((subtask) => subtask.isCompleted).length;
 
   bool get isCompleted =>
       status == TaskStatus.completed || status == TaskStatus.archived;
@@ -48,7 +54,13 @@ class Task {
     dueTime.minute,
   );
 
-  bool get isOverdue => !isCompleted && dueDateTime.isBefore(DateTime.now());
+  DateTime get overdueAt =>
+      DateTime(dueDate.year, dueDate.month, dueDate.day + 1);
+
+  bool get isOverdue => isOverdueAt(DateTime.now());
+
+  bool isOverdueAt(DateTime reference) =>
+      !isCompleted && !reference.isBefore(overdueAt);
 
   Task effectiveStatus([DateTime? now]) {
     final reference = now ?? DateTime.now();
@@ -58,7 +70,7 @@ class Task {
     if (status == TaskStatus.completed) {
       return this;
     }
-    if (dueDateTime.isBefore(reference)) {
+    if (isOverdueAt(reference)) {
       return copyWith(status: TaskStatus.overdue);
     }
     return copyWith(status: TaskStatus.active);
@@ -80,6 +92,7 @@ class Task {
     List<Reminder>? reminders,
     EnergyLevel? energyLevel,
     bool? isArchived,
+    List<TaskSubtask>? subtasks,
   }) {
     return Task(
       id: id ?? this.id,
@@ -96,6 +109,7 @@ class Task {
       reminders: reminders ?? this.reminders,
       energyLevel: energyLevel ?? this.energyLevel,
       isArchived: isArchived ?? this.isArchived,
+      subtasks: subtasks ?? this.subtasks,
     );
   }
 
@@ -114,6 +128,7 @@ class Task {
     'reminders': reminders.map((reminder) => reminder.toJson()).toList(),
     'energyLevel': energyLevel.name,
     'isArchived': isArchived,
+    'subtasks': subtasks.map((subtask) => subtask.toJson()).toList(),
   };
 
   factory Task.fromJson(Map<String, dynamic> json) {
@@ -121,6 +136,7 @@ class Task {
     final category = json['category'];
     final recurrenceRule = json['recurrenceRule'];
     final reminders = json['reminders'];
+    final subtasks = json['subtasks'];
     return Task(
       id:
           json['id'] as String? ??
@@ -157,6 +173,12 @@ class Task {
         EnergyLevel.medium,
       ),
       isArchived: json['isArchived'] as bool? ?? false,
+      subtasks: (subtasks is List ? subtasks : const <Object?>[])
+          .whereType<Map>()
+          .map((item) => TaskSubtask.fromJson(Map<String, dynamic>.from(item)))
+          .where((subtask) => subtask.title.trim().isNotEmpty)
+          .take(15)
+          .toList(),
     );
   }
 }

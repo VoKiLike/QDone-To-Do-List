@@ -129,6 +129,31 @@ void main() {
     expect(notifications.deliveries, hasLength(4));
   });
 
+  test('schedules both reminders configured for one task', () async {
+    final task = _futureTask(0);
+    final due = task.dueDateTime;
+    tasks.tasks = <Task>[
+      task.copyWith(
+        reminders: <Reminder>[
+          Reminder(
+            id: 'reminder-day',
+            taskId: task.id,
+            dateTime: due.subtract(const Duration(hours: 1)),
+          ),
+          Reminder(id: 'reminder-due', taskId: task.id, dateTime: due),
+        ],
+      ),
+    ];
+
+    final status = await scheduler().reconcile();
+
+    expect(status.scheduledCount, 2);
+    expect(
+      notifications.deliveries.map((delivery) => delivery.scheduledAt),
+      <DateTime>[due.subtract(const Duration(hours: 1)), due],
+    );
+  });
+
   test('high priority uses exact only when permission is available', () async {
     tasks.tasks = <Task>[
       _futureTask(0, priority: TaskPriority.high),
@@ -318,6 +343,10 @@ class _MemoryTaskRepository implements TaskRepository {
 
   @override
   Future<List<Task>> readForDay(DateTime day) async => const <Task>[];
+
+  @override
+  Future<List<Task>> readForWidget(DateTime day, {int limit = 20}) async =>
+      const <Task>[];
 
   @override
   Future<List<Task>> readForRange(DateTime from, DateTime to) async =>

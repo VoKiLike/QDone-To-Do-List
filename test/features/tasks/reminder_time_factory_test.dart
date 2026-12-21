@@ -3,10 +3,10 @@ import 'package:qdone/features/tasks/domain/services/reminder_time_factory.dart'
 
 void main() {
   test('creates default reminder before task due time', () {
-    final reminders = buildDefaultReminderTimes(
+    final reminders = buildReminderTimes(
       dueDateTime: DateTime(2026, 5, 10, 20),
       enabled: true,
-      defaultReminderMinutes: 30,
+      offsetsMinutes: const <int>[30],
       now: DateTime(2026, 5, 10, 10),
     );
 
@@ -14,10 +14,10 @@ void main() {
   });
 
   test('falls back to due time when preferred reminder is already past', () {
-    final reminders = buildDefaultReminderTimes(
+    final reminders = buildReminderTimes(
       dueDateTime: DateTime(2026, 5, 10, 20),
       enabled: true,
-      defaultReminderMinutes: 60,
+      offsetsMinutes: const <int>[60],
       now: DateTime(2026, 5, 10, 19, 30),
     );
 
@@ -25,10 +25,10 @@ void main() {
   });
 
   test('does not create reminders when notifications are disabled', () {
-    final reminders = buildDefaultReminderTimes(
+    final reminders = buildReminderTimes(
       dueDateTime: DateTime(2026, 5, 10, 20),
       enabled: false,
-      defaultReminderMinutes: 15,
+      offsetsMinutes: const <int>[15],
       now: DateTime(2026, 5, 10, 10),
     );
 
@@ -36,13 +36,52 @@ void main() {
   });
 
   test('supports reminder offsets larger than one day', () {
-    final reminders = buildDefaultReminderTimes(
+    final reminders = buildReminderTimes(
       dueDateTime: DateTime(2026, 5, 10, 20),
       enabled: true,
-      defaultReminderMinutes: 3 * 24 * 60,
+      offsetsMinutes: const <int>[3 * 24 * 60],
       now: DateTime(2026, 5, 1, 10),
     );
 
     expect(reminders, <DateTime>[DateTime(2026, 5, 7, 20)]);
+  });
+
+  test('creates two independently configured reminder times', () {
+    final reminders = buildReminderTimes(
+      dueDateTime: DateTime(2026, 5, 10, 20),
+      enabled: true,
+      offsetsMinutes: const <int>[15, 24 * 60],
+      now: DateTime(2026, 5, 1, 10),
+    );
+
+    expect(reminders, <DateTime>[
+      DateTime(2026, 5, 9, 20),
+      DateTime(2026, 5, 10, 19, 45),
+    ]);
+  });
+
+  test('deduplicates identical reminder offsets', () {
+    final reminders = buildReminderTimes(
+      dueDateTime: DateTime(2026, 5, 10, 20),
+      enabled: true,
+      offsetsMinutes: const <int>[15, 15],
+      now: DateTime(2026, 5, 1, 10),
+    );
+
+    expect(reminders, <DateTime>[DateTime(2026, 5, 10, 19, 45)]);
+  });
+
+  test('keeps valid second reminder when the earlier one has passed', () {
+    final reminders = buildReminderTimes(
+      dueDateTime: DateTime(2026, 5, 10, 20),
+      enabled: true,
+      offsetsMinutes: const <int>[24 * 60, 15],
+      now: DateTime(2026, 5, 10, 19),
+    );
+
+    expect(reminders, <DateTime>[
+      DateTime(2026, 5, 10, 19, 45),
+      DateTime(2026, 5, 10, 20),
+    ]);
   });
 }

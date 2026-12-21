@@ -5,6 +5,7 @@ import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/recurrence_service.dart';
 import 'package:uuid/uuid.dart';
@@ -33,6 +34,7 @@ class TaskMutationService {
     TaskCategory? category,
     RecurrenceRule recurrenceRule = const RecurrenceRule(),
     List<DateTime> reminderTimes = const <DateTime>[],
+    List<TaskSubtask> subtasks = const <TaskSubtask>[],
   }) async {
     final id = _uuid.v4();
     await _save(
@@ -61,6 +63,7 @@ class TaskMutationService {
             )
             .toList(),
         energyLevel: energyLevel,
+        subtasks: _normalizedSubtasks(subtasks),
       ),
     );
   }
@@ -82,6 +85,7 @@ class TaskMutationService {
     required TaskCategory category,
     required RecurrenceRule recurrenceRule,
     required List<DateTime> reminderTimes,
+    required List<TaskSubtask> subtasks,
   }) async {
     final latest = await _latestTask(task.id) ?? task;
     await _save(
@@ -105,6 +109,7 @@ class TaskMutationService {
               ),
             )
             .toList(),
+        subtasks: _normalizedSubtasks(subtasks),
       ),
     );
   }
@@ -123,6 +128,14 @@ class TaskMutationService {
             status: TaskStatus.active,
             completedAt: DateTime.now(),
             isArchived: false,
+            subtasks: latest.subtasks
+                .map(
+                  (subtask) => subtask.copyWith(
+                    isCompleted: false,
+                    clearCompletedAt: true,
+                  ),
+                )
+                .toList(),
           ),
         );
         return;
@@ -174,34 +187,6 @@ class TaskMutationService {
     await notificationScheduler.clear();
   }
 
-  Future<void> snooze(Task task, Duration duration) async {
-    final latest = await _latestTask(task.id) ?? task;
-    final next = DateTime.now().add(duration);
-    await _save(
-      latest.copyWith(
-        dueDate: DateTime(next.year, next.month, next.day),
-        dueTime: TimeOfDay(hour: next.hour, minute: next.minute),
-        status: TaskStatus.active,
-        clearCompletedAt: true,
-        isArchived: false,
-        reminders: <Reminder>[
-          Reminder(id: _uuid.v4(), taskId: task.id, dateTime: next),
-        ],
-      ),
-    );
-  }
-
-  Future<void> reschedule(Task task, DateTime dateTime) async {
-    final latest = await _latestTask(task.id) ?? task;
-    await _save(
-      _moveTaskSchedule(latest, dateTime).copyWith(
-        status: TaskStatus.active,
-        clearCompletedAt: true,
-        isArchived: false,
-      ),
-    );
-  }
-
   Future<bool> toggleFromWidget(String taskId) async {
     final task = await repository.getById(taskId);
     if (task == null) {
@@ -213,6 +198,27 @@ class TaskMutationService {
       await complete(task);
     }
     return true;
+  }
+
+  Future<Task?> toggleSubtask(Task task, String subtaskId) async {
+    final latest = await _latestTask(task.id) ?? task;
+    final index = latest.subtasks.indexWhere(
+      (subtask) => subtask.id == subtaskId,
+    );
+    if (index == -1) {
+      return null;
+    }
+    final subtasks = List<TaskSubtask>.of(latest.subtasks);
+    final current = subtasks[index];
+    final completed = !current.isCompleted;
+    subtasks[index] = current.copyWith(
+      isCompleted: completed,
+      completedAt: completed ? DateTime.now() : null,
+      clearCompletedAt: !completed,
+    );
+    final updated = latest.copyWith(subtasks: subtasks);
+    await repository.upsert(updated);
+    return updated;
   }
 
   Future<void> _save(Task task) async {
@@ -245,4 +251,17 @@ class TaskMutationService {
   }
 
   Future<Task?> _latestTask(String taskId) => repository.getById(taskId);
+
+  List<TaskSubtask> _normalizedSubtasks(List<TaskSubtask> subtasks) {
+    return subtasks
+        .map(
+          (subtask) => subtask.copyWith(
+            id: subtask.id.isEmpty ? _uuid.v4() : subtask.id,
+            title: subtask.title.trim(),
+          ),
+        )
+        .where((subtask) => subtask.title.isNotEmpty)
+        .take(15)
+        .toList();
+  }
 }

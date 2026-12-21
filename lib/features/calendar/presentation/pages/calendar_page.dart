@@ -14,6 +14,7 @@ import 'package:qdone/features/tasks/domain/services/task_calendar_service.dart'
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
+import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 class CalendarPage extends ConsumerStatefulWidget {
@@ -24,7 +25,21 @@ class CalendarPage extends ConsumerStatefulWidget {
 }
 
 class _CalendarPageState extends ConsumerState<CalendarPage> {
+  final ScrollController _scrollController = ScrollController();
   late DateTime _focusedMonth = ref.read(selectedCalendarDayProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    QDoneScrollCoordinator.instance.attach(0, _scrollController);
+  }
+
+  @override
+  void dispose() {
+    QDoneScrollCoordinator.instance.detach(0, _scrollController);
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +60,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 112),
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 140),
         children: <Widget>[
           _CalendarHeader(
             onToday: () {
@@ -147,13 +163,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               initialDate: selectedDay,
               initialTime: const TimeOfDay(hour: 9, minute: 0),
             ),
-            onDone: (task) =>
-                ref.read(tasksControllerProvider.notifier).complete(task),
-            onDelete: (task) =>
-                ref.read(tasksControllerProvider.notifier).delete(task),
-            onSnooze: (task) => ref
-                .read(tasksControllerProvider.notifier)
-                .snooze(task, const Duration(minutes: 15)),
+            onArchive: (task) =>
+                ref.read(tasksControllerProvider.notifier).archive(task),
             onEdit: (task) => TaskFormModal.show(
               context,
               ref,
@@ -226,18 +237,14 @@ class _SelectedDayPanel extends StatelessWidget {
     required this.day,
     required this.tasks,
     required this.onAdd,
-    required this.onDone,
-    required this.onDelete,
-    required this.onSnooze,
+    required this.onArchive,
     required this.onEdit,
   });
 
   final DateTime day;
   final List<Task> tasks;
   final VoidCallback onAdd;
-  final ValueChanged<Task> onDone;
-  final ValueChanged<Task> onDelete;
-  final ValueChanged<Task> onSnooze;
+  final ValueChanged<Task> onArchive;
   final ValueChanged<Task> onEdit;
 
   @override
@@ -272,9 +279,7 @@ class _SelectedDayPanel extends StatelessWidget {
             ...tasks.map(
               (task) => _CalendarTaskTile(
                 task: task,
-                onDone: () => onDone(task),
-                onDelete: () => onDelete(task),
-                onSnooze: () => onSnooze(task),
+                onArchive: () => onArchive(task),
                 onEdit: () => onEdit(task),
               ),
             ),
@@ -314,16 +319,12 @@ class _EmptyDay extends StatelessWidget {
 class _CalendarTaskTile extends StatelessWidget {
   const _CalendarTaskTile({
     required this.task,
-    required this.onDone,
-    required this.onDelete,
-    required this.onSnooze,
+    required this.onArchive,
     required this.onEdit,
   });
 
   final Task task;
-  final VoidCallback onDone;
-  final VoidCallback onDelete;
-  final VoidCallback onSnooze;
+  final VoidCallback onArchive;
   final VoidCallback onEdit;
 
   @override
@@ -370,22 +371,6 @@ class _CalendarTaskTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
               NeonIconButton(
-                tooltip: 'Выполнено',
-                onPressed: task.isCompleted ? null : () => _tapTask(onDone),
-                icon: const Icon(Icons.done_rounded),
-                size: 38,
-                radius: 16,
-              ),
-              const SizedBox(width: 8),
-              NeonIconButton(
-                tooltip: 'Отложить на 15 минут',
-                onPressed: () => _tapTask(onSnooze),
-                icon: const Icon(Icons.snooze_rounded),
-                size: 38,
-                radius: 16,
-              ),
-              const SizedBox(width: 8),
-              NeonIconButton(
                 tooltip: 'Изменить',
                 onPressed: () => _tapTask(onEdit),
                 icon: const Icon(Icons.edit_rounded),
@@ -394,9 +379,9 @@ class _CalendarTaskTile extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               NeonIconButton(
-                tooltip: 'Удалить',
-                onPressed: () => _tapTask(onDelete),
-                icon: const Icon(Icons.delete_outline_rounded),
+                tooltip: 'В архив',
+                onPressed: task.isArchived ? null : () => _tapTask(onArchive),
+                icon: const Icon(Icons.archive_outlined),
                 style: NeonControlStyle.danger,
                 size: 38,
                 radius: 16,
@@ -414,10 +399,11 @@ class _CalendarTaskTile extends StatelessWidget {
   }
 
   IconData _iconFor(Task task) {
-    if (task.status == TaskStatus.completed) {
+    final status = task.effectiveStatus().status;
+    if (status == TaskStatus.completed) {
       return Icons.done_all_rounded;
     }
-    if (task.status == TaskStatus.overdue) {
+    if (status == TaskStatus.overdue) {
       return Icons.warning_rounded;
     }
     if (task.recurrenceRule.isEnabled) {
@@ -427,10 +413,11 @@ class _CalendarTaskTile extends StatelessWidget {
   }
 
   Color _colorFor(BuildContext context, Task task) {
-    if (task.status == TaskStatus.completed) {
+    final status = task.effectiveStatus().status;
+    if (status == TaskStatus.completed) {
       return AppColors.successFor(context);
     }
-    if (task.status == TaskStatus.overdue) {
+    if (status == TaskStatus.overdue) {
       return AppColors.warningFor(context);
     }
     if (task.recurrenceRule.isEnabled) {
@@ -442,10 +429,11 @@ class _CalendarTaskTile extends StatelessWidget {
 
 List<Task> _indicatorTasks(List<Task> tasks, UserSettings settings) {
   return tasks.where((task) {
-    if (task.status == TaskStatus.completed) {
+    final status = task.effectiveStatus().status;
+    if (status == TaskStatus.completed) {
       return settings.calendarShowCompleted;
     }
-    if (task.status == TaskStatus.overdue) {
+    if (status == TaskStatus.overdue) {
       return settings.calendarShowOverdue;
     }
     if (task.recurrenceRule.isEnabled) {
@@ -456,10 +444,11 @@ List<Task> _indicatorTasks(List<Task> tasks, UserSettings settings) {
 }
 
 _CalendarMarkerType _markerTypeFor(Task task) {
-  if (task.status == TaskStatus.overdue) {
+  final status = task.effectiveStatus().status;
+  if (status == TaskStatus.overdue) {
     return _CalendarMarkerType.overdue;
   }
-  if (task.status == TaskStatus.completed) {
+  if (status == TaskStatus.completed) {
     return _CalendarMarkerType.completed;
   }
   if (task.recurrenceRule.isEnabled) {

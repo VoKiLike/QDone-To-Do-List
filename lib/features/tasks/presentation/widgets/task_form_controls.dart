@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
@@ -333,34 +334,96 @@ class TaskFormIntervalEditor extends StatelessWidget {
 class TaskFormReminderTimingEditor extends StatelessWidget {
   const TaskFormReminderTimingEditor({
     super.key,
+    required this.title,
     required this.value,
     required this.unit,
+    required this.onPresetSelected,
     required this.onValueChanged,
     required this.onUnitChanged,
   });
 
+  static const List<int> presetOffsetsMinutes = <int>[0, 5, 15, 30, 60, 1440];
+
+  final String title;
   final int value;
   final RecurrenceIntervalUnit unit;
+  final ValueChanged<int> onPresetSelected;
   final ValueChanged<int> onValueChanged;
   final ValueChanged<RecurrenceIntervalUnit> onUnitChanged;
 
   @override
   Widget build(BuildContext context) {
-    return _IntervalPanel(
-      title: 'Уведомить за',
-      value: value,
-      min: 0,
-      unit: unit,
-      units: const <RecurrenceIntervalUnit>[
-        RecurrenceIntervalUnit.minutes,
-        RecurrenceIntervalUnit.hours,
-        RecurrenceIntervalUnit.days,
+    final selectedOffset = _reminderOffsetMinutes(value, unit);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          title,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: AppColors.primaryFor(context),
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 9),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: presetOffsetsMinutes.map((minutes) {
+            return _TaskFormChip(
+              selected: selectedOffset == minutes,
+              label: _reminderPresetLabel(minutes),
+              onTap: () => onPresetSelected(minutes),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 10),
+        _IntervalPanel(
+          title: 'Свой интервал',
+          value: value,
+          min: 0,
+          max: unit == RecurrenceIntervalUnit.days ? 365 : 999,
+          directInputEnabled: true,
+          unit: unit,
+          units: const <RecurrenceIntervalUnit>[
+            RecurrenceIntervalUnit.minutes,
+            RecurrenceIntervalUnit.hours,
+            RecurrenceIntervalUnit.days,
+          ],
+          zeroLabel: 'в срок',
+          onValueChanged: onValueChanged,
+          onUnitChanged: (nextUnit) {
+            if (nextUnit == RecurrenceIntervalUnit.days && value > 365) {
+              onValueChanged(365);
+            }
+            onUnitChanged(nextUnit);
+          },
+        ),
       ],
-      zeroLabel: 'в срок',
-      onValueChanged: onValueChanged,
-      onUnitChanged: onUnitChanged,
     );
   }
+}
+
+int _reminderOffsetMinutes(int value, RecurrenceIntervalUnit unit) {
+  final normalized = value.clamp(0, 999).toInt();
+  return switch (unit) {
+    RecurrenceIntervalUnit.minutes => normalized,
+    RecurrenceIntervalUnit.hours => normalized * 60,
+    RecurrenceIntervalUnit.days => normalized * 1440,
+    RecurrenceIntervalUnit.weeks => normalized * 10080,
+    RecurrenceIntervalUnit.months => normalized * 43200,
+  };
+}
+
+String _reminderPresetLabel(int minutes) {
+  return switch (minutes) {
+    0 => 'В срок',
+    5 => 'За 5 мин',
+    15 => 'За 15 мин',
+    30 => 'За 30 мин',
+    60 => 'За 1 час',
+    1440 => 'За 1 день',
+    _ => 'За $minutes мин',
+  };
 }
 
 class _IntervalPanel extends StatelessWidget {
@@ -373,6 +436,8 @@ class _IntervalPanel extends StatelessWidget {
     required this.onValueChanged,
     required this.onUnitChanged,
     this.zeroLabel,
+    this.directInputEnabled = false,
+    this.max = 999,
   });
 
   final String title;
@@ -383,12 +448,14 @@ class _IntervalPanel extends StatelessWidget {
   final ValueChanged<int> onValueChanged;
   final ValueChanged<RecurrenceIntervalUnit> onUnitChanged;
   final String? zeroLabel;
+  final bool directInputEnabled;
+  final int max;
 
   @override
   Widget build(BuildContext context) {
     final isLight = Theme.of(context).brightness == Brightness.light;
     final primary = AppColors.primaryFor(context);
-    final normalizedValue = value.clamp(min, 999).toInt();
+    final normalizedValue = value.clamp(min, max).toInt();
     final isAtMinimum = normalizedValue <= min;
     final label = zeroLabel != null && normalizedValue == 0
         ? zeroLabel!
@@ -431,32 +498,55 @@ class _IntervalPanel extends StatelessWidget {
                   icon: const Icon(Icons.remove_rounded),
                 ),
                 const SizedBox(width: 8),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: primary.withValues(alpha: isLight ? 0.12 : 0.16),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: primary.withValues(alpha: isLight ? 0.48 : 0.28),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: primary,
-                        fontWeight: FontWeight.w900,
+                QDoneTapFeedback(
+                  onTap: directInputEnabled
+                      ? () => _editIntervalValue(context, normalizedValue)
+                      : null,
+                  borderRadius: BorderRadius.circular(14),
+                  builder: (context, tapped) {
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      decoration: BoxDecoration(
+                        color: primary.withValues(
+                          alpha: tapped
+                              ? (isLight ? 0.2 : 0.24)
+                              : (isLight ? 0.12 : 0.16),
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: primary.withValues(
+                            alpha: isLight ? 0.48 : 0.28,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            label,
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: primary,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                          ),
+                          if (directInputEnabled) ...<Widget>[
+                            const SizedBox(width: 6),
+                            Icon(Icons.edit_rounded, size: 15, color: primary),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(width: 8),
                 NeonIconButton(
                   tooltip: 'Увеличить',
-                  onPressed: normalizedValue >= 999
+                  onPressed: normalizedValue >= max
                       ? null
                       : () => changeValue(normalizedValue + 1),
                   icon: const Icon(Icons.add_rounded),
@@ -479,6 +569,64 @@ class _IntervalPanel extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _editIntervalValue(
+    BuildContext context,
+    int currentValue,
+  ) async {
+    await TaskHaptics.tap();
+    if (!context.mounted) {
+      return;
+    }
+    var inputValue = '$currentValue';
+    final result = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Свой интервал'),
+          content: TextFormField(
+            initialValue: inputValue,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(3),
+            ],
+            decoration: InputDecoration(
+              labelText: 'Значение',
+              suffixText: _unitLabel(unit, currentValue),
+              helperText: 'От $min до $max',
+            ),
+            onChanged: (value) => inputValue = value,
+            onFieldSubmitted: (_) {
+              final value = int.tryParse(inputValue);
+              if (value != null) {
+                Navigator.of(dialogContext).pop(value.clamp(min, max));
+              }
+            },
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = int.tryParse(inputValue);
+                if (value != null) {
+                  Navigator.of(dialogContext).pop(value.clamp(min, max));
+                }
+              },
+              child: const Text('Готово'),
+            ),
+          ],
+        );
+      },
+    );
+    if (result != null) {
+      onValueChanged(result);
+    }
   }
 }
 
