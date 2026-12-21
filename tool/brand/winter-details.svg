@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="1000" viewBox="0 0 1000 1000">
+  <defs>
+    <g id="flake">
+      <path d="M0-15v30 M-13-7.5l26 15 M-13 7.5l26-15" stroke="#e4f2ff" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <path d="m-4-12 4 4 4-4 m-8 24 4-4 4 4 m-16-16 5 .4-2-4.6 m21 3.7-5 .4 2-4.6 m-21 12.2 5-.4-2 4.6 m21-3.7-5-.4 2 4.6" stroke="#c3d9ee" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+    <linearGradient id="fur" x1="0" x2="85%" y1="0" y2="100%" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff7e6"/><stop offset="1" stop-color="#eae1d2"/>
+    </linearGradient>
+  </defs>
+  <use xlink:href="#flake" transform="translate(158 196) scale(2.4)"/>
+  <use xlink:href="#flake" transform="translate(495 119) scale(.91)"/>
+  <use xlink:href="#flake" transform="translate(876 487) scale(.76)"/>
+  <use xlink:href="#flake" transform="translate(135 705) scale(.91)"/>
+  <use xlink:href="#flake" transform="translate(864 801) scale(1.63)"/>
+  <path fill="#a31637" d="M594 193Q651 138 726 140Q788 139 815 211Q834 259 831 309L817 317Q810 284 784 269L763 295Z"/>
+  <path fill="#74112b" d="M736 187Q781 217 808 248Q826 275 829 309L817 317Q808 287 778 269L763 296Q766 239 736 187Z"/>
+  <path fill="#0c1a21" opacity=".22" d="M560 233Q563 205 591 199Q651 201 722 248Q778 281 782 318Q784 339 769 366Q762 376 750 367L558 249Z"/>
+  <path fill="url(#fur)" d="M555 226Q565 192 592 190Q659 193 725 245Q775 284 777 317Q776 339 765 357Q759 366 745 358Q661 281 567 245Q553 240 555 226Z"/>
+  <circle cx="829" cy="334" r="29" fill="#faf2e2"/>
+</svg>

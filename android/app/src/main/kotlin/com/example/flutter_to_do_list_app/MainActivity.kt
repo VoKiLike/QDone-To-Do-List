@@ -1,6 +1,8 @@
 package com.volkoweb.qdone
 
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -17,6 +19,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger)
+        configureWidgetHost(flutterEngine)
+        QDoneNotificationSettings.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             HAPTICS_CHANNEL
@@ -43,6 +48,31 @@ class MainActivity : FlutterActivity() {
                         startBackupExport(fileName, content, result)
                     }
                 }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun configureWidgetHost(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "qdone/widget_host"
+        ).setMethodCallHandler { call, result ->
+            val manager = AppWidgetManager.getInstance(this)
+            val provider = ComponentName(this, QDoneWidgetProvider::class.java)
+            val canPin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
+            when (call.method) {
+                "status" -> result.success(mapOf(
+                    "installed" to manager.getAppWidgetIds(provider).size,
+                    "canPin" to canPin,
+                    "appLabel" to applicationInfo.loadLabel(packageManager).toString()
+                ))
+                "requestPin" -> result.success(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && canPin) {
+                        runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+                    } else false
+                )
                 else -> result.notImplemented()
             }
         }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/app/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
@@ -20,13 +21,16 @@ class TaskFormModal {
     final settings =
         ref.read(settingsControllerProvider).valueOrNull ??
         const UserSettings();
+    final service = ref.read(notificationServiceProvider);
     return QDoneModalPresenter.showSheet<void>(
       context: context,
       builder: (_) {
         return TaskFormSheet(
           initialTask: task,
+          notificationService: service,
           initialDate: initialDate,
           initialTime: initialTime,
+          defaultReminderMinutes: settings.defaultReminderMinutes,
           notificationsEnabled: settings.notificationsEnabled,
           onSubmit: (value) async {
             final controller = ref.read(tasksControllerProvider.notifier);
@@ -56,6 +60,8 @@ class TaskFormModal {
                 recurrenceRule: value.recurrenceRule,
                 reminderTimes: value.reminderTimes,
                 subtasks: value.subtasks,
+                preserveReminderOffsets: value.preserveReminderOffsets,
+                keepSecondaryReminders: value.keepSecondaryReminders,
               );
             }
           },

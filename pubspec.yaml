@@ -1,7 +1,7 @@
 name: qdone
-description: "QDone, a premium cross-platform personal planning app by 'VolkoWeb studio'."
+description: "QDone, an offline task planner by QBiX."
 publish_to: 'none'
-version: 0.5.12+62
+version: 0.6.0-preview.1+2057
 
 environment:
   sdk: ^3.10.3
@@ -40,14 +40,18 @@ flutter:
   generate: true
   uses-material-design: true
   assets:
-    - assets/images/qdone_logo.png
-    - assets/images/qdone_startup_logo_black.png
-    - assets/images/qdone_startup_logo_white.png
+    - assets/images/qbix_q.png
+    - assets/images/qbix_wordmark.png
+    - assets/images/launcher/
     - assets/fonts/OFL-Orbitron.txt
+    - assets/fonts/OFL-Onest.txt
   fonts:
     - family: QDoneBrand
       fonts:
         - asset: assets/fonts/Orbitron-VariableFont_wght.ttf
     - family: QDoneText
       fonts:
-        - asset: assets/fonts/QDoneText-Bahnschrift.ttf
+        - asset: assets/fonts/Onest-400.ttf
+          weight: 400
+        - asset: assets/fonts/Onest-600.ttf
+          weight: 600

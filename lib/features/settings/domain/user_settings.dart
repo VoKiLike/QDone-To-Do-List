@@ -1,10 +1,22 @@
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 
+enum DockStyle {
+  liquid('Волна'),
+  rail('Линия'),
+  tabs('Клавиши'),
+  frost('Стекло');
+
+  const DockStyle(this.label);
+  final String label;
+}
+
 class UserSettings {
   const UserSettings({
+    this.dockStyle = DockStyle.liquid,
     this.themeMode = AppThemeMode.dark,
     this.languageCode = 'ru',
     this.notificationsEnabled = true,
+    this.defaultReminderMinutes = 15,
     this.defaultCategoryId = 'personal',
     this.calendarShowCompleted = true,
     this.calendarShowOverdue = true,
@@ -18,9 +30,11 @@ class UserSettings {
     this.startupUseCustomBackground = false,
   });
 
+  final DockStyle dockStyle;
   final AppThemeMode themeMode;
   final String languageCode;
   final bool notificationsEnabled;
+  final int defaultReminderMinutes;
   final String defaultCategoryId;
   final bool calendarShowCompleted;
   final bool calendarShowOverdue;
@@ -35,8 +49,10 @@ class UserSettings {
 
   UserSettings copyWith({
     AppThemeMode? themeMode,
+    DockStyle? dockStyle,
     String? languageCode,
     bool? notificationsEnabled,
+    int? defaultReminderMinutes,
     String? defaultCategoryId,
     bool? calendarShowCompleted,
     bool? calendarShowOverdue,
@@ -51,9 +67,12 @@ class UserSettings {
     bool? startupUseCustomBackground,
   }) {
     return UserSettings(
+      dockStyle: dockStyle ?? this.dockStyle,
       themeMode: themeMode ?? this.themeMode,
       languageCode: languageCode ?? this.languageCode,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      defaultReminderMinutes:
+          defaultReminderMinutes ?? this.defaultReminderMinutes,
       defaultCategoryId: defaultCategoryId ?? this.defaultCategoryId,
       calendarShowCompleted:
           calendarShowCompleted ?? this.calendarShowCompleted,
@@ -75,9 +94,11 @@ class UserSettings {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    'dockStyle': dockStyle.name,
     'themeMode': themeMode.name,
     'languageCode': languageCode,
     'notificationsEnabled': notificationsEnabled,
+    'defaultReminderMinutes': defaultReminderMinutes,
     'defaultCategoryId': defaultCategoryId,
     'calendarShowCompleted': calendarShowCompleted,
     'calendarShowOverdue': calendarShowOverdue,
@@ -93,6 +114,11 @@ class UserSettings {
 
   factory UserSettings.fromJson(Map<String, dynamic> json) {
     return UserSettings(
+      dockStyle: _enumByName(
+        DockStyle.values,
+        json['dockStyle'],
+        DockStyle.liquid,
+      ),
       themeMode: _enumByName(
         AppThemeMode.values,
         json['themeMode'],
@@ -100,6 +126,7 @@ class UserSettings {
       ),
       languageCode: 'ru',
       notificationsEnabled: json['notificationsEnabled'] as bool? ?? true,
+      defaultReminderMinutes: json['defaultReminderMinutes'] as int? ?? 15,
       defaultCategoryId: json['defaultCategoryId'] as String? ?? 'personal',
       calendarShowCompleted: json['calendarShowCompleted'] as bool? ?? true,
       calendarShowOverdue: json['calendarShowOverdue'] as bool? ?? true,

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/features/settings/data/startup_background_repository.dart';
@@ -61,6 +61,11 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
     await update(current.copyWith(notificationsEnabled: enabled));
   }
 
+  Future<void> setDefaultReminderMinutes(int minutes) async {
+    final current = state.valueOrNull ?? const UserSettings();
+    await update(current.copyWith(defaultReminderMinutes: minutes));
+  }
+
   Future<void> setCalendarShowCompleted(bool value) async {
     final current = state.valueOrNull ?? const UserSettings();
     await update(current.copyWith(calendarShowCompleted: value));
@@ -98,9 +103,7 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
 
   Future<bool> addStartupBackground() async {
     final path = await _startupBackgroundRepository.pickAndStoreBackground();
-    if (path == null) {
-      return false;
-    }
+    if (path == null) return false;
     await _addStartupBackgroundPath(path);
     return true;
   }

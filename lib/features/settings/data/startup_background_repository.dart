@@ -16,6 +16,7 @@ class StartupBackgroundRepository {
       source: ImageSource.gallery,
       imageQuality: 88,
       maxWidth: 2200,
+      maxHeight: 2400,
     );
     if (image == null) {
       return null;

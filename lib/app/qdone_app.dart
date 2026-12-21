@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
+import 'package:qdone/core/widgets/palette_ripple.dart';
 import 'package:qdone/core/constants/app_constants.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_theme.dart';
@@ -14,9 +15,9 @@ import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/startup/presentation/qdone_startup_gate.dart';
-import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_completion_banner.dart';
 
 class QDoneApp extends ConsumerStatefulWidget {
   const QDoneApp({super.key});
@@ -28,17 +29,17 @@ class QDoneApp extends ConsumerStatefulWidget {
 class _QDoneAppState extends ConsumerState<QDoneApp>
     with WidgetsBindingObserver {
   DateTime? _lastExternalReloadAt;
-  String? _lastHomeWidgetFingerprint;
+  Timer? _midnightRefresh;
+  final _widgetCheckpoint = WidgetSyncCheckpoint();
   bool _homeWidgetSyncQueued = false;
   bool _startupReleased = false;
   bool _homeWidgetSyncPending = false;
-  Timer? _dayBoundaryTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _scheduleDayBoundaryRefresh();
+    _scheduleMidnight();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(
         ref
@@ -51,7 +52,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
 
   @override
   void dispose() {
-    _dayBoundaryTimer?.cancel();
+    _midnightRefresh?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -59,28 +60,59 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _scheduleDayBoundaryRefresh();
+      _scheduleMidnight();
       unawaited(_reloadExternalState());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _midnightRefresh?.cancel();
     }
+  }
+
+  void _scheduleMidnight() {
+    _midnightRefresh?.cancel();
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _midnightRefresh = Timer(tomorrow.difference(now), () {
+      if (!mounted) return;
+      unawaited(_reloadExternalState());
+      _scheduleMidnight();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings =
-        ref.watch(settingsControllerProvider).valueOrNull ??
-        const UserSettings();
-    ref.listen(settingsControllerProvider, (_, _) => _syncHomeWidget(ref));
+    final mode = ref.watch(
+      settingsControllerProvider.select(
+        (s) => s.valueOrNull?.themeMode ?? AppThemeMode.dark,
+      ),
+    );
+    ref.listen(
+      settingsControllerProvider.select((s) {
+        final v = s.valueOrNull;
+        return (
+          v?.themeMode,
+          v?.widgetTaskLimit,
+          v?.widgetShowsCompleted,
+          v?.compactWidget,
+          v?.widgetTransparency,
+        );
+      }),
+      (_, _) => _syncHomeWidget(ref),
+    );
     ref.listen(tasksControllerProvider, (_, _) => _syncHomeWidget(ref));
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      darkTheme: switch (settings.themeMode) {
+      darkTheme: switch (mode) {
         AppThemeMode.indigo => AppTheme.indigo(),
         AppThemeMode.turquoise => AppTheme.turquoise(),
         _ => AppTheme.dark(),
       },
       themeMode: ref.watch(effectiveThemeModeProvider),
+      // A single painted ripple handles palette changes without interpolating
+      // hundreds of ThemeExtensions and layout widgets on every frame.
+      themeAnimationDuration: Duration.zero,
       locale: const Locale('ru'),
       supportedLocales: QDoneLocalizations.supportedLocales,
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
@@ -91,9 +123,13 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
       ],
       routerConfig: appRouter,
       builder: (context, child) {
-        return QDoneStartupGate(
-          onReleased: _handleStartupReleased,
-          child: child ?? const SizedBox.shrink(),
+        return PaletteRipple(
+          child: QDoneStartupGate(
+            onReleased: _handleStartupReleased,
+            child: TaskCompletionBannerHost(
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
         );
       },
     );
@@ -111,30 +147,15 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
     }
   }
 
-  Future<void> _reloadExternalState({bool force = false}) async {
+  Future<void> _reloadExternalState() async {
     final now = DateTime.now();
     final lastReload = _lastExternalReloadAt;
-    if (!force &&
-        lastReload != null &&
-        now.difference(lastReload).inSeconds < 2) {
+    if (lastReload != null && now.difference(lastReload).inSeconds < 2) {
       return;
     }
     _lastExternalReloadAt = now;
     await ref.read(settingsControllerProvider.notifier).reloadExternal();
     await ref.read(tasksControllerProvider.notifier).reloadExternal();
-  }
-
-  void _scheduleDayBoundaryRefresh() {
-    _dayBoundaryTimer?.cancel();
-    final now = DateTime.now();
-    final nextDay = DateTime(now.year, now.month, now.day + 1);
-    _dayBoundaryTimer = Timer(nextDay.difference(now), () {
-      unawaited(
-        _reloadExternalState(
-          force: true,
-        ).whenComplete(_scheduleDayBoundaryRefresh),
-      );
-    });
   }
 
   void _syncHomeWidget(WidgetRef ref) {
@@ -160,43 +181,27 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
     UserSettings settings,
   ) async {
     try {
-      final tasks = await ref
-          .read(taskRepositoryProvider)
-          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
-      final fingerprint = _homeWidgetFingerprint(tasks, settings);
-      if (fingerprint != _lastHomeWidgetFingerprint) {
-        _lastHomeWidgetFingerprint = fingerprint;
-        await ref
-            .read(homeWidgetSyncServiceProvider)
-            .sync(tasks: tasks, settings: settings);
-      }
+      final asOf = DateTime.now();
+      final service = ref.read(homeWidgetSyncServiceProvider);
+      final snapshot = await service.buildRollingSnapshot(
+        taskRepository: ref.read(taskRepositoryProvider),
+        settings: settings,
+        asOf: asOf,
+      );
+      if (!mounted) return;
+      await _widgetCheckpoint.publishIfChanged(
+        snapshot,
+        service.publishSnapshot,
+      );
     } catch (_) {
       // Home-screen widgets are not available on every supported platform.
     } finally {
       _homeWidgetSyncQueued = false;
-      if (_homeWidgetSyncPending) {
+      if (mounted && _homeWidgetSyncPending) {
         _homeWidgetSyncPending = false;
         _syncHomeWidget(ref);
       }
     }
-  }
-
-  String _homeWidgetFingerprint(List<Task> tasks, UserSettings settings) {
-    final payload = const HomeWidgetSyncService().buildWidgetPayload(
-      tasks: tasks,
-      settings: settings,
-    );
-    final taskPart = payload.tasks
-        .map(
-          (task) =>
-              '${task.id}:${task.title}:${task.time}:${task.category}:'
-              '${task.status}:${task.priority}:${task.isCompleted}:'
-              '${task.overdueAtMillis}:${task.canToggle}',
-        )
-        .join('|');
-    return '${settings.widgetTaskLimit}:${settings.widgetShowsCompleted}:'
-        '${settings.widgetTransparency}:${settings.compactWidget}:'
-        '${settings.themeMode.name}:$taskPart';
   }
 }
 

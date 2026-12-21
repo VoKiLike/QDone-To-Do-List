@@ -1,0 +1,52 @@
+package com.volkoweb.qdone
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/** Versioned, read-only view of the bounded snapshot committed by Flutter. */
+internal data class WidgetDaySnapshot(
+    val day: String,
+    val rows: JSONArray,
+    val compact: Boolean,
+    val transparency: Double,
+    val theme: String
+) {
+    companion object {
+        fun localDay(date: Date = Date(), zone: TimeZone = TimeZone.getDefault()): String =
+            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = zone }.format(date)
+
+        // A stale task list must never be shown. Its appearance preference, however,
+        // stays valid for the refresh affordance even before the app next opens.
+        fun lastTheme(raw: String?): String =
+            raw?.let { runCatching { JSONObject(it).optString("theme", "dark") }.getOrNull() }
+                ?: "dark"
+
+        private fun transparency(obj: JSONObject): Double =
+            obj.optDouble("transparency", 0.62).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.62
+
+        fun lastTransparency(raw: String?): Double =
+            raw?.let { runCatching { transparency(JSONObject(it)) }.getOrNull() } ?: 0.62
+
+        /** No snapshot, old schema/day, or corrupt rows => refresh, never "no tasks". */
+        fun read(raw: String?, today: String): WidgetDaySnapshot? {
+            if (raw.isNullOrBlank()) return null
+            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+            if (obj.optInt("v", -1) != 1) return null
+            val rows = if (obj.optString("day") == today) {
+                obj.optJSONArray("tasks")
+            } else {
+                obj.optJSONObject("days")?.optJSONArray(today)
+            } ?: return null
+            if (rows.length() > 10) return null
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: return null
+                if (row.optString("id").isBlank() || !row.has("title")) return null
+            }
+            return WidgetDaySnapshot(today, rows, obj.optBoolean("compact"), transparency(obj), obj.optString("theme", "dark"))
+        }
+    }
+}

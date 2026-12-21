@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
+import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
-import 'package:qdone/features/tasks/domain/services/task_calendar_service.dart';
+import 'package:qdone/features/tasks/domain/services/recurrence_service.dart';
 
 part 'qdone_database.g.dart';
 
@@ -36,18 +37,6 @@ class ReminderRecords extends Table {
   Set<Column<Object>> get primaryKey => <Column<Object>>{id};
 }
 
-class TaskSubtaskRecords extends Table {
-  TextColumn get id => text()();
-  TextColumn get taskId => text()();
-  TextColumn get title => text()();
-  IntColumn get position => integer()();
-  BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
-  DateTimeColumn get completedAt => dateTime().nullable()();
-
-  @override
-  Set<Column<Object>> get primaryKey => <Column<Object>>{id};
-}
-
 class NotificationScheduleRecords extends Table {
   IntColumn get notificationId => integer()();
   TextColumn get taskId => text()();
@@ -68,13 +57,27 @@ class MetadataRecords extends Table {
   Set<Column<Object>> get primaryKey => <Column<Object>>{key};
 }
 
+@DataClassName('TaskCompletionRow')
+class TaskCompletionRecords extends Table {
+  TextColumn get taskId =>
+      text().references(TaskRecords, #id, onDelete: KeyAction.cascade)();
+  IntColumn get scheduledDay => integer()();
+  IntColumn get scheduledMinute => integer()();
+  TextColumn get eventId => text()();
+  DateTimeColumn get completedAt => dateTime()();
+  IntColumn get completedDay => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {taskId, scheduledDay, scheduledMinute};
+}
+
 @DriftDatabase(
   tables: <Type>[
     TaskRecords,
     ReminderRecords,
-    TaskSubtaskRecords,
     NotificationScheduleRecords,
     MetadataRecords,
+    TaskCompletionRecords,
   ],
 )
 class QDoneDatabase extends _$QDoneDatabase {
@@ -89,7 +92,7 @@ class QDoneDatabase extends _$QDoneDatabase {
       );
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -112,63 +115,26 @@ class QDoneDatabase extends _$QDoneDatabase {
         'ON reminder_records (is_enabled, scheduled_at, task_id)',
       );
       await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_subtasks_task_position '
-        'ON task_subtask_records (task_id, position)',
-      );
-      await customStatement(
         'CREATE INDEX IF NOT EXISTS idx_schedule_time '
         'ON notification_schedule_records (scheduled_at)',
       );
-      await _createCompletionEventStore();
+      await _createCompletionIndices();
     },
     onUpgrade: (migrator, from, to) async {
       if (from < 2) {
-        await migrator.createTable(taskSubtaskRecords);
-        await customStatement(
-          'CREATE INDEX IF NOT EXISTS idx_subtasks_task_position '
-          'ON task_subtask_records (task_id, position)',
-        );
-      }
-      if (from < 3) {
-        await _createCompletionEventStore();
-        await customStatement(
-          '''
-          INSERT OR IGNORE INTO task_completion_events (
-            id,
-            task_id,
-            scheduled_for,
-            completed_at,
-            was_recurring
-          )
-          SELECT
-            id || '@' || completed_at,
-            id,
-            due_at,
-            completed_at,
-            has_recurrence
-          FROM task_records
-          WHERE completed_at IS NOT NULL
-            AND is_archived = 0
-            AND status != ?
-          ''',
-          <Object?>[TaskStatus.archived.name],
-        );
+        await transaction(() async {
+          await migrator.createTable(taskCompletionRecords);
+          await _createCompletionIndices();
+        });
       }
     },
   );
 
   Future<void> upsertTask(Task task) {
     return transaction(() async {
-      final previous = await (select(
-        taskRecords,
-      )..where((row) => row.id.equals(task.id))).getSingleOrNull();
       await into(taskRecords).insertOnConflictUpdate(_taskCompanion(task));
-      await _syncCompletionEvent(previous: previous, task: task);
       await (delete(
         reminderRecords,
-      )..where((row) => row.taskId.equals(task.id))).go();
-      await (delete(
-        taskSubtaskRecords,
       )..where((row) => row.taskId.equals(task.id))).go();
       if (task.reminders.isNotEmpty) {
         await batch((batch) {
@@ -188,17 +154,38 @@ class QDoneDatabase extends _$QDoneDatabase {
           );
         });
       }
-      await _insertSubtasks(task);
     });
   }
 
-  Future<void> replaceTasks(List<Task> tasks) {
+  /// A check updates only this task's JSON inside the same transaction that
+  /// reads it. No alarm rows, recurrence parameters or completion events move.
+  Future<Task?> setSubtaskDone(String taskId, String subtaskId, bool done) =>
+      transaction(() async {
+        final task = await taskById(taskId);
+        if (task == null || task.isCompleted || task.isArchived) return null;
+        final index = task.subtasks.indexWhere((step) => step.id == subtaskId);
+        if (index < 0) return null;
+        if (task.subtasks[index].done == done) return task;
+        final steps = task.subtasks.toList();
+        steps[index] = steps[index].copyWith(done: done);
+        final updated = task.copyWith(subtasks: List.unmodifiable(steps));
+        await (update(
+          taskRecords,
+        )..where((row) => row.id.equals(taskId))).write(
+          TaskRecordsCompanion(payload: Value(jsonEncode(updated.toJson()))),
+        );
+        return updated;
+      });
+
+  Future<void> replaceTasks(
+    List<Task> tasks, {
+    List<TaskOccurrenceCompletion> completions = const [],
+  }) {
     return transaction(() async {
+      await delete(taskCompletionRecords).go();
       await delete(notificationScheduleRecords).go();
       await delete(reminderRecords).go();
-      await delete(taskSubtaskRecords).go();
       await delete(taskRecords).go();
-      await customStatement('DELETE FROM task_completion_events');
       if (tasks.isEmpty) {
         return;
       }
@@ -223,14 +210,18 @@ class QDoneDatabase extends _$QDoneDatabase {
               .toList(),
           mode: InsertMode.insertOrReplace,
         );
-        batch.insertAll(
-          taskSubtaskRecords,
-          tasks.expand(_subtaskCompanions).toList(),
-          mode: InsertMode.insertOrReplace,
-        );
       });
-      for (final task in tasks) {
-        await _syncCompletionEvent(previous: null, task: task);
+      if (completions.isNotEmpty) {
+        final ids = tasks.map((task) => task.id).toSet();
+        await batch(
+          (batch) => batch.insertAll(
+            taskCompletionRecords,
+            completions
+                .where((completion) => ids.contains(completion.key.taskId))
+                .map(_completionCompanion),
+            mode: InsertMode.insertOrIgnore,
+          ),
+        );
       }
     });
   }
@@ -243,7 +234,7 @@ class QDoneDatabase extends _$QDoneDatabase {
                 (row) => OrderingTerm.asc(row.id),
               ]))
             .get();
-    return _hydrateTasks(rows);
+    return rows.map(_taskFromRow).toList();
   }
 
   Future<TaskPage> taskPage({
@@ -252,7 +243,6 @@ class QDoneDatabase extends _$QDoneDatabase {
     TaskPageCursor? cursor,
     int limit = TaskRepository.defaultPageSize,
   }) async {
-    final todayStart = DateTime(now.year, now.month, now.day);
     final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
     final query = select(taskRecords);
     final active =
@@ -264,15 +254,13 @@ class QDoneDatabase extends _$QDoneDatabase {
 
     switch (section) {
       case TaskSectionKind.overdue:
-        query.where(
-          (_) => active & taskRecords.dueAt.isSmallerThanValue(todayStart),
-        );
+        query.where((_) => active & taskRecords.dueAt.isSmallerThanValue(now));
         break;
       case TaskSectionKind.current:
         query.where(
           (_) =>
               active &
-              taskRecords.dueAt.isBiggerOrEqualValue(todayStart) &
+              taskRecords.dueAt.isBiggerOrEqualValue(now) &
               taskRecords.dueAt.isSmallerOrEqualValue(todayEnd),
         );
         break;
@@ -310,7 +298,7 @@ class QDoneDatabase extends _$QDoneDatabase {
     final rows = await query.get();
     final hasMore = rows.length > limit;
     final visible = hasMore ? rows.take(limit).toList() : rows;
-    final tasks = await _hydrateTasks(visible.toList());
+    final tasks = visible.map(_taskFromRow).toList();
     final last = visible.isEmpty ? null : visible.last;
     return TaskPage(
       tasks: tasks,
@@ -321,7 +309,6 @@ class QDoneDatabase extends _$QDoneDatabase {
   }
 
   Future<TaskCounts> counts(DateTime now) async {
-    final todayStart = DateTime(now.year, now.month, now.day);
     final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
     final active =
         taskRecords.isArchived.equals(false) &
@@ -330,12 +317,10 @@ class QDoneDatabase extends _$QDoneDatabase {
           TaskStatus.archived.name,
         ]);
     return TaskCounts(
-      overdue: await _count(
-        active & taskRecords.dueAt.isSmallerThanValue(todayStart),
-      ),
+      overdue: await _count(active & taskRecords.dueAt.isSmallerThanValue(now)),
       current: await _count(
         active &
-            taskRecords.dueAt.isBiggerOrEqualValue(todayStart) &
+            taskRecords.dueAt.isBiggerOrEqualValue(now) &
             taskRecords.dueAt.isSmallerOrEqualValue(todayEnd),
       ),
       future: await _count(
@@ -369,7 +354,7 @@ class QDoneDatabase extends _$QDoneDatabase {
                 (row) => OrderingTerm.asc(row.dueAt),
               ]))
             .get();
-    return _hydrateTasks(rows);
+    return rows.map(_taskFromRow).toList();
   }
 
   Future<List<Task>> notificationCandidates({
@@ -411,7 +396,7 @@ class QDoneDatabase extends _$QDoneDatabase {
       ],
       readsFrom: <ResultSetImplementation>{taskRecords, reminderRecords},
     ).get();
-    final tasks = rows
+    return rows
         .map(
           (row) => Task.fromJson(
             Map<String, dynamic>.from(
@@ -420,7 +405,6 @@ class QDoneDatabase extends _$QDoneDatabase {
           ),
         )
         .toList();
-    return _hydrateTaskValues(tasks);
   }
 
   Future<List<Task>> completedPage({int limit = 50, int offset = 0}) async {
@@ -440,103 +424,249 @@ class QDoneDatabase extends _$QDoneDatabase {
               ])
               ..limit(limit, offset: offset))
             .get();
-    return _hydrateTasks(rows);
+    return rows.map(_taskFromRow).toList();
   }
 
-  Future<List<Task>> completedOnDay(DateTime day, {int limit = 20}) async {
-    final start = DateTime(day.year, day.month, day.day);
-    final end = DateTime(day.year, day.month, day.day, 23, 59, 59, 999);
-    final rows =
-        await (select(taskRecords)
-              ..where(
-                (_) =>
-                    taskRecords.isArchived.equals(false) &
-                    taskRecords.completedAt.isBetweenValues(start, end),
-              )
-              ..orderBy(<OrderingTerm Function(TaskRecords)>[
-                (row) => OrderingTerm.desc(row.completedAt),
-                (row) => OrderingTerm.asc(row.dueAt),
-              ])
-              ..limit(limit))
-            .get();
-    return _hydrateTasks(rows);
-  }
-
-  Future<TaskDailySummary> dailySummary(DateTime now) async {
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
-    final candidates = await tasksForRange(start, end);
-    final plannedTasks = const TaskCalendarService().tasksForDay(
-      candidates,
-      now,
+  Future<void> _createCompletionIndices() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_completion_scheduled_day ON task_completion_records (scheduled_day)',
     );
-    final completionRows = await customSelect(
-      '''
-      SELECT task_id, scheduled_for
-      FROM task_completion_events
-      WHERE completed_at BETWEEN ? AND ?
-      ORDER BY completed_at ASC
-      ''',
-      variables: <Variable<Object>>[
-        Variable<DateTime>(start),
-        Variable<DateTime>(end),
-      ],
-    ).get();
-    final plannedKeys = plannedTasks
-        .map((task) => _occurrenceKey(task.id, task.dueDateTime))
-        .toSet();
-    var completedPlanned = 0;
-    for (final row in completionRows) {
-      final scheduledFor = _dateTimeFromStoredValue(
-        row.read<int>('scheduled_for'),
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_completion_completed_day ON task_completion_records (completed_day, scheduled_day)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_tasks_completed_at ON task_records (completed_at)',
+    );
+  }
+
+  Expression<bool> _completionKey(TaskOccurrenceKey key) =>
+      taskCompletionRecords.taskId.equals(key.taskId) &
+      taskCompletionRecords.scheduledDay.equals(key.day) &
+      taskCompletionRecords.scheduledMinute.equals(key.minute);
+
+  Future<TaskOccurrenceCompletion?> completionFor(TaskOccurrenceKey key) async {
+    final row = await (select(
+      taskCompletionRecords,
+    )..where((_) => _completionKey(key))).getSingleOrNull();
+    return row == null ? null : _completionFromRow(row);
+  }
+
+  Future<void> putCompletion(TaskOccurrenceCompletion completion) async {
+    await into(taskCompletionRecords).insert(_completionCompanion(completion));
+  }
+
+  Future<void> removeCompletion(TaskOccurrenceKey key) async {
+    await (delete(
+      taskCompletionRecords,
+    )..where((_) => _completionKey(key))).go();
+  }
+
+  Future<void> removeTerminalCompletion(String taskId, String eventId) async {
+    await (delete(taskCompletionRecords)..where(
+          (row) => row.taskId.equals(taskId) & row.eventId.equals(eventId),
+        ))
+        .go();
+  }
+
+  Future<List<TaskOccurrenceCompletion>> allCompletions() async =>
+      (await select(
+        taskCompletionRecords,
+      ).get()).map(_completionFromRow).toList();
+
+  Future<Map<int, int>> taskCompletionCounts(
+    String taskId, {
+    required int fromDay,
+    required int toDay,
+  }) async {
+    final day = taskCompletionRecords.completedDay;
+    final count = taskCompletionRecords.eventId.count();
+    final query = selectOnly(taskCompletionRecords)
+      ..addColumns([day, count])
+      ..where(
+        taskCompletionRecords.taskId.equals(taskId) &
+            day.isBetweenValues(fromDay, toDay),
+      )
+      ..groupBy([day]);
+    return {
+      for (final row in await query.get()) row.read(day)!: row.read(count)!,
+    };
+  }
+
+  Future<Set<TaskOccurrenceKey>> completedKeysOnOrAfter(DateTime asOf) async {
+    final rows =
+        await (select(taskCompletionRecords)..where(
+              (row) => row.scheduledDay.isBiggerOrEqualValue(localDayKey(asOf)),
+            ))
+            .get();
+    return {for (final row in rows) _completionFromRow(row).key};
+  }
+
+  Future<List<Task>> completedOccurrencesForRange(
+    DateTime from,
+    DateTime to,
+  ) async {
+    final query =
+        select(taskCompletionRecords).join([
+          innerJoin(
+            taskRecords,
+            taskRecords.id.equalsExp(taskCompletionRecords.taskId),
+          ),
+        ])..where(
+          taskCompletionRecords.scheduledDay.isBetweenValues(
+                localDayKey(from),
+                localDayKey(to),
+              ) &
+              taskRecords.isArchived.equals(false) &
+              taskRecords.status.isNotValue(TaskStatus.archived.name),
+        );
+    final found = await query.get();
+    return [for (final row in found) _completedProjection(row)];
+  }
+
+  Task _completedProjection(TypedResult row) {
+    final base = _taskFromRow(row.readTable(taskRecords));
+    final done = row.readTable(taskCompletionRecords);
+    return base.copyWith(
+      dueDate: keyDate(done.scheduledDay),
+      dueTime: TimeOfDay(
+        hour: done.scheduledMinute ~/ 60,
+        minute: done.scheduledMinute % 60,
+      ),
+      completedAt: done.completedAt,
+      isCompletedOccurrenceProjection:
+          base.status != TaskStatus.completed ||
+          occurrenceKey(base) != _completionFromRow(done).key,
+      status: TaskStatus.completed,
+    );
+  }
+
+  TaskCompletionRecordsCompanion _completionCompanion(
+    TaskOccurrenceCompletion c,
+  ) => TaskCompletionRecordsCompanion.insert(
+    taskId: c.key.taskId,
+    scheduledDay: c.key.day,
+    scheduledMinute: c.key.minute,
+    eventId: c.id,
+    completedAt: c.completedAt,
+    completedDay: c.completedDay,
+  );
+
+  TaskOccurrenceCompletion _completionFromRow(TaskCompletionRow c) =>
+      TaskOccurrenceCompletion(
+        id: c.eventId,
+        key: (taskId: c.taskId, day: c.scheduledDay, minute: c.scheduledMinute),
+        completedAt: c.completedAt,
+        completedDay: c.completedDay,
       );
-      final key = _occurrenceKey(row.read<String>('task_id'), scheduledFor);
-      if (!scheduledFor.isBefore(start) && !scheduledFor.isAfter(end)) {
-        plannedKeys.add(key);
-        completedPlanned++;
+
+  Future<TaskDailySummary> dailySummary(DateTime now) => transaction(() async {
+    final day = localDayKey(now);
+    final start = keyDate(day);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final end = tomorrow.subtract(const Duration(microseconds: 1));
+    final scheduledToday = await tasksForRange(start, end);
+    final completionRows =
+        await (select(taskCompletionRecords)..where(
+              (row) =>
+                  row.scheduledDay.equals(day) | row.completedDay.equals(day),
+            ))
+            .get();
+    final completed = <TaskOccurrenceKey>{};
+    final extra = <TaskOccurrenceKey>{};
+    for (final mark in completionRows) {
+      final key = _completionFromRow(mark).key;
+      if (mark.scheduledDay == day) {
+        completed.add(key);
+      } else if (mark.completedDay == day) {
+        extra.add(key);
       }
     }
-    final nextRow =
-        await (select(taskRecords)
-              ..where(
-                (_) =>
-                    taskRecords.isArchived.equals(false) &
-                    taskRecords.status.isNotIn(<String>[
-                      TaskStatus.completed.name,
-                      TaskStatus.archived.name,
-                    ]) &
-                    taskRecords.dueAt.isBiggerThanValue(now),
-              )
-              ..orderBy(<OrderingTerm Function(TaskRecords)>[
-                (row) => OrderingTerm.asc(row.dueAt),
-              ])
-              ..limit(1))
-            .getSingleOrNull();
+    // Legacy standalone rows retain the actual date. An archived or advanced
+    // repeating row does not convey which older occurrence was completed.
+    final known = selectOnly(taskCompletionRecords)
+      ..addColumns([taskCompletionRecords.taskId])
+      ..where(taskCompletionRecords.taskId.equalsExp(taskRecords.id));
+    final legacyExtra =
+        await (select(taskRecords)..where(
+              (row) =>
+                  row.status.equals(TaskStatus.completed.name) &
+                  row.isArchived.equals(false) &
+                  row.completedAt.isBiggerOrEqualValue(start) &
+                  row.completedAt.isSmallerThanValue(tomorrow) &
+                  (row.dueAt.isSmallerThanValue(start) |
+                      row.dueAt.isBiggerOrEqualValue(tomorrow)) &
+                  notExistsQuery(known),
+            ))
+            .get();
+    for (final row in legacyExtra) {
+      extra.add(occurrenceKey(_taskFromRow(row)));
+    }
+    final pending = <TaskOccurrenceKey>{};
+    const recurrence = RecurrenceService();
+    Task? next;
+    for (final task in scheduledToday) {
+      if (task.status == TaskStatus.archived || task.isArchived) continue;
+      if (task.status == TaskStatus.completed) {
+        final key = occurrenceKey(task);
+        if (localDayKey(task.dueDate) == day && !completed.contains(key)) {
+          final tracked =
+              await (selectOnly(taskCompletionRecords)
+                    ..addColumns([taskCompletionRecords.taskId])
+                    ..where(taskCompletionRecords.taskId.equals(task.id))
+                    ..limit(1))
+                  .getSingleOrNull();
+          if (tracked == null) completed.add(key);
+        }
+        continue;
+      }
+      final occurs =
+          task.recurrenceRule.isEnabled &&
+              task.recurrenceRule.type != RecurrenceType.none
+          ? recurrence.occurrencesInRange(task: task, from: start, to: end)
+          : [task.dueDateTime];
+      for (final slot in occurs) {
+        final key = (
+          taskId: task.id,
+          day: day,
+          minute: slot.hour * 60 + slot.minute,
+        );
+        if (localDayKey(slot) != day ||
+            completed.contains(key) ||
+            !pending.add(key)) {
+          continue;
+        }
+        if (!slot.isBefore(now) &&
+            (next == null || slot.isBefore(next.dueDateTime))) {
+          next = task.copyWith(
+            dueDate: start,
+            dueTime: TimeOfDay.fromDateTime(slot),
+          );
+        }
+      }
+    }
+    pending.removeAll(completed);
     return TaskDailySummary(
-      completed: completionRows.length,
-      remaining: plannedKeys.length > completedPlanned
-          ? plannedKeys.length - completedPlanned
-          : 0,
-      planned: plannedKeys.length,
+      completed: completed.length,
+      remaining: pending.length,
+      extraCompleted: extra.length,
+      dayKey: day,
+      nextTask: next,
       overdue: await _count(
         taskRecords.isArchived.equals(false) &
-            taskRecords.status.isNotIn(<String>[
+            taskRecords.status.isNotIn([
               TaskStatus.completed.name,
               TaskStatus.archived.name,
             ]) &
-            taskRecords.dueAt.isSmallerThanValue(start),
+            taskRecords.dueAt.isSmallerThanValue(now),
       ),
-      nextTask: nextRow == null
-          ? null
-          : (await _hydrateTasks(<TaskRecord>[nextRow])).single,
     );
-  }
+  });
 
   Future<Task?> taskById(String taskId) async {
     final row = await (select(
       taskRecords,
     )..where((item) => item.id.equals(taskId))).getSingleOrNull();
-    return row == null ? null : (await _hydrateTasks(<TaskRecord>[row])).single;
+    return row == null ? null : _taskFromRow(row);
   }
 
   Future<int> taskCount() async {
@@ -549,10 +679,6 @@ class QDoneDatabase extends _$QDoneDatabase {
 
   Future<void> deleteTask(String taskId) {
     return transaction(() async {
-      await customStatement(
-        'DELETE FROM task_completion_events WHERE task_id = ?',
-        <Object?>[taskId],
-      );
       await (delete(
         notificationScheduleRecords,
       )..where((row) => row.taskId.equals(taskId))).go();
@@ -560,7 +686,7 @@ class QDoneDatabase extends _$QDoneDatabase {
         reminderRecords,
       )..where((row) => row.taskId.equals(taskId))).go();
       await (delete(
-        taskSubtaskRecords,
+        taskCompletionRecords,
       )..where((row) => row.taskId.equals(taskId))).go();
       await (delete(taskRecords)..where((row) => row.id.equals(taskId))).go();
     });
@@ -581,19 +707,11 @@ class QDoneDatabase extends _$QDoneDatabase {
       if (completedIds.isEmpty) {
         return;
       }
-      await customStatement(
-        'DELETE FROM task_completion_events '
-        'WHERE task_id IN (${List.filled(completedIds.length, '?').join(',')})',
-        completedIds,
-      );
       await (delete(
         notificationScheduleRecords,
       )..where((row) => row.taskId.isIn(completedIds))).go();
       await (delete(
         reminderRecords,
-      )..where((row) => row.taskId.isIn(completedIds))).go();
-      await (delete(
-        taskSubtaskRecords,
       )..where((row) => row.taskId.isIn(completedIds))).go();
       await (delete(
         taskRecords,
@@ -651,95 +769,10 @@ class QDoneDatabase extends _$QDoneDatabase {
     return row.read(count) ?? 0;
   }
 
-  Future<void> _createCompletionEventStore() async {
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS task_completion_events (
-        id TEXT NOT NULL PRIMARY KEY,
-        task_id TEXT NOT NULL,
-        scheduled_for INTEGER NOT NULL,
-        completed_at INTEGER NOT NULL,
-        was_recurring INTEGER NOT NULL DEFAULT 0
-      )
-      ''');
-    await customStatement(
-      'CREATE INDEX IF NOT EXISTS idx_completion_events_completed '
-      'ON task_completion_events (completed_at, task_id)',
-    );
-    await customStatement(
-      'CREATE INDEX IF NOT EXISTS idx_completion_events_task '
-      'ON task_completion_events (task_id, completed_at)',
-    );
-  }
-
-  Future<void> _syncCompletionEvent({
-    required TaskRecord? previous,
-    required Task task,
-  }) async {
-    final previousCompletedAt = previous?.completedAt;
-    final completedAt = task.completedAt;
-    if (previousCompletedAt != null &&
-        (completedAt == null || previousCompletedAt != completedAt)) {
-      await customStatement(
-        'DELETE FROM task_completion_events WHERE id = ?',
-        <Object?>[_completionEventId(task.id, previousCompletedAt)],
-      );
-    }
-    if (completedAt == null ||
-        task.isArchived ||
-        task.status == TaskStatus.archived ||
-        previousCompletedAt == completedAt) {
-      return;
-    }
-    final scheduledFor = previous?.dueAt ?? task.dueDateTime;
-    await customInsert(
-      '''
-      INSERT OR REPLACE INTO task_completion_events (
-        id,
-        task_id,
-        scheduled_for,
-        completed_at,
-        was_recurring
-      ) VALUES (?, ?, ?, ?, ?)
-      ''',
-      variables: <Variable<Object>>[
-        Variable<String>(_completionEventId(task.id, completedAt)),
-        Variable<String>(task.id),
-        Variable<DateTime>(scheduledFor),
-        Variable<DateTime>(completedAt),
-        Variable<int>(
-          task.recurrenceRule.isEnabled &&
-                  task.recurrenceRule.type != RecurrenceType.none
-              ? 1
-              : 0,
-        ),
-      ],
-    );
-  }
-
-  String _completionEventId(String taskId, DateTime completedAt) {
-    return '$taskId@${completedAt.microsecondsSinceEpoch}';
-  }
-
-  String _occurrenceKey(String taskId, DateTime scheduledFor) {
-    return '$taskId@${scheduledFor.microsecondsSinceEpoch}';
-  }
-
-  DateTime _dateTimeFromStoredValue(int value) {
-    final magnitude = value.abs();
-    if (magnitude >= 100000000000000) {
-      return DateTime.fromMicrosecondsSinceEpoch(value);
-    }
-    if (magnitude >= 100000000000) {
-      return DateTime.fromMillisecondsSinceEpoch(value);
-    }
-    return DateTime.fromMillisecondsSinceEpoch(value * 1000);
-  }
-
   TaskRecordsCompanion _taskCompanion(Task task) {
-    final payload = task.toJson()..remove('subtasks');
     return TaskRecordsCompanion.insert(
       id: task.id,
-      payload: jsonEncode(payload),
+      payload: jsonEncode(task.toJson()),
       createdAt: task.createdAt,
       dueAt: task.dueDateTime,
       completedAt: Value<DateTime?>(task.completedAt),
@@ -757,68 +790,5 @@ class QDoneDatabase extends _$QDoneDatabase {
     return Task.fromJson(
       Map<String, dynamic>.from(jsonDecode(row.payload) as Map),
     );
-  }
-
-  Future<List<Task>> _hydrateTasks(List<TaskRecord> rows) {
-    return _hydrateTaskValues(rows.map(_taskFromRow).toList());
-  }
-
-  Future<List<Task>> _hydrateTaskValues(List<Task> tasks) async {
-    if (tasks.isEmpty) {
-      return tasks;
-    }
-    final taskIds = tasks.map((task) => task.id).toList();
-    final rows =
-        await (select(taskSubtaskRecords)
-              ..where((row) => row.taskId.isIn(taskIds))
-              ..orderBy(<OrderingTerm Function(TaskSubtaskRecords)>[
-                (row) => OrderingTerm.asc(row.taskId),
-                (row) => OrderingTerm.asc(row.position),
-              ]))
-            .get();
-    final grouped = <String, List<TaskSubtask>>{};
-    for (final row in rows) {
-      grouped
-          .putIfAbsent(row.taskId, () => <TaskSubtask>[])
-          .add(
-            TaskSubtask(
-              id: row.id,
-              title: row.title,
-              isCompleted: row.isCompleted,
-              completedAt: row.completedAt,
-            ),
-          );
-    }
-    return tasks
-        .map((task) => task.copyWith(subtasks: grouped[task.id] ?? const []))
-        .toList();
-  }
-
-  Future<void> _insertSubtasks(Task task) async {
-    final rows = _subtaskCompanions(task).toList();
-    if (rows.isEmpty) {
-      return;
-    }
-    await batch((batch) {
-      batch.insertAll(
-        taskSubtaskRecords,
-        rows,
-        mode: InsertMode.insertOrReplace,
-      );
-    });
-  }
-
-  Iterable<TaskSubtaskRecordsCompanion> _subtaskCompanions(Task task) sync* {
-    for (var index = 0; index < task.subtasks.length; index++) {
-      final subtask = task.subtasks[index];
-      yield TaskSubtaskRecordsCompanion.insert(
-        id: subtask.id,
-        taskId: task.id,
-        title: subtask.title,
-        position: index,
-        isCompleted: Value<bool>(subtask.isCompleted),
-        completedAt: Value<DateTime?>(subtask.completedAt),
-      );
-    }
   }
 }

@@ -1,4 +1,6 @@
-﻿import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
+import 'dart:math' as math;
+
+import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 
@@ -9,148 +11,230 @@ class RecurrenceService {
     required Task task,
     required DateTime from,
     required DateTime to,
-  }) {
+  }) => occurrencesInRange(task: task, from: from, to: to).toList();
+
+  /// Inclusive and chronological. Consumers such as the reminder planner can
+  /// stop as soon as they have enough occurrences, even for one-minute rules.
+  Iterable<DateTime> occurrencesInRange({
+    required Task task,
+    required DateTime from,
+    required DateTime to,
+  }) sync* {
+    final due = task.dueDateTime;
     final rule = task.recurrenceRule;
     if (!rule.isEnabled || rule.type == RecurrenceType.none) {
-      final due = task.dueDateTime;
-      return due.isAfter(from.subtract(const Duration(seconds: 1))) &&
-              due.isBefore(to.add(const Duration(seconds: 1)))
-          ? <DateTime>[due]
-          : const <DateTime>[];
+      if (!due.isBefore(from) && !due.isAfter(to)) yield due;
+      return;
     }
+    final last = rule.endDate;
+    final end = last != null && last.isBefore(to) ? last : to;
+    if (end.isBefore(from)) return;
 
-    final configuredStart = rule.startDate ?? task.dueDateTime;
-    final start = task.dueDateTime.isAfter(configuredStart)
-        ? task.dueDateTime
-        : configuredStart;
-    final end = rule.endDate ?? to;
-    if (end.isBefore(from)) {
-      return const <DateTime>[];
+    final unit = _unit(rule);
+    // Matches the supported interval range in the task editor and protects
+    // duration arithmetic when reading malformed or very old backups.
+    final interval = rule.interval.clamp(1, 999).toInt();
+    final weekdays = rule.selectedWeekdays
+        .where((d) => d >= 1 && d <= 7)
+        .toSet();
+    final monthDays = rule.selectedMonthDays
+        .where((d) => d >= 1 && d <= 31)
+        .toSet();
+    if ((weekdays.isEmpty && rule.selectedWeekdays.isNotEmpty) ||
+        (monthDays.isEmpty && rule.selectedMonthDays.isNotEmpty)) {
+      return;
     }
+    bool matches(DateTime date) =>
+        (weekdays.isEmpty || weekdays.contains(date.weekday)) &&
+        (monthDays.isEmpty || monthDays.contains(date.day));
 
-    final occurrences = <DateTime>[];
-    var cursor = DateTime(
-      start.year,
-      start.month,
-      start.day,
-      task.dueTime.hour,
-      task.dueTime.minute,
+    final dueDay = _civil(due);
+    final startLabel = rule.startDate ?? due;
+    final anchor = DateTime.utc(
+      startLabel.year,
+      startLabel.month,
+      startLabel.day,
     );
-    var guard = 0;
-    while (!cursor.isAfter(to) && guard < 1200) {
-      guard++;
-      if (!cursor.isAfter(end) && _matchesRule(cursor, rule)) {
-        if (rule.timesOfDay.isEmpty) {
-          if (!cursor.isBefore(from)) {
-            occurrences.add(cursor);
-          }
+    if (unit.isElapsed) {
+      // The form used to store its default time even for hourly/minute rules.
+      // These rules are an elapsed cadence, never a set of fixed times per day.
+      final origin = anchor.isAfter(dueDay)
+          ? DateTime(
+              anchor.year,
+              anchor.month,
+              anchor.day,
+              due.hour,
+              due.minute,
+            )
+          : due;
+      final step = unit == RecurrenceIntervalUnit.hours
+          ? Duration(hours: interval)
+          : Duration(minutes: interval);
+      DateTime atOrAfter(DateTime instant) {
+        final diff = instant.difference(origin).inMicroseconds;
+        final n = diff <= 0 ? 0 : (diff - 1) ~/ step.inMicroseconds + 1;
+        return origin.add(step * n);
+      }
+
+      var tick = atOrAfter(from);
+      while (!tick.isAfter(end)) {
+        if (matches(tick)) {
+          yield tick;
+          tick = tick.add(step);
         } else {
-          for (final time in rule.timesOfDay) {
-            final occurrence = DateTime(
-              cursor.year,
-              cursor.month,
-              cursor.day,
-              time.hour,
-              time.minute,
-            );
-            if (!_isBeforeTaskStartDay(occurrence, task.dueDateTime) &&
-                !occurrence.isBefore(from) &&
-                !occurrence.isAfter(to) &&
-                !occurrence.isAfter(end)) {
-              occurrences.add(occurrence);
-            }
-          }
+          // A whole local date is excluded; jump to the aligned tick at or
+          // after its end instead of checking each excluded minute.
+          tick = atOrAfter(DateTime(tick.year, tick.month, tick.day + 1));
         }
       }
-      cursor = _advance(cursor, rule);
+      return;
     }
 
-    occurrences.sort();
-    return occurrences;
+    // UTC midnights here represent civil date labels only. This avoids
+    // treating spring/autumn clock changes as shorter or longer calendar days.
+    var firstDay = _civil(from);
+    if (firstDay.isBefore(dueDay)) firstDay = dueDay;
+    if (firstDay.isBefore(anchor)) firstDay = anchor;
+    final slots = rule.timesOfDay.isEmpty ? [task.dueTime] : rule.timesOfDay;
+    final minutes = {for (final slot in slots) slot.hour * 60 + slot.minute};
+    DateTime? previous;
+    for (final day in _days(
+      anchor,
+      firstDay,
+      _civil(end),
+      unit,
+      rule.type == RecurrenceType.yearly ? interval * 12 : interval,
+      weekdays,
+    )) {
+      if (!matches(day)) continue;
+      // Construct each local wall time independently. Around a DST gap the
+      // platform may normalize two configured slots to the same instant.
+      final occurrences = {
+        for (final minute in minutes)
+          DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60),
+      }.toList()..sort();
+      for (final occurrence in occurrences) {
+        if (!occurrence.isBefore(from) &&
+            !occurrence.isAfter(end) &&
+            (previous == null || occurrence.isAfter(previous))) {
+          yield occurrence;
+          previous = occurrence;
+        }
+      }
+    }
   }
 
   DateTime? nextOccurrenceAfter({required Task task, required DateTime after}) {
     final rule = task.recurrenceRule;
-    if (!rule.isEnabled || rule.type == RecurrenceType.none) {
-      return null;
-    }
-
-    final searchFrom = after.add(const Duration(minutes: 1));
-    final occurrences = occurrencesForRange(
-      task: task,
-      from: searchFrom,
-      to: searchFrom.add(const Duration(days: 370)),
-    );
-    return occurrences.isEmpty ? null : occurrences.first;
-  }
-
-  bool _matchesRule(DateTime date, RecurrenceRule rule) {
-    if (rule.selectedWeekdays.isNotEmpty &&
-        !rule.selectedWeekdays.contains(date.weekday)) {
-      return false;
-    }
-    if (rule.selectedMonthDays.isNotEmpty &&
-        !rule.selectedMonthDays.contains(date.day)) {
-      return false;
-    }
-    return true;
-  }
-
-  bool _isBeforeTaskStartDay(DateTime occurrence, DateTime taskStart) {
-    final occurrenceDay = DateTime(
-      occurrence.year,
-      occurrence.month,
-      occurrence.day,
-    );
-    final startDay = DateTime(taskStart.year, taskStart.month, taskStart.day);
-    return occurrenceDay.isBefore(startDay);
-  }
-
-  DateTime _advance(DateTime date, RecurrenceRule rule) {
-    final interval = rule.interval <= 0 ? 1 : rule.interval;
-    return switch (rule.type) {
-      RecurrenceType.daily => date.add(Duration(days: interval)),
-      RecurrenceType.weekly => date.add(Duration(days: interval * 7)),
-      RecurrenceType.monthly => DateTime(
-        date.year,
-        date.month + interval,
-        date.day,
-        date.hour,
-        date.minute,
-      ),
-      RecurrenceType.yearly => DateTime(
-        date.year + interval,
-        date.month,
-        date.day,
-        date.hour,
-        date.minute,
-      ),
-      RecurrenceType.custom => _advanceCustom(
-        date,
-        interval,
-        rule.intervalUnit,
-      ),
-      RecurrenceType.none => date.add(const Duration(days: 1)),
+    if (!rule.isEnabled || rule.type == RecurrenceType.none) return null;
+    final from = after.add(const Duration(microseconds: 1));
+    final unit = _unit(rule);
+    final interval = rule.interval.clamp(1, 999).toInt();
+    final firstYear = [
+      from.year,
+      task.dueDate.year,
+      if (rule.startDate != null) rule.startDate!.year,
+    ].reduce(math.max);
+    // Leap years, month lengths and weekdays repeat every 400 years. Strides
+    // can stretch that cycle; an impossible filter must not loop forever.
+    final frames = switch (unit) {
+      RecurrenceIntervalUnit.days => 146097,
+      RecurrenceIntervalUnit.weeks => 20871,
+      RecurrenceIntervalUnit.months =>
+        rule.type == RecurrenceType.yearly ? 400 : 4800,
+      _ => 1,
     };
+    final years = unit.isElapsed
+        ? 400
+        : 400 * (interval ~/ interval.gcd(frames));
+    final end = DateTime(
+      math.min(firstYear + years + 1, 9999),
+      12,
+      31,
+      23,
+      59,
+      59,
+    );
+    for (final next in occurrencesInRange(task: task, from: from, to: end)) {
+      // Task persistence stores a civil date and an hour/minute, not the offset
+      // distinguishing two 02:15s during a backward clock change. Completion
+      // must advance to a slot that still lies in the future after saving it.
+      if (unit.isElapsed &&
+          !DateTime(
+            next.year,
+            next.month,
+            next.day,
+            next.hour,
+            next.minute,
+          ).isAfter(after)) {
+        continue;
+      }
+      return next;
+    }
+    return null;
   }
 
-  DateTime _advanceCustom(
-    DateTime date,
-    int interval,
+  RecurrenceIntervalUnit _unit(RecurrenceRule rule) => switch (rule.type) {
+    RecurrenceType.weekly => RecurrenceIntervalUnit.weeks,
+    RecurrenceType.monthly ||
+    RecurrenceType.yearly => RecurrenceIntervalUnit.months,
+    RecurrenceType.custom => rule.intervalUnit,
+    _ => RecurrenceIntervalUnit.days,
+  };
+
+  DateTime _civil(DateTime instant) {
+    final local = instant.toLocal();
+    return DateTime.utc(local.year, local.month, local.day);
+  }
+
+  Iterable<DateTime> _days(
+    DateTime anchor,
+    DateTime first,
+    DateTime last,
     RecurrenceIntervalUnit unit,
-  ) {
-    return switch (unit) {
-      RecurrenceIntervalUnit.minutes => date.add(Duration(minutes: interval)),
-      RecurrenceIntervalUnit.hours => date.add(Duration(hours: interval)),
-      RecurrenceIntervalUnit.days => date.add(Duration(days: interval)),
-      RecurrenceIntervalUnit.weeks => date.add(Duration(days: interval * 7)),
-      RecurrenceIntervalUnit.months => DateTime(
-        date.year,
-        date.month + interval,
-        date.day,
-        date.hour,
-        date.minute,
-      ),
-    };
+    int stride,
+    Set<int> weekdays,
+  ) sync* {
+    if (last.isBefore(first)) return;
+    if (unit == RecurrenceIntervalUnit.days) {
+      final distance = first.difference(anchor).inDays;
+      final end = last.difference(anchor).inDays;
+      for (
+        var n = (distance + stride - 1) ~/ stride * stride;
+        n <= end;
+        n += stride
+      ) {
+        yield anchor.add(Duration(days: n));
+      }
+    } else if (unit == RecurrenceIntervalUnit.weeks) {
+      final monday = anchor.subtract(Duration(days: anchor.weekday - 1));
+      final span = 7 * stride;
+      final start = first.difference(monday).inDays;
+      final end = last.difference(monday).inDays;
+      final days = weekdays.isEmpty
+          ? [anchor.weekday]
+          : (weekdays.toList()..sort());
+      for (var n = start ~/ span * span; n <= end; n += span) {
+        for (final weekday in days) {
+          final offset = n + weekday - 1;
+          if (offset >= start && offset <= end) {
+            yield monday.add(Duration(days: offset));
+          }
+        }
+      }
+    } else {
+      int monthsTo(DateTime day) =>
+          (day.year - anchor.year) * 12 + day.month - anchor.month;
+      final end = monthsTo(last);
+      for (var n = monthsTo(first) ~/ stride * stride; n <= end; n += stride) {
+        final monthEnd = DateTime.utc(anchor.year, anchor.month + n + 1, 0);
+        final date = DateTime.utc(
+          monthEnd.year,
+          monthEnd.month,
+          math.min(anchor.day, monthEnd.day),
+        );
+        if (!date.isBefore(first) && !date.isAfter(last)) yield date;
+      }
+    }
   }
 }

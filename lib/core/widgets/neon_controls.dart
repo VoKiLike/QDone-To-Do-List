@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 
@@ -104,15 +105,30 @@ class _NeonActionButtonState extends State<NeonActionButton>
                     ? theme.attention(attentionController.value)
                     : theme;
                 return DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: animatedTheme.gradient,
-                    color: animatedTheme.fill,
-                    borderRadius: radius,
-                    border: Border.all(color: animatedTheme.border, width: 1.1),
-                    boxShadow: animatedTheme.shadows,
+                  decoration: QDoneShape.surface(
+                    context,
+                    BoxDecoration(
+                      gradient: animatedTheme.gradient,
+                      color: animatedTheme.fill,
+                      borderRadius: radius,
+                      border: Border.all(
+                        color: animatedTheme.border,
+                        width: 1.1,
+                      ),
+                      boxShadow: animatedTheme.shadows,
+                    ),
+                    radius: 18,
+                    cut: 22,
                   ),
-                  child: ClipRRect(
-                    borderRadius: radius,
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(
+                      shape: QDoneShape.adapt(
+                        context,
+                        monochrome: RoundedRectangleBorder(
+                          borderRadius: radius,
+                        ),
+                      ),
+                    ),
                     child: Stack(
                       children: <Widget>[
                         ConstrainedBox(
@@ -236,12 +252,17 @@ class NeonIconButton extends StatelessWidget {
               duration: const Duration(milliseconds: 130),
               curve: Curves.easeOutCubic,
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: currentTheme.gradient,
-                  color: currentTheme.fill,
-                  borderRadius: borderRadius,
-                  border: Border.all(color: currentTheme.border, width: 1.05),
-                  boxShadow: currentTheme.shadows,
+                decoration: QDoneShape.surface(
+                  context,
+                  BoxDecoration(
+                    gradient: currentTheme.gradient,
+                    color: currentTheme.fill,
+                    borderRadius: borderRadius,
+                    border: Border.all(color: currentTheme.border, width: 1.05),
+                    boxShadow: currentTheme.shadows,
+                  ),
+                  radius: 18,
+                  cut: 22,
                 ),
                 child: SizedBox.square(
                   dimension: size,
@@ -294,68 +315,80 @@ class NeonSwitchTile extends StatelessWidget {
           curve: Curves.easeOutCubic,
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          decoration: BoxDecoration(
-            color: Color.alphaBlend(
-              activeBorder.withValues(
-                alpha: tapped
-                    ? isLight
-                          ? 0.12
-                          : 0.14
-                    : value
-                    ? isLight
-                          ? 0.07
-                          : 0.09
-                    : 0,
+          decoration: QDoneShape.surface(
+            context,
+            BoxDecoration(
+              color: Color.alphaBlend(
+                activeBorder.withValues(
+                  alpha: tapped
+                      ? isLight
+                            ? 0.12
+                            : 0.14
+                      : value
+                      ? isLight
+                            ? 0.07
+                            : 0.09
+                      : 0,
+                ),
+                value
+                    ? AppColors.elevatedSurface(context)
+                    : AppColors.surface(context),
               ),
-              value
-                  ? AppColors.elevatedSurface(context)
-                  : AppColors.surface(context),
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: activeBorder.withValues(
-                alpha: tapped
-                    ? 0.58
-                    : value
-                    ? 0.42
-                    : isLight
-                    ? 0.42
-                    : 0.20,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: activeBorder.withValues(
+                  alpha: tapped
+                      ? 0.58
+                      : value
+                      ? 0.42
+                      : isLight
+                      ? 0.42
+                      : 0.20,
+                ),
               ),
-            ),
-            boxShadow: tapped || value
-                ? <BoxShadow>[
-                    BoxShadow(
-                      color: activeBorder.withValues(
-                        alpha: tapped
-                            ? isLight
-                                  ? 0.18
-                                  : 0.26
-                            : isLight
-                            ? 0.13
-                            : 0.18,
+              boxShadow: tapped || value
+                  ? <BoxShadow>[
+                      BoxShadow(
+                        color: activeBorder.withValues(
+                          alpha: tapped
+                              ? isLight
+                                    ? 0.18
+                                    : 0.26
+                              : isLight
+                              ? 0.13
+                              : 0.18,
+                        ),
+                        blurRadius: tapped ? 20 : 16,
+                        offset: const Offset(0, 7),
                       ),
-                      blurRadius: tapped ? 20 : 16,
-                      offset: const Offset(0, 7),
-                    ),
-                  ]
-                : const <BoxShadow>[],
+                    ]
+                  : const <BoxShadow>[],
+            ),
+            radius: 20,
+            cut: 24,
           ),
           child: Row(
             children: <Widget>[
               DecoratedBox(
-                decoration: BoxDecoration(
-                  color: activeBorder.withValues(
-                    alpha: tapped
-                        ? 0.22
-                        : value
-                        ? 0.17
-                        : 0.10,
+                decoration: QDoneShape.surface(
+                  context,
+                  BoxDecoration(
+                    color: activeBorder.withValues(
+                      alpha: tapped
+                          ? 0.22
+                          : value
+                          ? 0.17
+                          : 0.10,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: activeBorder.withValues(
+                        alpha: tapped ? 0.40 : 0.28,
+                      ),
+                    ),
                   ),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: activeBorder.withValues(alpha: tapped ? 0.40 : 0.28),
-                  ),
+                  radius: 14,
+                  cut: 18,
                 ),
                 child: SizedBox.square(
                   dimension: 38,

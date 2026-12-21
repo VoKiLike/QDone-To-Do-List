@@ -14,14 +14,16 @@ class Task {
     required this.dueDate,
     required this.dueTime,
     this.completedAt,
+    this.terminalCompletionEventId,
     this.status = TaskStatus.active,
     this.priority = TaskPriority.medium,
     required this.category,
     this.recurrenceRule = const RecurrenceRule(),
     this.reminders = const <Reminder>[],
+    this.subtasks = const <TaskSubtask>[],
     this.energyLevel = EnergyLevel.medium,
     this.isArchived = false,
-    this.subtasks = const <TaskSubtask>[],
+    this.isCompletedOccurrenceProjection = false,
   });
 
   final String id;
@@ -31,17 +33,19 @@ class Task {
   final DateTime dueDate;
   final TimeOfDay dueTime;
   final DateTime? completedAt;
+  final String? terminalCompletionEventId;
   final TaskStatus status;
   final TaskPriority priority;
   final TaskCategory category;
   final RecurrenceRule recurrenceRule;
   final List<Reminder> reminders;
+  final List<TaskSubtask> subtasks;
   final EnergyLevel energyLevel;
   final bool isArchived;
-  final List<TaskSubtask> subtasks;
 
-  int get completedSubtaskCount =>
-      subtasks.where((subtask) => subtask.isCompleted).length;
+  /// A calendar view of a historical slot, not the current editable task row.
+  /// This flag is never serialized into task payloads or backups.
+  final bool isCompletedOccurrenceProjection;
 
   bool get isCompleted =>
       status == TaskStatus.completed || status == TaskStatus.archived;
@@ -54,13 +58,7 @@ class Task {
     dueTime.minute,
   );
 
-  DateTime get overdueAt =>
-      DateTime(dueDate.year, dueDate.month, dueDate.day + 1);
-
-  bool get isOverdue => isOverdueAt(DateTime.now());
-
-  bool isOverdueAt(DateTime reference) =>
-      !isCompleted && !reference.isBefore(overdueAt);
+  bool get isOverdue => !isCompleted && dueDateTime.isBefore(DateTime.now());
 
   Task effectiveStatus([DateTime? now]) {
     final reference = now ?? DateTime.now();
@@ -70,7 +68,7 @@ class Task {
     if (status == TaskStatus.completed) {
       return this;
     }
-    if (isOverdueAt(reference)) {
+    if (dueDateTime.isBefore(reference)) {
       return copyWith(status: TaskStatus.overdue);
     }
     return copyWith(status: TaskStatus.active);
@@ -85,14 +83,17 @@ class Task {
     TimeOfDay? dueTime,
     DateTime? completedAt,
     bool clearCompletedAt = false,
+    String? terminalCompletionEventId,
+    bool clearTerminalCompletion = false,
     TaskStatus? status,
     TaskPriority? priority,
     TaskCategory? category,
     RecurrenceRule? recurrenceRule,
     List<Reminder>? reminders,
+    List<TaskSubtask>? subtasks,
     EnergyLevel? energyLevel,
     bool? isArchived,
-    List<TaskSubtask>? subtasks,
+    bool? isCompletedOccurrenceProjection,
   }) {
     return Task(
       id: id ?? this.id,
@@ -102,14 +103,20 @@ class Task {
       dueDate: dueDate ?? this.dueDate,
       dueTime: dueTime ?? this.dueTime,
       completedAt: clearCompletedAt ? null : completedAt ?? this.completedAt,
+      terminalCompletionEventId: clearTerminalCompletion
+          ? null
+          : terminalCompletionEventId ?? this.terminalCompletionEventId,
       status: status ?? this.status,
       priority: priority ?? this.priority,
       category: category ?? this.category,
       recurrenceRule: recurrenceRule ?? this.recurrenceRule,
       reminders: reminders ?? this.reminders,
+      subtasks: subtasks ?? this.subtasks,
       energyLevel: energyLevel ?? this.energyLevel,
       isArchived: isArchived ?? this.isArchived,
-      subtasks: subtasks ?? this.subtasks,
+      isCompletedOccurrenceProjection:
+          isCompletedOccurrenceProjection ??
+          this.isCompletedOccurrenceProjection,
     );
   }
 
@@ -121,14 +128,17 @@ class Task {
     'dueDate': dueDate.toIso8601String(),
     'dueTime': '${dueTime.hour}:${dueTime.minute}',
     'completedAt': completedAt?.toIso8601String(),
+    if (terminalCompletionEventId != null)
+      'terminalCompletionEventId': terminalCompletionEventId,
     'status': status.name,
     'priority': priority.name,
     'category': category.toJson(),
     'recurrenceRule': recurrenceRule.toJson(),
     'reminders': reminders.map((reminder) => reminder.toJson()).toList(),
+    if (subtasks.isNotEmpty)
+      'subtasks': subtasks.map((step) => step.toJson()).toList(),
     'energyLevel': energyLevel.name,
     'isArchived': isArchived,
-    'subtasks': subtasks.map((subtask) => subtask.toJson()).toList(),
   };
 
   factory Task.fromJson(Map<String, dynamic> json) {
@@ -136,7 +146,6 @@ class Task {
     final category = json['category'];
     final recurrenceRule = json['recurrenceRule'];
     final reminders = json['reminders'];
-    final subtasks = json['subtasks'];
     return Task(
       id:
           json['id'] as String? ??
@@ -147,6 +156,7 @@ class Task {
       dueDate: _parseDateTime(json['dueDate'] as String?) ?? DateTime.now(),
       dueTime: dueTime,
       completedAt: _parseDateTime(json['completedAt'] as String?),
+      terminalCompletionEventId: json['terminalCompletionEventId'] as String?,
       status: _enumByName(TaskStatus.values, json['status'], TaskStatus.active),
       priority: _enumByName(
         TaskPriority.values,
@@ -167,18 +177,13 @@ class Task {
           .whereType<Map>()
           .map((item) => Reminder.fromJson(Map<String, dynamic>.from(item)))
           .toList(),
+      subtasks: TaskSubtask.decodeList(json['subtasks']),
       energyLevel: _enumByName(
         EnergyLevel.values,
         json['energyLevel'],
         EnergyLevel.medium,
       ),
       isArchived: json['isArchived'] as bool? ?? false,
-      subtasks: (subtasks is List ? subtasks : const <Object?>[])
-          .whereType<Map>()
-          .map((item) => TaskSubtask.fromJson(Map<String, dynamic>.from(item)))
-          .where((subtask) => subtask.title.trim().isNotEmpty)
-          .take(15)
-          .toList(),
     );
   }
 }

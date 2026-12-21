@@ -4,11 +4,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <application
-        android:label="QDone"
+        android:label="${qdoneAppLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
-            android:name=".MainActivity"
+            android:name="com.volkoweb.qdone.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -24,30 +24,107 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
         </activity>
+        <activity-alias
+            android:name="com.volkoweb.qdone.LauncherOriginal"
+            android:targetActivity="com.volkoweb.qdone.MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="${qdoneAppLabel}"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.volkoweb.qdone.LauncherInverse"
+            android:targetActivity="com.volkoweb.qdone.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:label="${qdoneAppLabel}"
+            android:icon="@mipmap/ic_launcher_inverse">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.volkoweb.qdone.LauncherWinter"
+            android:targetActivity="com.volkoweb.qdone.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:label="${qdoneAppLabel}"
+            android:icon="@mipmap/ic_launcher_winter">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.volkoweb.qdone.LauncherAccent"
+            android:targetActivity="com.volkoweb.qdone.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:label="${qdoneAppLabel}"
+            android:icon="@mipmap/ic_launcher_accent">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.volkoweb.qdone.LauncherCubeBlack"
+            android:targetActivity="com.volkoweb.qdone.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:label="${qdoneAppLabel}"
+            android:icon="@mipmap/ic_launcher_cube_black">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.volkoweb.qdone.LauncherCubeWhite"
+            android:targetActivity="com.volkoweb.qdone.MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:label="${qdoneAppLabel}"
+            android:icon="@mipmap/ic_launcher_cube_white">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
         <receiver
-            android:name=".QDoneWidgetProvider"
-            android:exported="true">
+            android:name="com.volkoweb.qdone.QDoneWidgetProvider"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.volkoweb.qdone.ACTION_TOGGLE_TASK" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/qdone_widget_info" />
         </receiver>
         <receiver
+            android:name="com.volkoweb.qdone.WidgetClockReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.BACKGROUND" />
             </intent-filter>
@@ -56,6 +133,21 @@
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
+        <!-- Re-evaluate the *task* schedule, not just the plugin's old ledger. -->
+        <receiver
+            android:name="com.volkoweb.qdone.QDoneScheduleRepairReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.huawei.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.huawei.android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false" />

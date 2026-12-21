@@ -4,31 +4,36 @@ import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart';
 
 void main() {
-  test('subtask toggle persists without reconciling notifications', () async {
+  test('reschedule restores archived task to active tracking', () async {
     final repository = _MemoryTaskRepository(<Task>[
       _task(
-        id: 'with-subtask',
-        subtasks: const <TaskSubtask>[
-          TaskSubtask(id: 'step-1', title: 'Step one'),
-        ],
+        id: 'archived',
+        status: TaskStatus.archived,
+        isArchived: true,
+        completedAt: DateTime(2026, 5, 10),
       ),
     ]);
     final scheduler = _FakeScheduler();
     final service = _service(repository, scheduler);
 
-    await service.toggleSubtask(repository.tasks.single, 'step-1');
+    await service.reschedule(
+      repository.tasks.single,
+      DateTime(2026, 5, 12, 14, 30),
+    );
 
     final task = repository.tasks.single;
-    expect(task.subtasks.single.isCompleted, isTrue);
-    expect(task.subtasks.single.completedAt, isNotNull);
-    expect(scheduler.reconciliations, 0);
+    expect(task.status, TaskStatus.active);
+    expect(task.isArchived, isFalse);
+    expect(task.completedAt, isNull);
+    expect(task.dueTime, const TimeOfDay(hour: 14, minute: 30));
+    expect(scheduler.reconciliations, 1);
   });
 
   test('widget toggle restores completed task', () async {
@@ -72,9 +77,6 @@ void main() {
       _task(
         id: 'daily',
         date: DateTime(2026, 5, 10),
-        subtasks: const <TaskSubtask>[
-          TaskSubtask(id: 'step-1', title: 'Daily step', isCompleted: true),
-        ],
         recurrenceRule: RecurrenceRule(
           type: RecurrenceType.daily,
           interval: 1,
@@ -93,9 +95,37 @@ void main() {
     expect(task.status, TaskStatus.active);
     expect(task.completedAt, isNotNull);
     expect(task.dueDate, DateTime(2026, 5, 11));
-    expect(task.subtasks.single.isCompleted, isFalse);
-    expect(task.subtasks.single.completedAt, isNull);
   });
+
+  test(
+    'completing from app then widget preserves the original 31st in old backups',
+    () async {
+      final repository = _MemoryTaskRepository([
+        _task(
+          id: 'month-end',
+          date: DateTime(2027, 1, 31),
+          recurrenceRule: const RecurrenceRule(
+            type: RecurrenceType.monthly,
+            isEnabled: true,
+          ),
+        ),
+      ]);
+      final scheduler = _FakeScheduler();
+      final service = _service(repository, scheduler);
+      await service.complete(repository.tasks.single);
+      expect(repository.tasks.single.dueDate, DateTime(2027, 2, 28));
+      expect(await service.toggleFromWidget('month-end'), isTrue);
+      expect(repository.tasks.single.dueDate, DateTime(2027, 3, 31));
+      expect(repository.tasks.single.status, TaskStatus.active);
+      expect(scheduler.reconciliations, 2);
+      await service.reschedule(
+        repository.tasks.single,
+        DateTime(2027, 4, 12, 9),
+      );
+      await service.complete(repository.tasks.single);
+      expect(repository.tasks.single.dueDate, DateTime(2027, 5, 12));
+    },
+  );
 
   test('delete removes latest task and reconciles schedule', () async {
     final repository = _MemoryTaskRepository(<Task>[
@@ -138,7 +168,6 @@ Task _task({
   bool isArchived = false,
   DateTime? completedAt,
   RecurrenceRule recurrenceRule = const RecurrenceRule(),
-  List<TaskSubtask> subtasks = const <TaskSubtask>[],
 }) {
   return Task(
     id: id,
@@ -155,7 +184,6 @@ Task _task({
     ),
     recurrenceRule: recurrenceRule,
     isArchived: isArchived,
-    subtasks: subtasks,
   );
 }
 
@@ -176,6 +204,57 @@ class _MemoryTaskRepository implements TaskRepository {
   _MemoryTaskRepository(List<Task> tasks) : tasks = List<Task>.of(tasks);
 
   final List<Task> tasks;
+
+  @override
+  Future<Task?> setSubtaskDone(String taskId, String subtaskId, bool done) =>
+      throw UnimplementedError(
+        'Checklist writes are covered against real SQLite.',
+      );
+
+  final _completionHistory = <TaskOccurrenceKey, TaskOccurrenceCompletion>{};
+  @override
+  Future<T> completionTransaction<T>(Future<T> Function() body) => body();
+  @override
+  Future<TaskOccurrenceCompletion?> completionFor(
+    TaskOccurrenceKey key,
+  ) async => _completionHistory[key];
+  @override
+  Future<void> putCompletion(TaskOccurrenceCompletion completion) async {
+    _completionHistory[completion.key] = completion;
+  }
+
+  @override
+  Future<void> removeCompletion(TaskOccurrenceKey key) async {
+    _completionHistory.remove(key);
+  }
+
+  @override
+  Future<void> removeTerminalCompletion(String taskId, String eventId) async {
+    _completionHistory.removeWhere(
+      (key, event) => key.taskId == taskId && event.id == eventId,
+    );
+  }
+
+  @override
+  Future<Map<int, int>> readTaskCompletionCounts(
+    String taskId, {
+    required int fromDay,
+    required int toDay,
+  }) async => const {};
+
+  @override
+  Future<List<TaskOccurrenceCompletion>> readCompletionHistory() async =>
+      _completionHistory.values.toList();
+  @override
+  Future<void> restoreBackup(
+    List<Task> tasks,
+    List<TaskOccurrenceCompletion> completions,
+  ) async {
+    await saveAll(tasks);
+    _completionHistory
+      ..clear()
+      ..addEntries(completions.map((c) => MapEntry(c.key, c)));
+  }
 
   @override
   Future<void> initialize() async {}
@@ -238,10 +317,6 @@ class _MemoryTaskRepository implements TaskRepository {
 
   @override
   Future<List<Task>> readForDay(DateTime day) async => List<Task>.of(tasks);
-
-  @override
-  Future<List<Task>> readForWidget(DateTime day, {int limit = 20}) async =>
-      List<Task>.of(tasks.take(limit));
 
   @override
   Future<List<Task>> readForRange(DateTime from, DateTime to) async =>

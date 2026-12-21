@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
@@ -13,7 +15,7 @@ class TaskVisualTokens {
     if (task.status == TaskStatus.completed) {
       return TaskStatus.completed;
     }
-    if (task.isOverdueAt(now ?? DateTime.now())) {
+    if (task.dueDateTime.isBefore(now ?? DateTime.now())) {
       return TaskStatus.overdue;
     }
     return TaskStatus.active;
@@ -28,7 +30,7 @@ class TaskVisualTokens {
       TaskStatus.active => AppColors.primaryFor(context),
       TaskStatus.overdue => AppColors.warningFor(context),
       TaskStatus.completed => AppColors.successFor(context),
-      TaskStatus.archived => AppColors.secondaryFor(context),
+      TaskStatus.archived => AppColors.subdued(context),
     };
   }
 
@@ -42,9 +44,22 @@ class TaskVisualTokens {
       TaskStatus.overdue => light ? AppColors.lightWarning : AppColors.warning,
       TaskStatus.completed =>
         light ? AppColors.lightSuccess : AppColors.success,
-      TaskStatus.archived =>
-        light ? AppColors.lightViolet : AppColors.neonPurple,
+      TaskStatus.archived => light ? AppColors.lightMuted : AppColors.darkMuted,
     };
+  }
+
+  /// Keep custom category colors decorative when they are too light/dark to
+  /// read on their chip. Status glyphs use their own theme colors instead.
+  static Color categoryInkIn(BuildContext context, Color category) {
+    final chip = Color.alphaBlend(
+      category.withValues(alpha: .12),
+      AppColors.surface(context),
+    );
+    final a = chip.computeLuminance();
+    final preferred = category.withValues(alpha: 1);
+    final b = preferred.computeLuminance();
+    final contrast = (math.max(a, b) + .05) / (math.min(a, b) + .05);
+    return contrast >= 4.7 ? preferred : AppColors.foreground(context);
   }
 
   static IconData? statusIcon(TaskStatus status) {

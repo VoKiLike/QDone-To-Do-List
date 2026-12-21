@@ -3,35 +3,66 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
-import 'package:qdone/features/startup/presentation/qdone_startup_visual.dart';
+import 'package:qdone/features/startup/presentation/startup_artwork.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 
-class QDoneStartupGate extends ConsumerStatefulWidget {
+class QDoneStartupGate extends ConsumerWidget {
   const QDoneStartupGate({super.key, required this.child, this.onReleased});
-
   final Widget child;
   final VoidCallback? onReleased;
 
   @override
-  ConsumerState<QDoneStartupGate> createState() => _QDoneStartupGateState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsControllerProvider);
+    final tasksReady = ref.watch(
+      tasksControllerProvider.select((s) => s.hasValue || s.hasError),
+    );
+    final saved = settings.valueOrNull;
+    final photo = startupPhoto(
+      context,
+      saved?.startupUseCustomBackground == true
+          ? saved?.selectedStartupBackgroundPath
+          : null,
+    );
+    return QDoneStartupSurface(
+      ready: (settings.hasValue || settings.hasError) && tasksReady,
+      photo: photo,
+      onReleased: onReleased,
+      child: child,
+    );
+  }
 }
 
-class _QDoneStartupGateState extends ConsumerState<QDoneStartupGate>
-    with SingleTickerProviderStateMixin {
-  static const _minimumDuration = Duration(seconds: 5);
-  static const _maximumNormalDuration = Duration(seconds: 7);
+/// The ordinary path has no minimum wait. The four seconds belong to a real,
+/// decoded photo, not to disk or database I/O. Home stays mounted underneath.
+class QDoneStartupSurface extends StatefulWidget {
+  const QDoneStartupSurface({
+    super.key,
+    required this.ready,
+    required this.child,
+    this.photo,
+    this.onReleased,
+  });
+  final bool ready;
+  final Widget child;
+  final ImageProvider? photo;
+  final VoidCallback? onReleased;
 
-  late final AnimationController _brandController;
-  late final Animation<double> _brandOpacity;
-  late final Animation<double> _brandScale;
-  late final Animation<double> _backgroundScale;
-  late final Timer _minimumTimer;
-  late final Timer _maximumTimer;
-  bool _minimumElapsed = false;
-  bool _maximumElapsed = false;
+  @override
+  State<QDoneStartupSurface> createState() => _QDoneStartupSurfaceState();
+}
+
+class _QDoneStartupSurfaceState extends State<QDoneStartupSurface> {
+  static const _hold = Duration(seconds: 4);
+  static const _decodeBudget = Duration(milliseconds: 1200);
+  static const _startupBudget = Duration(seconds: 7);
+  late final Timer _watchdog;
+  Timer? _photoTimer;
+  bool _frameSeen = false;
+  bool _photoDone = false;
   bool _released = false;
   bool _removed = false;
 
@@ -39,129 +70,143 @@ class _QDoneStartupGateState extends ConsumerState<QDoneStartupGate>
   void initState() {
     super.initState();
     _trace('startup shown');
-    _brandController = AnimationController(
-      vsync: this,
-      duration: _maximumNormalDuration,
-    )..forward();
-    final curve = CurvedAnimation(
-      parent: _brandController,
-      curve: const Interval(0, 0.22, curve: Curves.easeOutCubic),
-    );
-    _brandOpacity = Tween<double>(begin: 0, end: 1).animate(curve);
-    _brandScale = Tween<double>(begin: 0.94, end: 1).animate(curve);
-    _backgroundScale = Tween<double>(begin: 1, end: 1.075).animate(
-      CurvedAnimation(parent: _brandController, curve: Curves.easeInOutSine),
-    );
-    _minimumTimer = Timer(_minimumDuration, () {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _minimumElapsed = true);
+    _watchdog = Timer(_startupBudget, _finish);
+    _resetPhoto();
+  }
+
+  @override
+  void didUpdateWidget(QDoneStartupSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_released && oldWidget.photo != widget.photo) _resetPhoto();
+  }
+
+  void _resetPhoto() {
+    _photoTimer?.cancel();
+    _frameSeen = false;
+    _photoDone = widget.photo == null;
+    if (!_photoDone) _photoTimer = Timer(_decodeBudget, _endPhoto);
+  }
+
+  void _frame(ImageProvider? expected) {
+    if (!mounted ||
+        _released ||
+        _photoDone ||
+        _frameSeen ||
+        widget.photo != expected) {
+      return;
+    }
+    _photoTimer?.cancel();
+    setState(() => _frameSeen = true);
+    _photoTimer = Timer(_hold, _endPhoto);
+  }
+
+  void _endPhoto() {
+    if (!mounted || _released || _photoDone) return;
+    _photoTimer?.cancel();
+    setState(() => _photoDone = true);
+    if (widget.ready) _finish();
+  }
+
+  void _finish() {
+    if (!mounted || _released) return;
+    _watchdog.cancel();
+    _photoTimer?.cancel();
+    _trace('startup hidden');
+    final instant = MediaQuery.disableAnimationsOf(context);
+    setState(() {
+      _released = true;
+      _removed = instant;
     });
-    _maximumTimer = Timer(_maximumNormalDuration, () {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _maximumElapsed = true);
-    });
+    widget.onReleased?.call();
   }
 
   @override
   void dispose() {
-    _brandController.dispose();
-    _minimumTimer.cancel();
-    _maximumTimer.cancel();
+    _watchdog.cancel();
+    _photoTimer?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final settingsState = ref.watch(settingsControllerProvider);
-    final tasksState = ref.watch(tasksControllerProvider);
-
-    _releaseAfterBuildIfReady(settingsState, tasksState);
-
+    if (!_released && _photoDone && widget.ready) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.ready && _photoDone) _finish();
+      });
+    }
+    final photo = widget.photo;
     return Stack(
       fit: StackFit.expand,
-      children: <Widget>[
-        widget.child,
+      children: [
+        ExcludeSemantics(
+          excluding: !_released,
+          child: IgnorePointer(ignoring: !_released, child: widget.child),
+        ),
         if (!_removed)
           IgnorePointer(
             ignoring: _released,
             child: AnimatedOpacity(
               opacity: _released ? 0 : 1,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
+              duration: const Duration(milliseconds: 140),
               onEnd: () {
-                if (mounted && _released && !_removed) {
-                  setState(() => _removed = true);
-                }
+                if (mounted && _released) setState(() => _removed = true);
               },
-              child: _QDoneBrandSplash(
-                settings: settingsState.valueOrNull ?? const UserSettings(),
-                opacity: _brandOpacity,
-                scale: _brandScale,
-                backgroundScale: _backgroundScale,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Semantics(
+                    label: 'QDone',
+                    image: true,
+                    child: StartupArtwork(
+                      photo: !_photoDone || _frameSeen ? photo : null,
+                      animate: true,
+                      onPhotoFrame: () => _frame(photo),
+                      onPhotoError: () {
+                        if (photo == widget.photo) _endPhoto();
+                      },
+                    ),
+                  ),
+                  if (_frameSeen && !_photoDone)
+                    SafeArea(
+                      child: Align(
+                        alignment: Alignment.bottomRight,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                backgroundColor: qdoneStartupInk,
+                                minimumSize: const Size(96, 48),
+                                shape: QDoneShape.of(
+                                  context,
+                                  radius: 16,
+                                  cut: 10,
+                                ),
+                                side: const BorderSide(color: Colors.white54),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 12,
+                                ),
+                              ),
+                              onPressed: _endPhoto,
+                              icon: const Icon(Icons.skip_next_rounded),
+                              label: const Text('Пропустить'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
       ],
     );
   }
-
-  void _releaseAfterBuildIfReady(
-    AsyncValue<UserSettings> settingsState,
-    AsyncValue<TasksFeedState> tasksState,
-  ) {
-    if (_released || !_minimumElapsed) {
-      return;
-    }
-    final settingsReady = settingsState.hasValue || settingsState.hasError;
-    final tasksReady =
-        tasksState.hasValue || tasksState.hasError || _maximumElapsed;
-    if (!settingsReady || !tasksReady) {
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _released) {
-        return;
-      }
-      _trace('startup hidden');
-      setState(() => _released = true);
-      widget.onReleased?.call();
-    });
-  }
-}
-
-class _QDoneBrandSplash extends StatelessWidget {
-  const _QDoneBrandSplash({
-    required this.settings,
-    required this.opacity,
-    required this.scale,
-    required this.backgroundScale,
-  });
-
-  final UserSettings settings;
-  final Animation<double> opacity;
-  final Animation<double> scale;
-  final Animation<double> backgroundScale;
-
-  @override
-  Widget build(BuildContext context) {
-    final customPath = settings.startupUseCustomBackground
-        ? settings.selectedStartupBackgroundPath
-        : null;
-    return QDoneStartupVisual(
-      customBackgroundPath: customPath,
-      contentOpacity: opacity,
-      contentScale: scale,
-      backgroundScale: backgroundScale,
-    );
-  }
 }
 
 void _trace(String name) {
-  if (kDebugMode || kProfileMode) {
-    developer.Timeline.instantSync('qdone.$name');
-  }
+  if (kDebugMode || kProfileMode) developer.Timeline.instantSync('qdone.$name');
 }

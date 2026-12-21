@@ -1,0 +1,108 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
+import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/app/app_providers.dart';
+import 'package:qdone/features/home_widget/presentation/widget_settings.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _RecordingService extends HomeWidgetSyncService {
+  final published = <String>[];
+
+  @override
+  Future<String> buildRollingSnapshot({
+    required TaskRepository taskRepository,
+    required UserSettings settings,
+    required DateTime asOf,
+  }) async => buildRollingSnapshotFromCandidates(
+    candidates: [], settings: settings, asOf: asOf,
+  );
+
+  @override
+  Future<void> publishSnapshot(String snapshot) async => published.add(snapshot);
+}
+
+class _NoTasks extends Fake implements TaskRepository {}
+
+void main() {
+  testWidgets('transparency drag persists and publishes once on release', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final recorder = _RecordingService();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      homeWidgetSyncServiceProvider.overrideWithValue(recorder),
+      taskRepositoryProvider.overrideWithValue(_NoTasks()),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(
+        child: WidgetSettings(settings: UserSettings()),
+      ))),
+    ));
+    await tester.pumpAndSettle();
+    final slider = find.byType(Slider);
+    await tester.ensureVisible(slider);
+    final rect = tester.getRect(slider);
+    final gesture = await tester.startGesture(rect.center);
+    await gesture.moveTo(Offset(rect.right - 30, rect.center.dy));
+    await tester.pump();
+    expect(recorder.published, isEmpty);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    final value = (jsonDecode(recorder.published.single)['transparency'] as num).toDouble();
+    expect(value, greaterThan(0.8));
+    final settingsRepo = container.read(settingsRepositoryProvider);
+    await settingsRepo.reloadExternal();
+    expect((await settingsRepo.read()).widgetTransparency, value);
+  });
+
+  testWidgets('unsupported launcher has an honest installation fallback', (
+    tester,
+  ) async {
+    const channel = MethodChannel('qdone/widget_host');
+    final calls = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return <String, Object>{
+        'installed': 0,
+        'canPin': false,
+        'appLabel': 'QDone Preview',
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WidgetSettings(settings: UserSettings()),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, ['status']);
+    expect(find.text('Добавить на экран'), findsNothing);
+    final manual = find.text('Как добавить');
+    await tester.ensureVisible(manual);
+    await tester.tap(manual);
+    await tester.pumpAndSettle();
+    expect(find.text('Добавить виджет QDone Preview'), findsOneWidget);
+    expect(find.textContaining('На некоторых Huawei'), findsOneWidget);
+    expect(calls, ['status']);
+  });
+}
