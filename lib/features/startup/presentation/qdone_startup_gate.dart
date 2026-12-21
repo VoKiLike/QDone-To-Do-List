@@ -4,10 +4,9 @@ import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qdone/core/theme/app_colors.dart';
-import 'package:qdone/core/widgets/qdone_brand_text.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:qdone/features/startup/presentation/qdone_startup_visual.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 
 class QDoneStartupGate extends ConsumerStatefulWidget {
@@ -28,6 +27,7 @@ class _QDoneStartupGateState extends ConsumerState<QDoneStartupGate>
   late final AnimationController _brandController;
   late final Animation<double> _brandOpacity;
   late final Animation<double> _brandScale;
+  late final Animation<double> _backgroundScale;
   late final Timer _minimumTimer;
   late final Timer _maximumTimer;
   bool _minimumElapsed = false;
@@ -41,14 +41,17 @@ class _QDoneStartupGateState extends ConsumerState<QDoneStartupGate>
     _trace('startup shown');
     _brandController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: _maximumNormalDuration,
     )..forward();
     final curve = CurvedAnimation(
       parent: _brandController,
-      curve: Curves.easeOutCubic,
+      curve: const Interval(0, 0.22, curve: Curves.easeOutCubic),
     );
     _brandOpacity = Tween<double>(begin: 0, end: 1).animate(curve);
     _brandScale = Tween<double>(begin: 0.94, end: 1).animate(curve);
+    _backgroundScale = Tween<double>(begin: 1, end: 1.075).animate(
+      CurvedAnimation(parent: _brandController, curve: Curves.easeInOutSine),
+    );
     _minimumTimer = Timer(_minimumDuration, () {
       if (!mounted) {
         return;
@@ -95,8 +98,10 @@ class _QDoneStartupGateState extends ConsumerState<QDoneStartupGate>
                 }
               },
               child: _QDoneBrandSplash(
+                settings: settingsState.valueOrNull ?? const UserSettings(),
                 opacity: _brandOpacity,
                 scale: _brandScale,
+                backgroundScale: _backgroundScale,
               ),
             ),
           ),
@@ -129,52 +134,28 @@ class _QDoneStartupGateState extends ConsumerState<QDoneStartupGate>
 }
 
 class _QDoneBrandSplash extends StatelessWidget {
-  const _QDoneBrandSplash({required this.opacity, required this.scale});
+  const _QDoneBrandSplash({
+    required this.settings,
+    required this.opacity,
+    required this.scale,
+    required this.backgroundScale,
+  });
 
+  final UserSettings settings;
   final Animation<double> opacity;
   final Animation<double> scale;
+  final Animation<double> backgroundScale;
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppColors.darkNavy,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[
-              AppColors.darkNavy,
-              AppColors.darkPanelSolid,
-              AppColors.darkInk,
-            ],
-            stops: <double>[0, 0.54, 1],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: FadeTransition(
-              opacity: opacity,
-              child: ScaleTransition(
-                scale: scale,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Image.asset(
-                      'assets/images/qdone_logo.png',
-                      width: 92,
-                      height: 92,
-                      filterQuality: FilterQuality.medium,
-                    ),
-                    const SizedBox(height: 18),
-                    const QDoneBrandText(color: AppColors.darkText),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    final customPath = settings.startupUseCustomBackground
+        ? settings.selectedStartupBackgroundPath
+        : null;
+    return QDoneStartupVisual(
+      customBackgroundPath: customPath,
+      contentOpacity: opacity,
+      contentScale: scale,
+      backgroundScale: backgroundScale,
     );
   }
 }

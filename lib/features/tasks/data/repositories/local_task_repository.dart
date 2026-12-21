@@ -95,6 +95,32 @@ class LocalTaskRepository implements TaskRepository {
   }
 
   @override
+  Future<List<Task>> readForWidget(DateTime day, {int limit = 20}) async {
+    await _ensureInitialized();
+    final start = DateTime(day.year, day.month, day.day);
+    final overdue = await _database.taskPage(
+      section: TaskSectionKind.overdue,
+      now: start,
+      limit: limit,
+    );
+    final current = await _database.taskPage(
+      section: TaskSectionKind.current,
+      now: start,
+      limit: limit,
+    );
+    final completed = await _database.completedOnDay(day, limit: limit);
+    final byId = <String, Task>{};
+    for (final task in <Task>[
+      ...overdue.tasks,
+      ...current.tasks,
+      ...completed,
+    ]) {
+      byId[task.id] = task;
+    }
+    return byId.values.toList();
+  }
+
+  @override
   Future<List<Task>> readForRange(DateTime from, DateTime to) async {
     await _ensureInitialized();
     return _database.tasksForRange(from, to);

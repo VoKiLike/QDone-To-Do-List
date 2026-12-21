@@ -56,20 +56,25 @@ class HomeWidgetSyncService {
   WidgetPayload buildWidgetPayload({
     required List<Task> tasks,
     required UserSettings settings,
+    DateTime? now,
   }) {
-    final today = DateTime.now();
+    final reference = now ?? DateTime.now();
     final visibleTasks =
         tasks
-            .where((task) => _isVisibleOnWidgetToday(task, settings, today))
-            .map((task) => task.effectiveStatus())
+            .where((task) => _isVisibleOnWidgetToday(task, settings, reference))
+            .map((task) => task.effectiveStatus(reference))
             .toList()
           ..sort(_compareForWidget);
 
-    final widgetTasks = visibleTasks.map(WidgetTask.fromTask).toList();
+    final widgetTasks = visibleTasks
+        .map((task) => WidgetTask.fromTask(task, now: reference))
+        .toList();
     if (settings.widgetShowsCompleted) {
       widgetTasks.addAll(
         tasks
-            .where((task) => _isRecurringCompletionVisibleToday(task, today))
+            .where(
+              (task) => _isRecurringCompletionVisibleToday(task, reference),
+            )
             .map(WidgetTask.completedOccurrenceFromTask),
       );
     }
@@ -93,7 +98,7 @@ class HomeWidgetSyncService {
   ) {
     final dueToday = DateUtils.isSameDay(task.dueDate, today);
     if (!task.isCompleted) {
-      return dueToday;
+      return dueToday || task.isOverdueAt(today);
     }
     if (!settings.widgetShowsCompleted) {
       return false;
@@ -127,6 +132,7 @@ class WidgetTask {
     required this.status,
     required this.priority,
     required this.isCompleted,
+    required this.overdueAtMillis,
     this.canToggle = true,
   });
 
@@ -137,19 +143,22 @@ class WidgetTask {
   final String status;
   final String priority;
   final bool isCompleted;
+  final int overdueAtMillis;
   final bool canToggle;
 
-  factory WidgetTask.fromTask(Task task) {
+  factory WidgetTask.fromTask(Task task, {DateTime? now}) {
+    final effective = task.effectiveStatus(now);
     return WidgetTask(
       id: task.id,
       title: task.title,
-      time: task.status == TaskStatus.overdue
+      time: effective.status == TaskStatus.overdue
           ? 'Проср.'
           : task.dueTime.format24,
       category: task.category.name,
-      status: task.status.name,
+      status: effective.status.name,
       priority: task.priority.name,
       isCompleted: task.isCompleted,
+      overdueAtMillis: task.overdueAt.millisecondsSinceEpoch,
     );
   }
 
@@ -162,6 +171,7 @@ class WidgetTask {
       status: TaskStatus.completed.name,
       priority: task.priority.name,
       isCompleted: true,
+      overdueAtMillis: task.overdueAt.millisecondsSinceEpoch,
       canToggle: false,
     );
   }
@@ -174,6 +184,7 @@ class WidgetTask {
     'status': status,
     'priority': priority,
     'isCompleted': isCompleted,
+    'overdueAtMillis': overdueAtMillis,
     'canToggle': canToggle,
   };
 }

@@ -1,22 +1,26 @@
-List<DateTime> buildDefaultReminderTimes({
+List<DateTime> buildReminderTimes({
   required DateTime dueDateTime,
   required bool enabled,
-  required int defaultReminderMinutes,
+  required Iterable<int> offsetsMinutes,
   DateTime? now,
 }) {
   if (!enabled) {
     return const <DateTime>[];
   }
   final reference = now ?? DateTime.now();
-  final offset = Duration(
-    minutes: defaultReminderMinutes.clamp(0, 525600).toInt(),
-  );
-  final preferred = dueDateTime.subtract(offset);
-  if (!preferred.isBefore(reference)) {
-    return <DateTime>[preferred];
+  final uniqueTimes = <int, DateTime>{};
+  for (final rawOffset in offsetsMinutes) {
+    final offset = Duration(minutes: rawOffset.clamp(0, 525600).toInt());
+    final preferred = dueDateTime.subtract(offset);
+    final scheduledAt = !preferred.isBefore(reference)
+        ? preferred
+        : !dueDateTime.isBefore(reference)
+        ? dueDateTime
+        : null;
+    if (scheduledAt != null) {
+      uniqueTimes[scheduledAt.microsecondsSinceEpoch] = scheduledAt;
+    }
   }
-  if (!dueDateTime.isBefore(reference)) {
-    return <DateTime>[dueDateTime];
-  }
-  return const <DateTime>[];
+  final result = uniqueTimes.values.toList()..sort();
+  return List<DateTime>.unmodifiable(result);
 }

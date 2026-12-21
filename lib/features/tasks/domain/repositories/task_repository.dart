@@ -43,14 +43,32 @@ class TaskDailySummary {
   const TaskDailySummary({
     this.completed = 0,
     this.remaining = 0,
+    this.planned,
     this.overdue = 0,
     this.nextTask,
   });
 
   final int completed;
   final int remaining;
+  final int? planned;
   final int overdue;
   final Task? nextTask;
+
+  int get plannedTotal => planned ?? completed + remaining;
+
+  int get completedPlanned {
+    if (planned == null) {
+      return completed;
+    }
+    return completed > plannedTotal ? plannedTotal : completed;
+  }
+
+  int get extraCompleted {
+    final extra = completed - plannedTotal;
+    return extra > 0 ? extra : 0;
+  }
+
+  bool get isOverGoal => extraCompleted > 0;
 }
 
 abstract interface class TaskRepository {
@@ -65,6 +83,7 @@ abstract interface class TaskRepository {
   Future<TaskCounts> readCounts();
   Future<TaskDailySummary> readDailySummary();
   Future<List<Task>> readForDay(DateTime day);
+  Future<List<Task>> readForWidget(DateTime day, {int limit = 20});
   Future<List<Task>> readForRange(DateTime from, DateTime to);
   Future<List<Task>> readNotificationCandidates(DateTime from, DateTime to);
   Future<List<Task>> readCompletedPage({int limit = 50, int offset = 0});

@@ -16,10 +16,9 @@ class TaskSection extends StatefulWidget {
     required this.initiallyExpanded,
     required this.onDone,
     required this.onRestore,
-    required this.onDelete,
-    required this.onSnooze,
-    required this.onReschedule,
+    required this.onArchive,
     required this.onEdit,
+    required this.onToggleSubtask,
     required this.hasMore,
     required this.isLoadingMore,
     required this.onLoadMore,
@@ -33,10 +32,9 @@ class TaskSection extends StatefulWidget {
   final bool initiallyExpanded;
   final ValueChanged<Task> onDone;
   final ValueChanged<Task> onRestore;
-  final ValueChanged<Task> onDelete;
-  final ValueChanged<Task> onSnooze;
-  final ValueChanged<Task> onReschedule;
+  final ValueChanged<Task> onArchive;
   final ValueChanged<Task> onEdit;
+  final void Function(Task task, String subtaskId) onToggleSubtask;
   final bool hasMore;
   final bool isLoadingMore;
   final VoidCallback onLoadMore;
@@ -144,10 +142,10 @@ class _TaskSectionState extends State<TaskSection>
                       task: task,
                       onDone: () => widget.onDone(task),
                       onRestore: () => widget.onRestore(task),
-                      onDelete: () => widget.onDelete(task),
-                      onSnooze: () => widget.onSnooze(task),
-                      onReschedule: () => widget.onReschedule(task),
+                      onArchive: () => widget.onArchive(task),
                       onEdit: () => widget.onEdit(task),
+                      onToggleSubtask: (subtaskId) =>
+                          widget.onToggleSubtask(task, subtaskId),
                     ),
                   ),
                 );

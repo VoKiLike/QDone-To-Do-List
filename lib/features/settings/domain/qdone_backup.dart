@@ -6,7 +6,7 @@ import 'package:qdone/features/tasks/domain/entities/task.dart';
 class QDoneBackup {
   const QDoneBackup._();
 
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   static String encode({
     required List<Task> tasks,

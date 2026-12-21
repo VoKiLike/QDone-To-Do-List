@@ -14,19 +14,17 @@ class TaskCard extends StatefulWidget {
     required this.task,
     required this.onDone,
     required this.onRestore,
-    required this.onDelete,
-    required this.onSnooze,
-    required this.onReschedule,
+    required this.onArchive,
     required this.onEdit,
+    required this.onToggleSubtask,
   });
 
   final Task task;
   final VoidCallback onDone;
   final VoidCallback onRestore;
-  final VoidCallback onDelete;
-  final VoidCallback onSnooze;
-  final VoidCallback onReschedule;
+  final VoidCallback onArchive;
   final VoidCallback onEdit;
+  final ValueChanged<String> onToggleSubtask;
 
   @override
   State<TaskCard> createState() => _TaskCardState();
@@ -107,12 +105,10 @@ class _TaskCardState extends State<TaskCard> {
               child: _expanded
                   ? _ExpandedTaskDetails(
                       task: task,
-                      status: status,
                       accent: accent,
                       onEdit: widget.onEdit,
-                      onSnooze: widget.onSnooze,
-                      onReschedule: widget.onReschedule,
-                      onDelete: widget.onDelete,
+                      onArchive: widget.onArchive,
+                      onToggleSubtask: widget.onToggleSubtask,
                     )
                   : const SizedBox(width: double.infinity),
             ),
@@ -220,21 +216,17 @@ class _CompactTaskSummary extends StatelessWidget {
 class _ExpandedTaskDetails extends StatelessWidget {
   const _ExpandedTaskDetails({
     required this.task,
-    required this.status,
     required this.accent,
     required this.onEdit,
-    required this.onSnooze,
-    required this.onReschedule,
-    required this.onDelete,
+    required this.onArchive,
+    required this.onToggleSubtask,
   });
 
   final Task task;
-  final TaskStatus status;
   final Color accent;
   final VoidCallback onEdit;
-  final VoidCallback onSnooze;
-  final VoidCallback onReschedule;
-  final VoidCallback onDelete;
+  final VoidCallback onArchive;
+  final ValueChanged<String> onToggleSubtask;
 
   @override
   Widget build(BuildContext context) {
@@ -253,66 +245,37 @@ class _ExpandedTaskDetails extends StatelessWidget {
           children: <Widget>[
             if (task.description?.trim().isNotEmpty ?? false) ...<Widget>[
               Text(
+                'Описание',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
                 task.description!.trim(),
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppColors.subdued(context),
                   height: 1.4,
                 ),
               ),
-              const SizedBox(height: 10),
+              if (task.subtasks.isNotEmpty) const SizedBox(height: 12),
             ],
-            Wrap(
-              spacing: 7,
-              runSpacing: 7,
-              children: <Widget>[
-                _DetailChip(
-                  icon: Icons.schedule_rounded,
-                  label: _fullDateLabel(task),
-                  color: accent,
+            if (task.subtasks.isNotEmpty)
+              _SubtaskChecklist(
+                task: task,
+                accent: accent,
+                onToggle: onToggleSubtask,
+              ),
+            if ((task.description?.trim().isEmpty ?? true) &&
+                task.subtasks.isEmpty)
+              Text(
+                'Описание и подзадачи пока не добавлены.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.subdued(context),
                 ),
-                _DetailChip(
-                  icon: Icons.circle_rounded,
-                  label: status.label,
-                  color: accent,
-                ),
-                _DetailChip(
-                  icon: Icons.flag_rounded,
-                  label: task.priority.label,
-                  color: TaskVisualTokens.priorityColorIn(
-                    context,
-                    task.priority,
-                  ),
-                ),
-                _DetailChip(
-                  icon: Icons.category_rounded,
-                  label: task.category.name,
-                  color: Color(task.category.colorValue),
-                ),
-                _DetailChip(
-                  icon: Icons.battery_charging_full_rounded,
-                  label: task.energyLevel.label,
-                  color: TaskVisualTokens.energyColorIn(
-                    context,
-                    task.energyLevel,
-                  ),
-                ),
-                _DetailChip(
-                  icon: Icons.repeat_rounded,
-                  label: task.recurrenceRule.summary,
-                  color: AppColors.secondaryFor(context),
-                ),
-                _DetailChip(
-                  icon: task.reminders.isEmpty
-                      ? Icons.notifications_off_rounded
-                      : Icons.notifications_active_rounded,
-                  label: _reminderLabel(task),
-                  color: AppColors.primaryFor(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 7),
+              ),
+            const SizedBox(height: 10),
             Row(
               children: <Widget>[
                 _ActionButton(
@@ -321,27 +284,14 @@ class _ExpandedTaskDetails extends StatelessWidget {
                   color: AppColors.primaryFor(context),
                   onTap: onEdit,
                 ),
+                const SizedBox(width: 8),
                 _ActionButton(
-                  icon: Icons.snooze_rounded,
-                  label: 'Отложить',
-                  color: AppColors.successFor(context),
-                  onTap: onSnooze,
-                ),
-                _ActionButton(
-                  icon: Icons.event_repeat_rounded,
-                  label: 'Перенести',
-                  color: AppColors.secondaryFor(context),
-                  onTap: onReschedule,
-                ),
-                _ActionButton(
-                  icon: task.isCompleted
-                      ? Icons.delete_outline_rounded
+                  icon: task.isArchived
+                      ? Icons.inventory_2_rounded
                       : Icons.archive_outlined,
-                  label: task.isCompleted ? 'Удалить' : 'В архив',
-                  color: task.isCompleted
-                      ? AppColors.warningFor(context)
-                      : AppColors.subdued(context),
-                  onTap: onDelete,
+                  label: task.isArchived ? 'В архиве' : 'В архив',
+                  color: AppColors.subdued(context),
+                  onTap: task.isArchived ? null : onArchive,
                 ),
               ],
             ),
@@ -488,52 +438,6 @@ class _CompactIconButton extends StatelessWidget {
   }
 }
 
-class _DetailChip extends StatelessWidget {
-  const _DetailChip({
-    required this.icon,
-    required this.label,
-    required this.color,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: MediaQuery.sizeOf(context).width - 96,
-      ),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(color: color.withValues(alpha: 0.24)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
     required this.icon,
@@ -545,7 +449,7 @@ class _ActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -553,16 +457,38 @@ class _ActionButton extends StatelessWidget {
       child: Tooltip(
         message: label,
         child: QDoneMaterialTapFeedback(
-          onTap: () async {
-            await TaskHaptics.tap();
-            onTap();
-          },
+          onTap: onTap == null
+              ? null
+              : () async {
+                  await TaskHaptics.tap();
+                  onTap?.call();
+                },
           semanticLabel: label,
           borderRadius: BorderRadius.circular(14),
           flashColor: color.withValues(alpha: 0.18),
           child: SizedBox(
             height: 44,
-            child: Icon(icon, size: 19, color: color),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Icon(
+                  icon,
+                  size: 18,
+                  color: color.withValues(alpha: onTap == null ? 0.45 : 1),
+                ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: color.withValues(alpha: onTap == null ? 0.45 : 1),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -570,15 +496,132 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-String _reminderLabel(Task task) {
-  final enabled = task.reminders.where((reminder) => reminder.isEnabled).length;
-  if (enabled == 0) {
-    return 'Без напоминаний';
+class _SubtaskChecklist extends StatelessWidget {
+  const _SubtaskChecklist({
+    required this.task,
+    required this.accent,
+    required this.onToggle,
+  });
+
+  final Task task;
+  final Color accent;
+  final ValueChanged<String> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final completed = task.completedSubtaskCount;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Подзадачи',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Text(
+              '$completed/${task.subtasks.length}',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: AppColors.subdued(context),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        for (var index = 0; index < task.subtasks.length; index++) ...<Widget>[
+          _SubtaskRow(
+            subtaskId: task.subtasks[index].id,
+            title: task.subtasks[index].title,
+            completed: task.subtasks[index].isCompleted,
+            accent: accent,
+            onToggle: onToggle,
+          ),
+          if (index != task.subtasks.length - 1) const SizedBox(height: 5),
+        ],
+      ],
+    );
   }
-  if (task.recurrenceRule.isEnabled || enabled == 1) {
-    return 'Напоминание включено';
+}
+
+class _SubtaskRow extends StatelessWidget {
+  const _SubtaskRow({
+    required this.subtaskId,
+    required this.title,
+    required this.completed,
+    required this.accent,
+    required this.onToggle,
+  });
+
+  final String subtaskId;
+  final String title;
+  final bool completed;
+  final Color accent;
+  final ValueChanged<String> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = completed ? AppColors.successFor(context) : accent;
+    return Semantics(
+      button: true,
+      checked: completed,
+      label: completed
+          ? 'Вернуть подзадачу: $title'
+          : 'Выполнить подзадачу: $title',
+      child: QDoneMaterialTapFeedback(
+        key: Key('subtask-$subtaskId'),
+        semanticLabel: completed
+            ? 'Вернуть подзадачу: $title'
+            : 'Выполнить подзадачу: $title',
+        onTap: () async {
+          await TaskHaptics.tap();
+          onToggle(subtaskId);
+        },
+        borderRadius: BorderRadius.circular(15),
+        flashColor: color.withValues(alpha: 0.16),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: completed ? 0.09 : 0.055),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: color.withValues(alpha: 0.16)),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                completed
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: color,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: completed
+                        ? AppColors.subdued(context)
+                        : AppColors.foreground(context),
+                    decoration: completed ? TextDecoration.lineThrough : null,
+                    decorationColor: color,
+                    fontWeight: completed ? FontWeight.w500 : FontWeight.w700,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
-  return 'Напоминаний: $enabled';
 }
 
 String _compactDateLabel(Task task, DateTime now) {
@@ -593,12 +636,6 @@ String _compactDateLabel(Task task, DateTime now) {
     -1 => 'Вчера, $time',
     _ => '${_twoDigits(due.day)}.${_twoDigits(due.month)}, $time',
   };
-}
-
-String _fullDateLabel(Task task) {
-  final due = task.dueDateTime;
-  return '${_twoDigits(due.day)}.${_twoDigits(due.month)}.${due.year} · '
-      '${_timeLabel(due)}';
 }
 
 String _timeLabel(DateTime dateTime) {

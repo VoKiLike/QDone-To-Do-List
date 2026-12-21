@@ -10,6 +10,7 @@ import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart';
 
@@ -188,6 +189,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     TaskCategory? category,
     RecurrenceRule recurrenceRule = const RecurrenceRule(),
     List<DateTime> reminderTimes = const <DateTime>[],
+    List<TaskSubtask> subtasks = const <TaskSubtask>[],
   }) {
     return _mutate(
       () => _mutations.addTask(
@@ -200,6 +202,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
         category: category ?? QDoneCategories.personal,
         recurrenceRule: recurrenceRule,
         reminderTimes: reminderTimes,
+        subtasks: subtasks,
       ),
     );
   }
@@ -219,6 +222,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     required TaskCategory category,
     required RecurrenceRule recurrenceRule,
     required List<DateTime> reminderTimes,
+    required List<TaskSubtask> subtasks,
   }) {
     return _mutate(
       () => _mutations.editTask(
@@ -232,6 +236,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
         category: category,
         recurrenceRule: recurrenceRule,
         reminderTimes: reminderTimes,
+        subtasks: subtasks,
       ),
     );
   }
@@ -250,12 +255,16 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     await _mutations.cancelAllNotifications();
   }
 
-  Future<void> snooze(Task task, Duration duration) {
-    return _mutate(() => _mutations.snooze(task, duration));
-  }
-
-  Future<void> reschedule(Task task, DateTime dateTime) {
-    return _mutate(() => _mutations.reschedule(task, dateTime));
+  Future<void> toggleSubtask(Task task, String subtaskId) async {
+    try {
+      final updated = await _mutations.toggleSubtask(task, subtaskId);
+      final current = state.valueOrNull;
+      if (updated != null && current != null) {
+        state = AsyncValue.data(current.replaceTask(updated.effectiveStatus()));
+      }
+    } catch (error, stackTrace) {
+      state = AsyncValue.error(error, stackTrace);
+    }
   }
 
   List<Task> _withEffectiveStatus(List<Task> tasks) {
@@ -283,6 +292,21 @@ class TasksFeedState {
   ) {
     return TasksFeedState(
       sections: <TaskSectionKind, TaskSectionFeed>{...sections, kind: section},
+      counts: counts,
+      dailySummary: dailySummary,
+    );
+  }
+
+  TasksFeedState replaceTask(Task task) {
+    return TasksFeedState(
+      sections: <TaskSectionKind, TaskSectionFeed>{
+        for (final entry in sections.entries)
+          entry.key: entry.value.copyWith(
+            tasks: entry.value.tasks
+                .map((existing) => existing.id == task.id ? task : existing)
+                .toList(),
+          ),
+      },
       counts: counts,
       dailySummary: dailySummary,
     );

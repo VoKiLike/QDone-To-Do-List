@@ -897,6 +897,425 @@ class ReminderRecordsCompanion extends UpdateCompanion<ReminderRecord> {
   }
 }
 
+class $TaskSubtaskRecordsTable extends TaskSubtaskRecords
+    with TableInfo<$TaskSubtaskRecordsTable, TaskSubtaskRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TaskSubtaskRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _taskIdMeta = const VerificationMeta('taskId');
+  @override
+  late final GeneratedColumn<String> taskId = GeneratedColumn<String>(
+    'task_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isCompletedMeta = const VerificationMeta(
+    'isCompleted',
+  );
+  @override
+  late final GeneratedColumn<bool> isCompleted = GeneratedColumn<bool>(
+    'is_completed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_completed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _completedAtMeta = const VerificationMeta(
+    'completedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+    'completed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    taskId,
+    title,
+    position,
+    isCompleted,
+    completedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'task_subtask_records';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TaskSubtaskRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('task_id')) {
+      context.handle(
+        _taskIdMeta,
+        taskId.isAcceptableOrUnknown(data['task_id']!, _taskIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_taskIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_positionMeta);
+    }
+    if (data.containsKey('is_completed')) {
+      context.handle(
+        _isCompletedMeta,
+        isCompleted.isAcceptableOrUnknown(
+          data['is_completed']!,
+          _isCompletedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+        _completedAtMeta,
+        completedAt.isAcceptableOrUnknown(
+          data['completed_at']!,
+          _completedAtMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TaskSubtaskRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TaskSubtaskRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      taskId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}task_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position'],
+      )!,
+      isCompleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_completed'],
+      )!,
+      completedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completed_at'],
+      ),
+    );
+  }
+
+  @override
+  $TaskSubtaskRecordsTable createAlias(String alias) {
+    return $TaskSubtaskRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class TaskSubtaskRecord extends DataClass
+    implements Insertable<TaskSubtaskRecord> {
+  final String id;
+  final String taskId;
+  final String title;
+  final int position;
+  final bool isCompleted;
+  final DateTime? completedAt;
+  const TaskSubtaskRecord({
+    required this.id,
+    required this.taskId,
+    required this.title,
+    required this.position,
+    required this.isCompleted,
+    this.completedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['task_id'] = Variable<String>(taskId);
+    map['title'] = Variable<String>(title);
+    map['position'] = Variable<int>(position);
+    map['is_completed'] = Variable<bool>(isCompleted);
+    if (!nullToAbsent || completedAt != null) {
+      map['completed_at'] = Variable<DateTime>(completedAt);
+    }
+    return map;
+  }
+
+  TaskSubtaskRecordsCompanion toCompanion(bool nullToAbsent) {
+    return TaskSubtaskRecordsCompanion(
+      id: Value(id),
+      taskId: Value(taskId),
+      title: Value(title),
+      position: Value(position),
+      isCompleted: Value(isCompleted),
+      completedAt: completedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completedAt),
+    );
+  }
+
+  factory TaskSubtaskRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TaskSubtaskRecord(
+      id: serializer.fromJson<String>(json['id']),
+      taskId: serializer.fromJson<String>(json['taskId']),
+      title: serializer.fromJson<String>(json['title']),
+      position: serializer.fromJson<int>(json['position']),
+      isCompleted: serializer.fromJson<bool>(json['isCompleted']),
+      completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'taskId': serializer.toJson<String>(taskId),
+      'title': serializer.toJson<String>(title),
+      'position': serializer.toJson<int>(position),
+      'isCompleted': serializer.toJson<bool>(isCompleted),
+      'completedAt': serializer.toJson<DateTime?>(completedAt),
+    };
+  }
+
+  TaskSubtaskRecord copyWith({
+    String? id,
+    String? taskId,
+    String? title,
+    int? position,
+    bool? isCompleted,
+    Value<DateTime?> completedAt = const Value.absent(),
+  }) => TaskSubtaskRecord(
+    id: id ?? this.id,
+    taskId: taskId ?? this.taskId,
+    title: title ?? this.title,
+    position: position ?? this.position,
+    isCompleted: isCompleted ?? this.isCompleted,
+    completedAt: completedAt.present ? completedAt.value : this.completedAt,
+  );
+  TaskSubtaskRecord copyWithCompanion(TaskSubtaskRecordsCompanion data) {
+    return TaskSubtaskRecord(
+      id: data.id.present ? data.id.value : this.id,
+      taskId: data.taskId.present ? data.taskId.value : this.taskId,
+      title: data.title.present ? data.title.value : this.title,
+      position: data.position.present ? data.position.value : this.position,
+      isCompleted: data.isCompleted.present
+          ? data.isCompleted.value
+          : this.isCompleted,
+      completedAt: data.completedAt.present
+          ? data.completedAt.value
+          : this.completedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TaskSubtaskRecord(')
+          ..write('id: $id, ')
+          ..write('taskId: $taskId, ')
+          ..write('title: $title, ')
+          ..write('position: $position, ')
+          ..write('isCompleted: $isCompleted, ')
+          ..write('completedAt: $completedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, taskId, title, position, isCompleted, completedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TaskSubtaskRecord &&
+          other.id == this.id &&
+          other.taskId == this.taskId &&
+          other.title == this.title &&
+          other.position == this.position &&
+          other.isCompleted == this.isCompleted &&
+          other.completedAt == this.completedAt);
+}
+
+class TaskSubtaskRecordsCompanion extends UpdateCompanion<TaskSubtaskRecord> {
+  final Value<String> id;
+  final Value<String> taskId;
+  final Value<String> title;
+  final Value<int> position;
+  final Value<bool> isCompleted;
+  final Value<DateTime?> completedAt;
+  final Value<int> rowid;
+  const TaskSubtaskRecordsCompanion({
+    this.id = const Value.absent(),
+    this.taskId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.position = const Value.absent(),
+    this.isCompleted = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TaskSubtaskRecordsCompanion.insert({
+    required String id,
+    required String taskId,
+    required String title,
+    required int position,
+    this.isCompleted = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       taskId = Value(taskId),
+       title = Value(title),
+       position = Value(position);
+  static Insertable<TaskSubtaskRecord> custom({
+    Expression<String>? id,
+    Expression<String>? taskId,
+    Expression<String>? title,
+    Expression<int>? position,
+    Expression<bool>? isCompleted,
+    Expression<DateTime>? completedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (taskId != null) 'task_id': taskId,
+      if (title != null) 'title': title,
+      if (position != null) 'position': position,
+      if (isCompleted != null) 'is_completed': isCompleted,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TaskSubtaskRecordsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? taskId,
+    Value<String>? title,
+    Value<int>? position,
+    Value<bool>? isCompleted,
+    Value<DateTime?>? completedAt,
+    Value<int>? rowid,
+  }) {
+    return TaskSubtaskRecordsCompanion(
+      id: id ?? this.id,
+      taskId: taskId ?? this.taskId,
+      title: title ?? this.title,
+      position: position ?? this.position,
+      isCompleted: isCompleted ?? this.isCompleted,
+      completedAt: completedAt ?? this.completedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (taskId.present) {
+      map['task_id'] = Variable<String>(taskId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (isCompleted.present) {
+      map['is_completed'] = Variable<bool>(isCompleted.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TaskSubtaskRecordsCompanion(')
+          ..write('id: $id, ')
+          ..write('taskId: $taskId, ')
+          ..write('title: $title, ')
+          ..write('position: $position, ')
+          ..write('isCompleted: $isCompleted, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $NotificationScheduleRecordsTable extends NotificationScheduleRecords
     with
         TableInfo<
@@ -1551,6 +1970,8 @@ abstract class _$QDoneDatabase extends GeneratedDatabase {
   late final $ReminderRecordsTable reminderRecords = $ReminderRecordsTable(
     this,
   );
+  late final $TaskSubtaskRecordsTable taskSubtaskRecords =
+      $TaskSubtaskRecordsTable(this);
   late final $NotificationScheduleRecordsTable notificationScheduleRecords =
       $NotificationScheduleRecordsTable(this);
   late final $MetadataRecordsTable metadataRecords = $MetadataRecordsTable(
@@ -1563,6 +1984,7 @@ abstract class _$QDoneDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     taskRecords,
     reminderRecords,
+    taskSubtaskRecords,
     notificationScheduleRecords,
     metadataRecords,
   ];
@@ -2041,6 +2463,242 @@ typedef $$ReminderRecordsTableProcessedTableManager =
       ReminderRecord,
       PrefetchHooks Function()
     >;
+typedef $$TaskSubtaskRecordsTableCreateCompanionBuilder =
+    TaskSubtaskRecordsCompanion Function({
+      required String id,
+      required String taskId,
+      required String title,
+      required int position,
+      Value<bool> isCompleted,
+      Value<DateTime?> completedAt,
+      Value<int> rowid,
+    });
+typedef $$TaskSubtaskRecordsTableUpdateCompanionBuilder =
+    TaskSubtaskRecordsCompanion Function({
+      Value<String> id,
+      Value<String> taskId,
+      Value<String> title,
+      Value<int> position,
+      Value<bool> isCompleted,
+      Value<DateTime?> completedAt,
+      Value<int> rowid,
+    });
+
+class $$TaskSubtaskRecordsTableFilterComposer
+    extends Composer<_$QDoneDatabase, $TaskSubtaskRecordsTable> {
+  $$TaskSubtaskRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get taskId => $composableBuilder(
+    column: $table.taskId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TaskSubtaskRecordsTableOrderingComposer
+    extends Composer<_$QDoneDatabase, $TaskSubtaskRecordsTable> {
+  $$TaskSubtaskRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get taskId => $composableBuilder(
+    column: $table.taskId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TaskSubtaskRecordsTableAnnotationComposer
+    extends Composer<_$QDoneDatabase, $TaskSubtaskRecordsTable> {
+  $$TaskSubtaskRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get taskId =>
+      $composableBuilder(column: $table.taskId, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<bool> get isCompleted => $composableBuilder(
+    column: $table.isCompleted,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$TaskSubtaskRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$QDoneDatabase,
+          $TaskSubtaskRecordsTable,
+          TaskSubtaskRecord,
+          $$TaskSubtaskRecordsTableFilterComposer,
+          $$TaskSubtaskRecordsTableOrderingComposer,
+          $$TaskSubtaskRecordsTableAnnotationComposer,
+          $$TaskSubtaskRecordsTableCreateCompanionBuilder,
+          $$TaskSubtaskRecordsTableUpdateCompanionBuilder,
+          (
+            TaskSubtaskRecord,
+            BaseReferences<
+              _$QDoneDatabase,
+              $TaskSubtaskRecordsTable,
+              TaskSubtaskRecord
+            >,
+          ),
+          TaskSubtaskRecord,
+          PrefetchHooks Function()
+        > {
+  $$TaskSubtaskRecordsTableTableManager(
+    _$QDoneDatabase db,
+    $TaskSubtaskRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TaskSubtaskRecordsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TaskSubtaskRecordsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TaskSubtaskRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> taskId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<bool> isCompleted = const Value.absent(),
+                Value<DateTime?> completedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TaskSubtaskRecordsCompanion(
+                id: id,
+                taskId: taskId,
+                title: title,
+                position: position,
+                isCompleted: isCompleted,
+                completedAt: completedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String taskId,
+                required String title,
+                required int position,
+                Value<bool> isCompleted = const Value.absent(),
+                Value<DateTime?> completedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TaskSubtaskRecordsCompanion.insert(
+                id: id,
+                taskId: taskId,
+                title: title,
+                position: position,
+                isCompleted: isCompleted,
+                completedAt: completedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TaskSubtaskRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$QDoneDatabase,
+      $TaskSubtaskRecordsTable,
+      TaskSubtaskRecord,
+      $$TaskSubtaskRecordsTableFilterComposer,
+      $$TaskSubtaskRecordsTableOrderingComposer,
+      $$TaskSubtaskRecordsTableAnnotationComposer,
+      $$TaskSubtaskRecordsTableCreateCompanionBuilder,
+      $$TaskSubtaskRecordsTableUpdateCompanionBuilder,
+      (
+        TaskSubtaskRecord,
+        BaseReferences<
+          _$QDoneDatabase,
+          $TaskSubtaskRecordsTable,
+          TaskSubtaskRecord
+        >,
+      ),
+      TaskSubtaskRecord,
+      PrefetchHooks Function()
+    >;
 typedef $$NotificationScheduleRecordsTableCreateCompanionBuilder =
     NotificationScheduleRecordsCompanion Function({
       Value<int> notificationId,
@@ -2440,6 +3098,8 @@ class $QDoneDatabaseManager {
       $$TaskRecordsTableTableManager(_db, _db.taskRecords);
   $$ReminderRecordsTableTableManager get reminderRecords =>
       $$ReminderRecordsTableTableManager(_db, _db.reminderRecords);
+  $$TaskSubtaskRecordsTableTableManager get taskSubtaskRecords =>
+      $$TaskSubtaskRecordsTableTableManager(_db, _db.taskSubtaskRecords);
   $$NotificationScheduleRecordsTableTableManager
   get notificationScheduleRecords =>
       $$NotificationScheduleRecordsTableTableManager(

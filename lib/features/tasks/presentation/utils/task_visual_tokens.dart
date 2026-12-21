@@ -13,7 +13,7 @@ class TaskVisualTokens {
     if (task.status == TaskStatus.completed) {
       return TaskStatus.completed;
     }
-    if (task.dueDateTime.isBefore(now ?? DateTime.now())) {
+    if (task.isOverdueAt(now ?? DateTime.now())) {
       return TaskStatus.overdue;
     }
     return TaskStatus.active;

@@ -382,57 +382,18 @@ class _FocusActions extends ConsumerWidget {
       );
     }
 
-    return Column(
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: NeonActionButton(
-                onPressed: () async {
-                  await TaskHaptics.tap();
-                  await ref
-                      .read(tasksControllerProvider.notifier)
-                      .complete(task);
-                  if (context.mounted) {
-                    context.go('/tasks');
-                  }
-                },
-                icon: const Icon(Icons.done_rounded),
-                style: NeonControlStyle.primary,
-                fullWidth: true,
-                label: const Text('Готово'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: NeonActionButton(
-                onPressed: () async {
-                  await TaskHaptics.tap();
-                  await ref
-                      .read(tasksControllerProvider.notifier)
-                      .snooze(task, const Duration(minutes: 15));
-                },
-                icon: const Icon(Icons.snooze_rounded),
-                fullWidth: true,
-                label: const Text('15 мин.'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        NeonActionButton(
-          onPressed: () async {
-            await TaskHaptics.tap();
-            await ref
-                .read(tasksControllerProvider.notifier)
-                .snooze(task, const Duration(days: 1));
-          },
-          icon: const Icon(Icons.wb_sunny_rounded),
-          style: NeonControlStyle.quiet,
-          fullWidth: true,
-          label: const Text('Завтра утром'),
-        ),
-      ],
+    return NeonActionButton(
+      onPressed: () async {
+        await TaskHaptics.tap();
+        await ref.read(tasksControllerProvider.notifier).complete(task);
+        if (context.mounted) {
+          context.go('/tasks');
+        }
+      },
+      icon: const Icon(Icons.done_rounded),
+      style: NeonControlStyle.primary,
+      fullWidth: true,
+      label: const Text('Готово'),
     );
   }
 }

@@ -57,9 +57,13 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
       repository: taskRepository,
       notificationScheduler: scheduler,
     ).toggleFromWidget(taskId);
+    final settings = await settingsRepository.read();
     await const HomeWidgetSyncService().sync(
-      tasks: await taskRepository.readForDay(DateTime.now()),
-      settings: await settingsRepository.read(),
+      tasks: await taskRepository.readForWidget(
+        DateTime.now(),
+        limit: settings.widgetTaskLimit * 2,
+      ),
+      settings: settings,
     );
   } finally {
     await database.close();

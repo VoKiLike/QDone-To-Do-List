@@ -27,7 +27,6 @@ class TaskFormModal {
           initialTask: task,
           initialDate: initialDate,
           initialTime: initialTime,
-          defaultReminderMinutes: settings.defaultReminderMinutes,
           notificationsEnabled: settings.notificationsEnabled,
           onSubmit: (value) async {
             final controller = ref.read(tasksControllerProvider.notifier);
@@ -42,6 +41,7 @@ class TaskFormModal {
                 energyLevel: value.energyLevel,
                 recurrenceRule: value.recurrenceRule,
                 reminderTimes: value.reminderTimes,
+                subtasks: value.subtasks,
               );
             } else {
               await controller.editTask(
@@ -55,6 +55,7 @@ class TaskFormModal {
                 energyLevel: value.energyLevel,
                 recurrenceRule: value.recurrenceRule,
                 reminderTimes: value.reminderTimes,
+                subtasks: value.subtasks,
               );
             }
           },

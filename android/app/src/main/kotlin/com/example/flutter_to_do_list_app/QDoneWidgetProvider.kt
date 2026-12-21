@@ -95,9 +95,14 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             }
             val row = RemoteViews(context.packageName, layout)
             val done = item.isCompleted
+            val overdue = !done &&
+                item.overdueAtMillis?.let { System.currentTimeMillis() >= it } == true
             val taskId = item.id
 
-            row.setTextViewText(R.id.widget_task_time, item.time)
+            row.setTextViewText(
+                R.id.widget_task_time,
+                if (overdue) "\u041F\u0440\u043E\u0441\u0440." else item.time
+            )
             row.setTextViewText(R.id.widget_task_category, item.category)
             row.setTextViewText(R.id.widget_task_title, item.title)
             row.setTextViewText(
@@ -109,7 +114,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 R.id.widget_task_time,
                 when {
                     done -> palette.success
-                    item.status == STATUS_OVERDUE -> palette.warning
+                    overdue || item.status == STATUS_OVERDUE -> palette.warning
                     else -> palette.primary
                 }
             )
@@ -296,6 +301,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val category: String,
         val status: String,
         val isCompleted: Boolean,
+        val overdueAtMillis: Long?,
         val canToggle: Boolean = true
     ) {
         companion object {
@@ -311,6 +317,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                         "isCompleted",
                         status == STATUS_COMPLETED || status == STATUS_ARCHIVED
                     ),
+                    overdueAtMillis = json.optLong("overdueAtMillis", 0L)
+                        .takeIf { it > 0L },
                     canToggle = json.optBoolean("canToggle", true)
                 )
             }

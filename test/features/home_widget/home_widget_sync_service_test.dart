@@ -6,6 +6,7 @@ import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 
 void main() {
   test('widget payload respects task limit and completed visibility', () {
@@ -125,6 +126,58 @@ void main() {
     expect(payload.tasks.single.id, 'recurring');
     expect(payload.tasks.single.isCompleted, isTrue);
     expect(payload.tasks.single.canToggle, isFalse);
+  });
+
+  test('widget payload never exposes task subtasks', () {
+    const service = HomeWidgetSyncService();
+    final task =
+        _task(
+          id: 'private-checklist',
+          title: 'Private checklist',
+          date: _today(),
+        ).copyWith(
+          subtasks: const <TaskSubtask>[
+            TaskSubtask(id: 'step-1', title: 'Hidden from widget'),
+          ],
+        );
+
+    final payload = service.buildWidgetPayload(
+      tasks: <Task>[task],
+      settings: const UserSettings(widgetTaskLimit: 5),
+    );
+
+    expect(payload.tasks.single.toJson(), isNot(contains('subtasks')));
+    expect(payload.tasks.single.toJson().toString(), isNot(contains('Hidden')));
+  });
+
+  test('task stays active until midnight and becomes overdue after it', () {
+    const service = HomeWidgetSyncService();
+    final task = _task(
+      id: 'day-boundary',
+      title: 'Day boundary',
+      date: DateTime(2026, 6, 11),
+    );
+    const settings = UserSettings(widgetTaskLimit: 5);
+
+    final beforeMidnight = service.buildWidgetPayload(
+      tasks: <Task>[task],
+      settings: settings,
+      now: DateTime(2026, 6, 11, 23, 59, 59),
+    );
+    final afterMidnight = service.buildWidgetPayload(
+      tasks: <Task>[task],
+      settings: settings,
+      now: DateTime(2026, 6, 12),
+    );
+
+    expect(beforeMidnight.tasks.single.status, TaskStatus.active.name);
+    expect(beforeMidnight.tasks.single.time, '09:00');
+    expect(afterMidnight.tasks.single.status, TaskStatus.overdue.name);
+    expect(afterMidnight.tasks.single.time, 'Проср.');
+    expect(
+      beforeMidnight.tasks.single.toJson()['overdueAtMillis'],
+      DateTime(2026, 6, 12).millisecondsSinceEpoch,
+    );
   });
 }
 

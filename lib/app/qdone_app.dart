@@ -32,11 +32,13 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   bool _homeWidgetSyncQueued = false;
   bool _startupReleased = false;
   bool _homeWidgetSyncPending = false;
+  Timer? _dayBoundaryTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scheduleDayBoundaryRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(
         ref
@@ -49,6 +51,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
 
   @override
   void dispose() {
+    _dayBoundaryTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -56,6 +59,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _scheduleDayBoundaryRefresh();
       unawaited(_reloadExternalState());
     }
   }
@@ -107,15 +111,30 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
     }
   }
 
-  Future<void> _reloadExternalState() async {
+  Future<void> _reloadExternalState({bool force = false}) async {
     final now = DateTime.now();
     final lastReload = _lastExternalReloadAt;
-    if (lastReload != null && now.difference(lastReload).inSeconds < 2) {
+    if (!force &&
+        lastReload != null &&
+        now.difference(lastReload).inSeconds < 2) {
       return;
     }
     _lastExternalReloadAt = now;
     await ref.read(settingsControllerProvider.notifier).reloadExternal();
     await ref.read(tasksControllerProvider.notifier).reloadExternal();
+  }
+
+  void _scheduleDayBoundaryRefresh() {
+    _dayBoundaryTimer?.cancel();
+    final now = DateTime.now();
+    final nextDay = DateTime(now.year, now.month, now.day + 1);
+    _dayBoundaryTimer = Timer(nextDay.difference(now), () {
+      unawaited(
+        _reloadExternalState(
+          force: true,
+        ).whenComplete(_scheduleDayBoundaryRefresh),
+      );
+    });
   }
 
   void _syncHomeWidget(WidgetRef ref) {
@@ -143,7 +162,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
     try {
       final tasks = await ref
           .read(taskRepositoryProvider)
-          .readForDay(DateTime.now());
+          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
       final fingerprint = _homeWidgetFingerprint(tasks, settings);
       if (fingerprint != _lastHomeWidgetFingerprint) {
         _lastHomeWidgetFingerprint = fingerprint;
@@ -172,7 +191,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
           (task) =>
               '${task.id}:${task.title}:${task.time}:${task.category}:'
               '${task.status}:${task.priority}:${task.isCompleted}:'
-              '${task.canToggle}',
+              '${task.overdueAtMillis}:${task.canToggle}',
         )
         .join('|');
     return '${settings.widgetTaskLimit}:${settings.widgetShowsCompleted}:'

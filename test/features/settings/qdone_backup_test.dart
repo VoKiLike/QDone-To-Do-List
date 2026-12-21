@@ -6,6 +6,7 @@ import 'package:qdone/features/settings/domain/qdone_backup.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 
 void main() {
   test('decodes version 1 backup with settings and legacy fields', () {
@@ -62,6 +63,33 @@ void main() {
     });
 
     expect(() => QDoneBackup.decode(raw), throwsFormatException);
+  });
+
+  test('round-trips subtasks and accepts old backups without them', () {
+    final task = _task().copyWith(
+      subtasks: const <TaskSubtask>[
+        TaskSubtask(
+          id: 'step-1',
+          title: 'Подготовить материалы',
+          isCompleted: true,
+        ),
+      ],
+    );
+    final encoded = QDoneBackup.encode(
+      tasks: <Task>[task],
+      settings: const UserSettings(),
+    );
+
+    final current = QDoneBackup.decode(encoded);
+    final legacy = QDoneBackup.decode(
+      jsonEncode(<String, Object>{
+        'schemaVersion': 2,
+        'tasks': <Object>[_task().toJson()..remove('subtasks')],
+      }),
+    );
+
+    expect(current.tasks.single.subtasks.single.isCompleted, isTrue);
+    expect(legacy.tasks.single.subtasks, isEmpty);
   });
 }
 

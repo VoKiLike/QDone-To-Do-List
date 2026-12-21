@@ -6,18 +6,42 @@ import 'package:qdone/core/widgets/glass_panel.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_brand_text.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
-import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
+import 'package:qdone/features/tasks/presentation/widgets/daily_achievement_overlay.dart';
 import 'package:qdone/features/tasks/presentation/widgets/daily_pulse_card.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_section.dart';
+import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 
-class TasksPage extends ConsumerWidget {
+class TasksPage extends ConsumerStatefulWidget {
   const TasksPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TasksPage> createState() => _TasksPageState();
+}
+
+class _TasksPageState extends ConsumerState<TasksPage> {
+  final ScrollController _scrollController = ScrollController();
+  DateTime? _observedDay;
+  int? _lastCompleted;
+  int _lastExtraCompleted = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    QDoneScrollCoordinator.instance.attach(1, _scrollController);
+  }
+
+  @override
+  void dispose() {
+    QDoneScrollCoordinator.instance.detach(1, _scrollController);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final tasksState = ref.watch(tasksControllerProvider);
     final strings = QDoneLocalizations.of(context);
     return Scaffold(
@@ -29,15 +53,17 @@ class TasksPage extends ConsumerWidget {
           onRetry: () => ref.read(tasksControllerProvider.notifier).load(),
         ),
         data: (feed) {
+          _observeDailyAchievement(feed.dailySummary);
           final controller = ref.read(tasksControllerProvider.notifier);
           return RefreshIndicator(
             onRefresh: controller.load,
             child: CustomScrollView(
               key: const PageStorageKey<String>('tasks-scroll'),
+              controller: _scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 112),
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 140),
                   sliver: SliverMainAxisGroup(
                     slivers: <Widget>[
                       SliverToBoxAdapter(
@@ -59,7 +85,6 @@ class TasksPage extends ConsumerWidget {
                         icon: Icons.error_outline_rounded,
                         accent: AppColors.warningFor(context),
                         initiallyExpanded: true,
-                        snoozeDuration: const Duration(minutes: 15),
                       ),
                       _gap(14),
                       _section(
@@ -71,7 +96,6 @@ class TasksPage extends ConsumerWidget {
                         icon: Icons.radio_button_checked_rounded,
                         accent: AppColors.primaryFor(context),
                         initiallyExpanded: true,
-                        snoozeDuration: const Duration(hours: 1),
                       ),
                       _gap(14),
                       _section(
@@ -83,7 +107,6 @@ class TasksPage extends ConsumerWidget {
                         icon: Icons.schedule_rounded,
                         accent: AppColors.secondaryFor(context),
                         initiallyExpanded: false,
-                        snoozeDuration: const Duration(hours: 1),
                       ),
                       _gap(14),
                       _section(
@@ -95,7 +118,6 @@ class TasksPage extends ConsumerWidget {
                         icon: Icons.check_circle_outline_rounded,
                         accent: AppColors.subdued(context),
                         initiallyExpanded: false,
-                        snoozeDuration: const Duration(hours: 1),
                       ),
                     ],
                   ),
@@ -108,6 +130,35 @@ class TasksPage extends ConsumerWidget {
     );
   }
 
+  void _observeDailyAchievement(TaskDailySummary summary) {
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day);
+    if (_observedDay != day || _lastCompleted == null) {
+      _observedDay = day;
+      _lastCompleted = summary.completed;
+      _lastExtraCompleted = summary.extraCompleted;
+      return;
+    }
+    final completedIncreased = summary.completed > _lastCompleted!;
+    final extraIncreased = summary.extraCompleted > _lastExtraCompleted;
+    _lastCompleted = summary.completed;
+    _lastExtraCompleted = summary.extraCompleted;
+    if (!completedIncreased && !extraIncreased) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      showDailyAchievementOverlay(
+        context,
+        completed: summary.completed,
+        planned: summary.plannedTotal,
+        extraCompleted: summary.extraCompleted,
+      );
+    });
+  }
+
   Widget _section(
     BuildContext context,
     WidgetRef ref, {
@@ -117,7 +168,6 @@ class TasksPage extends ConsumerWidget {
     required IconData icon,
     required Color accent,
     required bool initiallyExpanded,
-    required Duration snoozeDuration,
   }) {
     final section = feed.section(kind);
     final controller = ref.read(tasksControllerProvider.notifier);
@@ -135,10 +185,9 @@ class TasksPage extends ConsumerWidget {
       onLoadMore: () => controller.loadMore(kind),
       onDone: completed ? controller.restore : controller.complete,
       onRestore: controller.restore,
-      onDelete: completed ? controller.delete : controller.archive,
-      onSnooze: (task) => controller.snooze(task, snoozeDuration),
-      onReschedule: (task) => _rescheduleTask(context, ref, task: task),
+      onArchive: controller.archive,
       onEdit: (task) => TaskFormModal.show(context, ref, task: task),
+      onToggleSubtask: controller.toggleSubtask,
     );
   }
 }
@@ -174,7 +223,7 @@ class _TasksLoadingState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 112),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 140),
       children: <Widget>[
         const _Header(),
         const SizedBox(height: 16),
@@ -248,35 +297,4 @@ class _ErrorState extends StatelessWidget {
       ),
     );
   }
-}
-
-Future<void> _rescheduleTask(
-  BuildContext context,
-  WidgetRef ref, {
-  required Task task,
-}) async {
-  final date = await showDatePicker(
-    context: context,
-    useRootNavigator: true,
-    initialDate: task.dueDate,
-    firstDate: DateTime.now().subtract(const Duration(days: 365)),
-    lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
-  );
-  if (date == null || !context.mounted) {
-    return;
-  }
-  final time = await showTimePicker(
-    context: context,
-    useRootNavigator: true,
-    initialTime: task.dueTime,
-  );
-  if (time == null || !context.mounted) {
-    return;
-  }
-  await ref
-      .read(tasksControllerProvider.notifier)
-      .reschedule(
-        task,
-        DateTime(date.year, date.month, date.day, time.hour, time.minute),
-      );
 }
