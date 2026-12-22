@@ -23,6 +23,9 @@ class TaskFormSheet extends StatefulWidget {
   const TaskFormSheet({
     super.key,
     this.initialTask,
+    this.initialTitle,
+    this.initialDescription,
+    this.initialSubtasks = const [],
     this.initialDate,
     this.initialTime,
     this.defaultReminderMinutes = 15,
@@ -32,6 +35,9 @@ class TaskFormSheet extends StatefulWidget {
   });
 
   final Task? initialTask;
+  final String? initialTitle;
+  final String? initialDescription;
+  final List<TaskSubtask> initialSubtasks;
   final DateTime? initialDate;
   final TimeOfDay? initialTime;
   final int defaultReminderMinutes;
@@ -82,10 +88,12 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     WidgetsBinding.instance.addObserver(this);
     final task = widget.initialTask;
     final proposed = DateTime.now().add(const Duration(minutes: 30));
-    _subtasks = [...?task?.subtasks];
-    _titleController = TextEditingController(text: task?.title ?? '');
+    _subtasks = [...(task?.subtasks ?? widget.initialSubtasks)];
+    _titleController = TextEditingController(
+      text: task?.title ?? widget.initialTitle ?? '',
+    );
     _descriptionController = TextEditingController(
-      text: task?.description ?? '',
+      text: task?.description ?? widget.initialDescription ?? '',
     );
     _date = task?.dueDate ?? widget.initialDate ?? proposed;
     _time =
