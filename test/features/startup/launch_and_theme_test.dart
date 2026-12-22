@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
 import 'package:qdone/app/qdone_app.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
@@ -204,14 +206,94 @@ void main() {
       expect(appRouter.state.uri.path, '/tasks');
       // In landscape the task row can be lazily built below the day plan.
       if (find.text('Подготовить макет').evaluate().isEmpty) {
-        await tester.scrollUntilVisible(find.text('Подготовить макет'), 160,
-          scrollable: find.byType(Scrollable).first);
+        await tester.scrollUntilVisible(
+          find.text('Подготовить макет'),
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
       }
       expect(find.text('Подготовить макет'), findsAtLeastNWidgets(1));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       container.dispose();
+    },
+  );
+  testWidgets(
+    'classic switch and ambient choice survive a restart and navigate both menus',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final prefs = await _prefs();
+      var container = _container(prefs);
+      final capture = GlobalKey();
+      final dir = Platform.environment['QDONE_SCREENSHOT_DIR'];
+      Future<void> start(String route) async {
+        appRouter.go(route);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: RepaintBoundary(key: capture, child: const QDoneApp()),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      Future<void> pick(String name) async {
+        final chip = find.widgetWithText(ChoiceChip, name);
+        await tester.scrollUntilVisible(
+          chip,
+          155,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(chip);
+        await tester.pump();
+        await tester.tap(chip);
+        await _settle(tester);
+        expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      }
+
+      Future<void> stop() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        container.dispose();
+      }
+
+      await start('/menu/customization');
+      await pick('Классический');
+      await pick('Течения');
+      final settings = container.read(settingsControllerProvider).requireValue;
+      expect(settings.interfaceStyle, InterfaceStyle.classic);
+      expect(settings.ambientBackgroundStyle, AmbientBackgroundStyle.currents);
+      await stop();
+      container = _container(prefs);
+      await start('/menu');
+      expect(tester.element(find.text('Кастомизация')).isClassicQDone, isTrue);
+      expect(
+        tester.element(find.text('Кастомизация')).qdoneAmbientBackground,
+        AmbientBackgroundStyle.currents,
+      );
+      expect(find.text('Выберите палитру интерфейса'), findsOneWidget);
+      await _capture(tester, capture, dir, 'classic-menu');
+      await tester.ensureVisible(find.text('Кастомизация'));
+      await tester.tap(find.text('Кастомизация'));
+      await _settle(tester);
+      await pick('Новый');
+      expect(
+        container
+            .read(settingsControllerProvider)
+            .requireValue
+            .ambientBackgroundStyle,
+        AmbientBackgroundStyle.currents,
+      );
+      appRouter.go('/menu');
+      await _settle(tester);
+      expect(tester.element(find.text('Кастомизация')).isClassicQDone, isFalse);
+      expect(find.text('Выберите палитру интерфейса'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await stop();
     },
   );
   testWidgets('narrow Settings wraps theme labels at large system font size', (

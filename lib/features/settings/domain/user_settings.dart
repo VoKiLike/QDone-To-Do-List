@@ -1,5 +1,23 @@
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 
+/// Visual presentation only: both modes read and write the very same tasks.
+enum InterfaceStyle {
+  modern('Новый'),
+  classic('Классический');
+
+  const InterfaceStyle(this.label);
+  final String label;
+}
+
+enum AmbientBackgroundStyle {
+  grid('Сетка'),
+  aurora('Сияние'),
+  currents('Течения');
+
+  const AmbientBackgroundStyle(this.label);
+  final String label;
+}
+
 enum DockStyle {
   liquid('Волна'),
   rail('Линия'),
@@ -13,6 +31,8 @@ enum DockStyle {
 class UserSettings {
   const UserSettings({
     this.dockStyle = DockStyle.liquid,
+    this.interfaceStyle = InterfaceStyle.modern,
+    this.ambientBackgroundStyle = AmbientBackgroundStyle.grid,
     this.themeMode = AppThemeMode.dark,
     this.languageCode = 'ru',
     this.notificationsEnabled = true,
@@ -30,6 +50,8 @@ class UserSettings {
     this.startupUseCustomBackground = false,
   });
 
+  final InterfaceStyle interfaceStyle;
+  final AmbientBackgroundStyle ambientBackgroundStyle;
   final DockStyle dockStyle;
   final AppThemeMode themeMode;
   final String languageCode;
@@ -50,6 +72,8 @@ class UserSettings {
   UserSettings copyWith({
     AppThemeMode? themeMode,
     DockStyle? dockStyle,
+    InterfaceStyle? interfaceStyle,
+    AmbientBackgroundStyle? ambientBackgroundStyle,
     String? languageCode,
     bool? notificationsEnabled,
     int? defaultReminderMinutes,
@@ -68,6 +92,9 @@ class UserSettings {
   }) {
     return UserSettings(
       dockStyle: dockStyle ?? this.dockStyle,
+      interfaceStyle: interfaceStyle ?? this.interfaceStyle,
+      ambientBackgroundStyle:
+          ambientBackgroundStyle ?? this.ambientBackgroundStyle,
       themeMode: themeMode ?? this.themeMode,
       languageCode: languageCode ?? this.languageCode,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -95,6 +122,8 @@ class UserSettings {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'dockStyle': dockStyle.name,
+    'interfaceStyle': interfaceStyle.name,
+    'ambientBackgroundStyle': ambientBackgroundStyle.name,
     'themeMode': themeMode.name,
     'languageCode': languageCode,
     'notificationsEnabled': notificationsEnabled,
@@ -114,6 +143,16 @@ class UserSettings {
 
   factory UserSettings.fromJson(Map<String, dynamic> json) {
     return UserSettings(
+      interfaceStyle: _enumByName(
+        InterfaceStyle.values,
+        json['interfaceStyle'],
+        InterfaceStyle.modern,
+      ),
+      ambientBackgroundStyle: _enumByName(
+        AmbientBackgroundStyle.values,
+        json['ambientBackgroundStyle'],
+        AmbientBackgroundStyle.grid,
+      ),
       dockStyle: _enumByName(
         DockStyle.values,
         json['dockStyle'],

@@ -68,6 +68,48 @@ class QDoneThemeTokens extends ThemeExtension<QDoneThemeTokens> {
     accentForeground: Colors.white,
   );
 
+  static const classicLight = QDoneThemeTokens(
+    id: 'light',
+    isLight: true,
+    canvas: Color(0xFFDDE5EB),
+    surface: Color(0xFFE7EDF2),
+    elevatedSurface: Color(0xFFF0F3F5),
+    mutedSurface: Color(0xFFCAD6DF),
+    line: Color(0xFF99AABC),
+    foreground: Color(0xFF182235),
+    subdued: Color(0xFF4E5D72),
+    primary: Color(0xFF23658D),
+    secondary: Color(0xFF51449A),
+    tertiary: Color(0xFF6950A4),
+    warning: Color(0xFFA64E1C),
+    success: Color(0xFF176B50),
+    backgroundGradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[
+        Color(0xFFDDE5EB),
+        Color(0xFFD3DEE6),
+        Color(0xFFC3D4DE),
+        Color(0xFFAFC7D6),
+      ],
+      stops: <double>[0, 0.42, 0.78, 1],
+    ),
+    accentGradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[Color(0xFF51449A), Color(0xFF23658D), Color(0xFF2F708F)],
+    ),
+    ribbonColors: <Color>[
+      Color(0xFF51449A),
+      Color(0xFF78A8C2),
+      Color(0xFFB9CDD9),
+    ],
+    navBar: Color(0xFFF0F3F5),
+    navBorder: Color(0xFF99AABC),
+    shadow: Color(0xFF203247),
+    accentForeground: Colors.white,
+  );
+
   static const graphite = QDoneThemeTokens(
     id: 'graphite',
     isLight: false,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 
@@ -31,6 +32,7 @@ class GlassPanel extends StatelessWidget {
     final surfaceColor = AppColors.surface(context);
     final tapAccent = AppColors.primaryFor(context);
     final radius = BorderRadius.circular(borderRadius);
+    final classic = context.isClassicQDone;
 
     Widget buildPanel(bool tapped) {
       // Flat, cut-corner plates echo the + Задача key without putting
@@ -38,7 +40,7 @@ class GlassPanel extends StatelessWidget {
       // shadow blur or implicit animation and can be retained as a picture.
       final shape = QDoneShape.adapt(
         context,
-        radius: borderRadius * .78,
+        radius: classic ? borderRadius : borderRadius * .78,
         cut: borderRadius * .90,
         monochrome: BeveledRectangleBorder(
           borderRadius: BorderRadius.only(
@@ -60,7 +62,9 @@ class GlassPanel extends StatelessWidget {
         shape: shape,
         color: Color.alphaBlend(
           tapAccent.withValues(alpha: tapped ? .08 : 0),
-          surfaceColor.withValues(alpha: isLight ? .98 : .93),
+          surfaceColor.withValues(
+            alpha: classic ? (isLight ? .96 : .84) : (isLight ? .98 : .93),
+          ),
         ),
       );
       final content = Padding(padding: padding, child: child);

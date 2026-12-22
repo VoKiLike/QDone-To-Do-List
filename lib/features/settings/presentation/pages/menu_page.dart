@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/widgets/palette_ripple.dart';
 import 'package:flutter/services.dart';
@@ -35,11 +36,17 @@ class MenuPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (context.isClassicQDone) return const _ClassicMenu();
     final strings = QDoneLocalizations.of(context);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 118),
+        padding: EdgeInsets.fromLTRB(
+          18,
+          18,
+          18,
+          MediaQuery.paddingOf(context).bottom + 16,
+        ),
         children: [
           Text(
             strings.text('menu'),
@@ -51,8 +58,14 @@ class MenuPage extends ConsumerWidget {
           _MenuLink(
             Icons.tune_rounded,
             'Кастомизация',
-            'Тема, иконка и нижняя панель',
+            'Интерфейс, фон, иконка и нижняя панель',
             () => context.push('/menu/customization'),
+          ),
+          _MenuLink(
+            Icons.chat_bubble_outline_rounded,
+            'Локальный помощник',
+            'Черновик задачи по фразе',
+            () => context.push('/menu/assistant'),
           ),
           for (final section in _MenuArea.values)
             _MenuLink(section.icon, section.title, section.subtitle, () {
@@ -66,6 +79,148 @@ class MenuPage extends ConsumerWidget {
             }),
         ],
       ),
+    );
+  }
+}
+
+// Classic keeps 0.5.12's scrolling stack of round, translucent setting
+// panels. Unlike the original, every expensive section is lazy; platform
+// diagnostics and completion history aren't subscribed to on menu entry.
+class _ClassicMenu extends ConsumerWidget {
+  const _ClassicMenu();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings =
+        ref.watch(settingsControllerProvider).valueOrNull ??
+        const UserSettings();
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final panels = <WidgetBuilder>[
+      (c) => Text(
+        QDoneLocalizations.of(c).text('menu'),
+        style: Theme.of(
+          c,
+        ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
+      ),
+      (c) => _SettingsSection(
+        children: [
+          _ThemeSelector(settings: settings),
+          const Divider(height: 24),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.tune_rounded),
+            title: const Text('Кастомизация'),
+            subtitle: const Text('Интерфейс, фон, иконка и нижняя панель'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => c.push('/menu/customization'),
+          ),
+        ],
+      ),
+      (c) => GlassPanel(
+        onTap: () => c.push('/menu/assistant'),
+        child: const _SectionTitle(
+          icon: Icons.chat_bubble_outline_rounded,
+          title: 'Локальный помощник',
+        ),
+      ),
+      (c) => _StartupScreenSettings(settings: settings),
+      (c) => _NotificationSettings(settings: settings),
+      (c) => _CalendarSettings(settings: settings),
+      (c) => WidgetSettings(settings: settings),
+      (c) => GlassPanel(
+        onTap: () => Navigator.of(c, rootNavigator: true).push(
+          MaterialPageRoute<void>(builder: (_) => const _KnowledgeBasePage()),
+        ),
+        child: const _SectionTitle(
+          icon: Icons.auto_stories_outlined,
+          title: 'Библиотека знаний',
+        ),
+      ),
+      (c) => Consumer(
+        builder: (_, sectionRef, _) => _HistorySettings(
+          completed:
+              sectionRef.watch(completedTasksPageProvider).valueOrNull ??
+              const <Task>[],
+          completedCount: sectionRef.watch(
+            tasksControllerProvider.select(
+              (v) => v.valueOrNull?.counts.completed ?? 0,
+            ),
+          ),
+        ),
+      ),
+      (c) => const _DataManagementSettings(),
+      (c) => const _AboutPanel(),
+      (c) => const _LanguageInfo(),
+    ];
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: ListView.separated(
+        key: const PageStorageKey('menu-classic'),
+        cacheExtent: 0,
+        padding: EdgeInsets.fromLTRB(18, 18, 18, bottom + 16),
+        itemCount: panels.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 14),
+        itemBuilder: (c, i) => panels[i](c),
+      ),
+    );
+  }
+}
+
+class _AppearanceSelector extends ConsumerWidget {
+  const _AppearanceSelector({required this.settings});
+  final UserSettings settings;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controls = ref.read(settingsControllerProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionTitle(
+          icon: Icons.dashboard_customize_outlined,
+          title: 'Интерфейс',
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Меняется только оформление. Задачи и напоминания остаются на месте.',
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: AppColors.subdued(context)),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final style in InterfaceStyle.values)
+              ChoiceChip(
+                label: Text(style.label),
+                selected: style == settings.interfaceStyle,
+                onSelected: (on) {
+                  if (on) controls.setInterfaceStyle(style);
+                },
+              ),
+          ],
+        ),
+        const Divider(height: 32),
+        const _SectionTitle(
+          icon: Icons.waves_rounded,
+          title: 'Анимированный фон',
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final style in AmbientBackgroundStyle.values)
+              ChoiceChip(
+                label: Text(style.label),
+                selected: style == settings.ambientBackgroundStyle,
+                onSelected: (on) {
+                  if (on) controls.setAmbientBackgroundStyle(style);
+                },
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -183,7 +338,12 @@ class _AreaPage extends ConsumerWidget {
         title: Text(area.title),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(18, 18, 18, inShell ? 118 : 18),
+        padding: EdgeInsets.fromLTRB(
+          18,
+          18,
+          18,
+          inShell ? MediaQuery.paddingOf(context).bottom + 16 : 18,
+        ),
         children: [body],
       ),
     );
@@ -207,7 +367,12 @@ class CustomizationPage extends ConsumerWidget {
         title: const Text('Кастомизация'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 125),
+        padding: EdgeInsets.fromLTRB(
+          18,
+          8,
+          18,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
           _ThemeSelector(settings: settings),
           const Divider(height: 36),
@@ -230,6 +395,8 @@ class CustomizationPage extends ConsumerWidget {
                 ),
             ],
           ),
+          const Divider(height: 36),
+          _AppearanceSelector(settings: settings),
           const Divider(height: 36),
           const _LauncherOptions(),
           const Divider(height: 36),
@@ -388,13 +555,19 @@ class _ThemeSelector extends ConsumerWidget {
                     child: Builder(
                       builder: (tileContext) => _ThemePaletteCard(
                         mode: mode,
-                        tokens: _tokensForThemeMode(mode),
+                        tokens: _tokensForThemeMode(
+                          mode,
+                          settings.interfaceStyle,
+                        ),
                         selected: settings.themeMode == mode,
                         onTap: () {
                           if (settings.themeMode != mode) {
                             PaletteRipple.select(
                               tileContext,
-                              _tokensForThemeMode(mode).canvas,
+                              _tokensForThemeMode(
+                                mode,
+                                settings.interfaceStyle,
+                              ).canvas,
                               () => controller.setThemeMode(mode),
                             );
                           }
@@ -668,9 +841,12 @@ class _SystemThemeCard extends StatelessWidget {
   }
 }
 
-QDoneThemeTokens _tokensForThemeMode(AppThemeMode mode) {
+QDoneThemeTokens _tokensForThemeMode(AppThemeMode mode, InterfaceStyle style) {
   return switch (mode) {
-    AppThemeMode.light => QDoneThemeTokens.light,
+    AppThemeMode.light =>
+      style == InterfaceStyle.classic
+          ? QDoneThemeTokens.classicLight
+          : QDoneThemeTokens.light,
     AppThemeMode.indigo => QDoneThemeTokens.indigo,
     AppThemeMode.turquoise => QDoneThemeTokens.turquoise,
     AppThemeMode.dark || AppThemeMode.system => QDoneThemeTokens.graphite,
