@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/core/theme/app_theme.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
@@ -52,4 +55,62 @@ void main() {
       }
     },
   );
+  testWidgets('monochrome rail paints a mirrored shoulder at the thumb scale', (
+    tester,
+  ) async {
+    final frame = GlobalKey();
+    Future<List<int>> topCorners(TextDirection direction) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Directionality(
+              textDirection: direction,
+              child: RepaintBoundary(
+                key: frame,
+                child: TaskFormScale<TaskPriority>(
+                  label: 'Приоритет',
+                  value: TaskPriority.medium,
+                  values: TaskPriority.values,
+                  itemLabel: (value) => value.label,
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scale = find.byKey(const ValueKey('scale-Приоритет'));
+      final center =
+          tester.getCenter(scale) - tester.getTopLeft(find.byKey(frame));
+      final boundary =
+          frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      // The untouched middle stop has a 16×20dp thumb. Only its trailing
+      // shoulder drops away; sample identically positioned pixels in LTR/RTL.
+      return (await tester.runAsync(() async {
+        const dpr = 4;
+        final image = await boundary.toImage(pixelRatio: dpr.toDouble());
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          final y = (dpr * (center.dy - 8.5)).floor();
+          int alpha(double dx) {
+            final x = (dpr * (center.dx + dx)).floor();
+            return data.getUint8(4 * (y * image.width + x) + 3);
+          }
+
+          return [alpha(-6.5), alpha(6.5)];
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    final ltr = await topCorners(TextDirection.ltr);
+    final rtl = await topCorners(TextDirection.rtl);
+    expect(ltr[0], greaterThan(ltr[1] + 40));
+    expect(rtl[1], greaterThan(rtl[0] + 40));
+  });
 }

@@ -162,6 +162,127 @@ void main() {
     );
   }
 
+  for (final (palette, style) in [
+    (QDoneThemeTokens.light, InterfaceStyle.modern),
+    (QDoneThemeTokens.graphite, InterfaceStyle.modern),
+    (QDoneThemeTokens.indigo, InterfaceStyle.modern),
+    (QDoneThemeTokens.turquoise, InterfaceStyle.modern),
+    (QDoneThemeTokens.classicLight, InterfaceStyle.classic),
+  ]) {
+    testWidgets(
+      'selected row carries the glass and keeps ink legible: ${palette.id}/${style.name}',
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 650);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final frame = GlobalKey();
+        final choices = <int>[];
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: frame,
+            child: _subject(
+              onSelect: choices.add,
+              onNew: () {},
+              palette: palette,
+              style: style,
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: ColoredBox(color: Colors.white)),
+                  Expanded(child: ColoredBox(color: Colors.black)),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(opener));
+        await tester.pumpAndSettle();
+        final row = find.byKey(const ValueKey('qdone-sidebar-key-Задачи'));
+        final cta = find.byKey(const ValueKey('qdone-sidebar-key-Новый чат'));
+        final other = find.byKey(const ValueKey('qdone-sidebar-key-Помощник'));
+        // Compare the backgrounds on the last line of pixels below their labels,
+        // not a swatch rendered outside the actual navigation entry point.
+        final ys = [
+          row,
+          cta,
+          other,
+        ].map((f) => (tester.getRect(f).bottom - 7).round()).toList();
+        final boundary =
+            frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final readings = (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final data = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            Color sample(int x, int y) {
+              final i = 4 * (y * image.width + x);
+              return Color.fromARGB(
+                255,
+                data.getUint8(i),
+                data.getUint8(i + 1),
+                data.getUint8(i + 2),
+              );
+            }
+
+            // White/black split is at x=220 after the 20dp underlying-page shift.
+            return [
+              for (final y in ys)
+                [
+                  for (final x in [155, 217, 223, 285]) sample(x, y),
+                ],
+            ];
+          } finally {
+            image.dispose();
+          }
+        }))!;
+        final plain = readings[2];
+        for (final (i, findKey) in [(0, row), (1, cta)]) {
+          final pixels = readings[i];
+          final text = tester.widget<Text>(
+            find.descendant(of: findKey, matching: find.byType(Text)),
+          );
+          final foreground = text.style!.color!.computeLuminance();
+          final alphaStep = pixels.first.r - pixels.last.r;
+          expect(
+            alphaStep,
+            greaterThan(.15),
+            reason: 'content shows THROUGH key',
+          );
+          expect(
+            pixels[1].r - pixels[2].r,
+            inInclusiveRange(.001, alphaStep * .65),
+            reason: 'the page detail is blurred beneath the key',
+          );
+          for (final j in [0, 3]) {
+            final bg = pixels[j].computeLuminance();
+            final contrast = foreground > bg
+                ? (foreground + .05) / (bg + .05)
+                : (bg + .05) / (foreground + .05);
+            expect(contrast, greaterThanOrEqualTo(4.5));
+            expect(
+              (pixels[j].r - plain[j].r).abs(),
+              lessThan(.16),
+              reason: 'highlight stays quiet even at backdrop extremes',
+            );
+          }
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(panel),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(other);
+        await tester.pumpAndSettle();
+        expect(choices, [2]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('high-contrast drawer chooses a solid surface with no blur', (
     tester,
   ) async {

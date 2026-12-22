@@ -7,9 +7,8 @@ import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 
 /// The upper end of the QDone create key has a long shoulder, while the
-/// leading and lower edges turn more softly. These same proportions now
-/// shape surfaces and controls in the three color palettes without changing
-/// the monochrome QBiX geometry.
+/// leading and lower edges turn more softly. Modern QBiX uses exactly the
+/// same shoulder, with tighter radii only on the other three corners.
 @immutable
 class QDoneShape extends OutlinedBorder {
   const QDoneShape({
@@ -60,9 +59,14 @@ class QDoneShape extends OutlinedBorder {
           borderRadius: BorderRadius.circular(radius),
           side: monochrome.side,
         )
-      : isAngular(context)
+      : monochrome is CircleBorder || monochrome is StadiumBorder
       ? monochrome
-      : QDoneShape(radius: radius, cut: cut, side: monochrome.side);
+      : QDoneShape(
+          radius: radius,
+          cut: cut,
+          angular: isAngular(context),
+          side: monochrome.side,
+        );
 
   /// Keeps the child, padding, paint order, and animation unchanged. Use for
   /// existing filled surfaces that already express their colors in BoxDecoration.
@@ -73,7 +77,7 @@ class QDoneShape extends OutlinedBorder {
     double cut = 20,
   }) {
     if (context.isClassicQDone ||
-        isAngular(context) ||
+        existing.shape != BoxShape.rectangle ||
         existing.backgroundBlendMode != null) {
       return existing;
     }
@@ -93,6 +97,7 @@ class QDoneShape extends OutlinedBorder {
       shape: QDoneShape(
         radius: radius,
         cut: cut,
+        angular: isAngular(context),
         side: border is Border ? border.top : BorderSide.none,
       ),
     );
@@ -108,19 +113,12 @@ class QDoneShape extends OutlinedBorder {
     TextDirection? textDirection,
   }) {
     if (bounds.isEmpty) return Path();
-    if (angular) {
-      final r = math.min(radius * .2, bounds.shortestSide * .24);
-      final c = math.min(cut, bounds.shortestSide * .42);
-      return BeveledRectangleBorder(
-        borderRadius: BorderRadiusDirectional.only(
-          topStart: Radius.circular(r),
-          topEnd: Radius.circular(c),
-          bottomStart: Radius.circular(r),
-          bottomEnd: Radius.circular(r),
-        ),
-      ).getOuterPath(bounds, textDirection: textDirection ?? TextDirection.ltr);
-    }
-    final r = math.min(radius, bounds.shortestSide * .46);
+    // No raw 45° bevel in the monochrome variant. The rounded entries to
+    // and exits from the hero's diagonal are identical across all palettes.
+    final r = math.min(
+      angular ? radius * .4 : radius,
+      bounds.shortestSide * .46,
+    );
     final s = math.min(cut, math.min(bounds.width * .42, bounds.height * .44));
     final l = bounds.left, t = bounds.top, w = bounds.right, h = bounds.bottom;
     final tl = r * (16.8 / 17);

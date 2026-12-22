@@ -334,10 +334,24 @@ class _SidePanelRoute extends PopupRoute<int> {
   }
 }
 
-class _SidePanel extends StatelessWidget {
+class _SidePanel extends StatefulWidget {
   const _SidePanel({required this.index, required this.onClose});
   final int index;
   final void Function([int?]) onClose;
+
+  @override
+  State<_SidePanel> createState() => _SidePanelState();
+}
+
+class _SidePanelState extends State<_SidePanel> {
+  int? _choice;
+  void _select(int index) {
+    // Let the new row pick up the light as the drawer slides away. Do not
+    // delay navigation or mark a cancelled drag as a selection.
+    if (index != _newChat) setState(() => _choice = index);
+    widget.onClose(index);
+  }
+
   static const _feather = 22.0;
 
   @override
@@ -376,7 +390,7 @@ class _SidePanel extends StatelessWidget {
                       IconButton(
                         key: const ValueKey('qdone-sidebar-close'),
                         tooltip: 'Закрыть боковую панель',
-                        onPressed: () => onClose(),
+                        onPressed: () => widget.onClose(),
                         constraints: const BoxConstraints(
                           minHeight: 48,
                           minWidth: 48,
@@ -393,15 +407,15 @@ class _SidePanel extends StatelessWidget {
                     label: 'Новый чат',
                     icon: Icons.edit_note_rounded,
                     primary: true,
-                    onTap: () => onClose(_newChat),
+                    onTap: () => _select(_newChat),
                   ),
                   const SizedBox(height: 25),
                   for (var i = 0; i < QDoneDestination.values.length; i++) ...[
                     _PanelKey(
                       label: QDoneDestination.values[i].label,
                       icon: QDoneDestination.values[i].icon,
-                      selected: i == index,
-                      onTap: () => onClose(i),
+                      selected: i == (_choice ?? widget.index),
+                      onTap: () => _select(i),
                     ),
                     const SizedBox(height: 4),
                   ],
@@ -495,64 +509,141 @@ class _PanelKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
-    final ink = primary
-        ? (ThemeData.estimateBrightnessForColor(t.primary) == Brightness.dark
-              ? Colors.white
-              : Colors.black)
-        : t.foreground;
-    final shape = QDoneShape.of(context, radius: 18, cut: 12);
+    final highContrast = MediaQuery.highContrastOf(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final ink = t.foreground;
+    final accentInk = Color.lerp(t.primary, ink, t.isLight ? .58 : .72)!;
+    // Match the shoulder of «Новая задача»; painting and hit feedback use the
+    // same contour at every size and respect the chosen classic/modern style.
+    final shape = QDoneShape.of(context, radius: 17, cut: 20);
+    final framed = selected || primary;
+    // The blurred page is already behind these keys. A thin translucent film
+    // takes its colour and detail from the ONE panel filter, not a second
+    // GPU pass nor a second opaque Material. Only ink stays fully opaque.
+    final wash = selected
+        ? (t.isLight ? .095 : .14)
+        : primary
+        ? (t.isLight ? .045 : .080)
+        : 0.0;
+    final rim = highContrast
+        ? t.foreground.withValues(alpha: framed ? .80 : 0)
+        : t.primary.withValues(alpha: selected ? .12 : (primary ? .21 : 0));
+    final film = ShapeDecoration(
+      shape: shape.copyWith(
+        side: BorderSide(color: rim, width: highContrast ? 1.25 : .8),
+      ),
+      gradient: !highContrast
+          ? LinearGradient(
+              begin: AlignmentDirectional.topStart,
+              end: AlignmentDirectional.bottomEnd,
+              stops: const [0, .48, 1],
+              colors: [
+                t.primary.withValues(alpha: wash),
+                t.primary.withValues(alpha: wash * .56),
+                t.primary.withValues(alpha: wash * .20),
+              ],
+            )
+          : null,
+      color: highContrast
+          ? (selected
+                ? t.mutedSurface
+                : (primary ? t.surface : Colors.transparent))
+          : null,
+    );
     return Semantics(
+      key: ValueKey('qdone-sidebar-key-$label'),
       button: true,
       selected: primary ? null : selected,
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-      child: Material(
-        color: primary
-            ? t.primary
-            : (selected ? t.mutedSurface : Colors.transparent),
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 23,
-                    color: primary || selected
-                        ? ink
-                        : Color.lerp(t.subdued, ink, .25),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        fontFamily: AppFonts.text,
-                        fontSize: 16,
-                        height: 1.22,
-                        color: ink,
-                        fontWeight: (selected || primary)
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                  if (selected) ...[
-                    const SizedBox(width: 6),
-                    Icon(Icons.check_rounded, size: 17, color: t.primary),
-                  ],
-                ],
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedContainer(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 145),
+                curve: Curves.easeOutCubic,
+                decoration: film,
               ),
             ),
           ),
-        ),
+          Material(
+            type: MaterialType.transparency,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              splashFactory: reduceMotion
+                  ? NoSplash.splashFactory
+                  : InkRipple.splashFactory,
+              overlayColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.focused)) {
+                  return t.primary.withValues(alpha: highContrast ? .24 : .17);
+                }
+                if (states.contains(WidgetState.pressed)) {
+                  return t.primary.withValues(alpha: .13);
+                }
+                if (states.contains(WidgetState.hovered)) {
+                  return t.primary.withValues(alpha: .07);
+                }
+                return null;
+              }),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        icon,
+                        size: 23,
+                        color: framed
+                            ? accentInk
+                            : Color.lerp(t.subdued, ink, .35),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontFamily: AppFonts.text,
+                            fontSize: 16,
+                            height: 1.22,
+                            color: ink,
+                            fontWeight: framed
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                      if (!primary) ...[
+                        const SizedBox(width: 6),
+                        AnimatedOpacity(
+                          opacity: selected ? 1 : 0,
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 115),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 17,
+                            color: accentInk,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

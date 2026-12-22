@@ -157,6 +157,18 @@ void main() {
         await _capture(tester, frame, '04-sidebar-light');
         await tester.binding.handlePopRoute();
         await tester.pumpRouteFrames();
+        for (final (mode, name) in [
+          (AppThemeMode.dark, '05-sidebar-graphite'),
+          (AppThemeMode.turquoise, '06-sidebar-turquoise'),
+        ]) {
+          await settings.setThemeMode(mode);
+          await tester.pumpRouteFrames();
+          await tester.pumpRouteFrames();
+          await press(open);
+          await _capture(tester, frame, name);
+          await tester.binding.handlePopRoute();
+          await tester.pumpRouteFrames();
+        }
         await settings.setThemeMode(AppThemeMode.indigo);
         await tester.pumpRouteFrames();
         await press(open);

@@ -197,10 +197,8 @@ void main() {
         final tokens = data.extension<QDoneThemeTokens>()!;
         final receipt = tester.widget<Material>(_receipt);
         final surface = receipt.color!;
-        expect(
-          receipt.shape,
-          tokens.isLight ? isA<BeveledRectangleBorder>() : isA<QDoneShape>(),
-        );
+        expect(receipt.shape, isA<QDoneShape>());
+        expect((receipt.shape! as QDoneShape).angular, tokens.isLight);
         expect(
           surface,
           Color.alphaBlend(
