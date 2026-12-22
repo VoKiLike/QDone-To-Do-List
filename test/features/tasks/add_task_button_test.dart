@@ -147,6 +147,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final dock in ['liquid', 'frost']) {
+    testWidgets('the viewport continues behind $dock; last section clears it', (
+      tester,
+    ) async {
+      tester.view.padding = const FakeViewPadding(top: 31, bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(top: 31, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      await _openTasks(
+        tester,
+        size: const Size(390, 750),
+        dock: dock,
+        mode: AppThemeMode.indigo,
+        demoTasks: true,
+      );
+      final scroll = find.byKey(const PageStorageKey<String>('tasks-scroll'));
+      final tab = find.bySemanticsLabel('Календарь');
+      expect(
+        tester.getBottomLeft(scroll).dy,
+        750,
+        reason:
+            'Wave and glass must overlay the viewport, not reserve a strip.',
+      );
+      await _screen(tester, '${dock}-home');
+      // Stop midway through a real drag: content should still paint through
+      // the soft edge, screenshotting a settled end would show the tail inset.
+      await tester.drag(scroll, const Offset(0, -180));
+      await tester.pumpRouteFrames();
+      await _screen(tester, '${dock}-home-scrolled');
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(of: scroll, matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpRouteFrames();
+      final last = find.text('Архив выполненных');
+      expect(last.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(last).dy,
+        lessThan(tester.getTopLeft(tab).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'a press pauses but does not permanently consume later invitations',
     (tester) async {
@@ -368,13 +416,17 @@ Future<void> _openTasks(
   AppThemeMode mode = AppThemeMode.dark,
   ValueNotifier<bool>? block,
   bool demoTasks = false,
+  String dock = 'liquid',
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   SharedPreferences.setMockInitialValues({
-    WidgetStorageContract.settingsKey: jsonEncode({'themeMode': mode.name}),
+    WidgetStorageContract.settingsKey: jsonEncode({
+      'themeMode': mode.name,
+      'dockStyle': dock,
+    }),
   });
   final prefs = await SharedPreferences.getInstance();
   final database = QDoneDatabase(NativeDatabase.memory());
