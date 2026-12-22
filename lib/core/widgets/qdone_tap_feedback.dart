@@ -64,7 +64,9 @@ class _QDoneTapFeedbackState extends State<QDoneTapFeedback> {
   // alone owns activation/keyboard/semantics and the gesture arena: dragging
   // must never execute an action. Do not trigger haptics from this observer.
   void _down(PointerDownEvent e) {
-    if (widget.onTap == null || _pointer != null || e.buttons != kPrimaryButton) {
+    if (widget.onTap == null ||
+        _pointer != null ||
+        e.buttons != kPrimaryButton) {
       return;
     }
     _timer?.cancel();

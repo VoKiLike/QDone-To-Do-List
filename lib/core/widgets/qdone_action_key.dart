@@ -36,8 +36,11 @@ class QDoneActionKey extends StatelessWidget {
     final accent = danger
         ? (t.isLight ? const Color(0xffa62943) : const Color(0xffff9aab))
         : t.primary;
-    final darkKey = primary && t.isLight;
-    final text = darkKey ? const Color(0xfffbfaf7) : t.foreground;
+    final enabled = onPressed != null;
+    final darkKey = enabled && primary && t.isLight;
+    final text = enabled
+        ? (darkKey ? const Color(0xfffbfaf7) : t.foreground)
+        : t.subdued.withValues(alpha: .64);
     final bed = darkKey ? const Color(0xff222224) : t.surface;
     final shoulder = darkKey
         ? const Color(0xff3a3a3c)
@@ -105,7 +108,7 @@ class QDoneActionKey extends StatelessWidget {
                         child: Icon(
                           icon,
                           size: 21,
-                          color: danger ? accent : text,
+                          color: danger && enabled ? accent : text,
                         ),
                       )
                     : Padding(
