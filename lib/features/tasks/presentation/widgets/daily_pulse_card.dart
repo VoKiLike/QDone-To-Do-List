@@ -57,100 +57,107 @@ class DailyPulseCard extends StatelessWidget {
               final side = (constraints.maxWidth * .545)
                   .clamp(136, landscape ? 146 : 166)
                   .toDouble();
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    classic ? 'Прогресс на сегодня' : 'План дня',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontSize: 21,
-                      height: 1.05,
-                      fontWeight: FontWeight.w800,
+              return SizedBox(
+                width: constraints.hasBoundedWidth
+                    ? constraints.maxWidth
+                    : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      classic ? 'Прогресс на сегодня' : 'План дня',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: 21,
+                        height: 1.05,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  RepaintBoundary(
-                    child: _DayDial(
-                      key: ValueKey(summary.dayKey),
-                      side: side,
-                      width: classic
-                          ? side
-                          : math.min(constraints.maxWidth, 450),
-                      classic: classic,
-                      summary: summary,
-                      extraColor: extraColor,
+                    const SizedBox(height: 8),
+                    RepaintBoundary(
+                      child: _DayDial(
+                        key: ValueKey(summary.dayKey),
+                        side: side,
+                        width: classic
+                            ? side
+                            : math.min(constraints.maxWidth, 450),
+                        classic: classic,
+                        summary: summary,
+                        extraColor: extraColor,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    planText,
-                    textAlign: TextAlign.center,
-                    style:
-                        (hasPlan
-                                ? theme.textTheme.titleMedium
-                                : theme.textTheme.bodyMedium)
-                            ?.copyWith(
-                              color: hasPlan
-                                  ? tokens.foreground
-                                  : tokens.subdued,
-                              fontSize: hasPlan ? 18 : null,
-                              fontWeight: hasPlan
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
+                    const SizedBox(height: 4),
+                    Text(
+                      planText,
+                      textAlign: TextAlign.center,
+                      style:
+                          (hasPlan
+                                  ? theme.textTheme.titleMedium
+                                  : theme.textTheme.bodyMedium)
+                              ?.copyWith(
+                                color: hasPlan
+                                    ? tokens.foreground
+                                    : tokens.subdued,
+                                fontSize: hasPlan ? 18 : null,
+                                fontWeight: hasPlan
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                    ),
+                    if (hasExtra) ...[
+                      const SizedBox(height: 8),
+                      DecoratedBox(
+                        decoration: QDoneShape.surface(
+                          context,
+                          BoxDecoration(
+                            color: extraColor.withValues(
+                              alpha: tokens.isLight ? .08 : .11,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: extraColor.withValues(
+                                alpha: tokens.isLight ? .20 : .25,
+                              ),
+                            ),
+                          ),
+                          radius: 12,
+                          cut: 16,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            '+${summary.extraCompleted} вне плана${visibleTotal == null ? '' : ' · $visibleTotal% всего'}',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: extraColor,
+                              fontWeight: FontWeight.w700,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
                             ),
-                  ),
-                  if (hasExtra) ...[
-                    const SizedBox(height: 8),
-                    DecoratedBox(
-                      decoration: QDoneShape.surface(
-                        context,
-                        BoxDecoration(
-                          color: extraColor.withValues(
-                            alpha: tokens.isLight ? .08 : .11,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: extraColor.withValues(
-                              alpha: tokens.isLight ? .20 : .25,
-                            ),
-                          ),
-                        ),
-                        radius: 12,
-                        cut: 16,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        child: Text(
-                          '+${summary.extraCompleted} вне плана${visibleTotal == null ? '' : ' · $visibleTotal% всего'}',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: extraColor,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
-                    ),
-                  ] else if (showNext) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '$nextTime · ${next.title}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.subdued,
+                    ] else if (showNext) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '$nextTime · ${next.title}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.subdued,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               );
             },
           ),
@@ -373,6 +380,22 @@ class _RouteMap {
       .map((p) => p.computeMetrics().first)
       .toList();
   static final inner = scaled(.79);
+  // Fine cuts along the front wall make a routed instrument instead of a
+  // flat progress outline. One cached path, never one widget per tick.
+  static final bevelCuts = _buildCuts();
+  static Path _buildCuts() {
+    final path = Path();
+    for (var i = 1; i < 76; i++) {
+      final tangent = metric.getTangentForOffset(metric.length * i / 76);
+      if (tangent == null || tangent.position.dy < 81) continue;
+      final p = tangent.position;
+      path
+        ..moveTo(p.dx, p.dy + 2)
+        ..lineTo(p.dx + 1.6, p.dy + 6);
+    }
+    return path;
+  }
+
   static final innerMetric = inner.computeMetrics().first;
   static const dashCount = 30;
   static final dashLength = innerMetric.length / dashCount;
@@ -453,6 +476,17 @@ class _ItineraryInk extends CustomPainter {
   final Color extraColor;
   final bool accent, accentExtra;
   final _pen = Paint()..isAntiAlias = true;
+  late final _surface = LinearGradient(
+    begin: Alignment.bottomLeft,
+    end: Alignment.topRight,
+    colors: [
+      tokens.primary,
+      tokens.secondary,
+      Color.lerp(tokens.primary, tokens.foreground, .3)!,
+      tokens.primary,
+    ],
+    stops: const [0, .38, .72, 1],
+  ).createShader(const Rect.fromLTWH(20, 10, 280, 125));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -466,22 +500,37 @@ class _ItineraryInk extends CustomPainter {
       ..shader = null
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
+      ..strokeWidth = 8.5
+      ..color = Color.alphaBlend(
+        tokens.line.withValues(alpha: .70),
+        tokens.surface,
+      );
+    canvas.save();
+    canvas.translate(0, 3.8);
+    canvas.drawPath(_RouteMap.route, _pen);
+    canvas.restore();
+    _pen
+      ..strokeWidth = .7
+      ..color = tokens.subdued.withValues(alpha: .30);
+    canvas.drawPath(_RouteMap.bevelCuts, _pen);
+    _pen
       ..strokeWidth = 6.5
-      ..color = tokens.line.withValues(alpha: tokens.isLight ? .48 : .78);
+      ..color = Color.alphaBlend(
+        tokens.line.withValues(alpha: tokens.isLight ? .46 : .84),
+        tokens.surface,
+      );
     canvas.drawPath(_RouteMap.route, _pen);
     if (length > .001) {
+      final active = progress >= 1 ? _RouteMap.route : m.extractPath(0, length);
       _pen
         ..color = Colors.white
-        ..shader = LinearGradient(
-          begin: Alignment.bottomLeft,
-          end: Alignment.topRight,
-          colors: [tokens.primary, tokens.secondary, tokens.primary],
-        ).createShader(const Rect.fromLTWH(20, 10, 280, 125));
-      canvas.drawPath(
-        progress >= 1 ? _RouteMap.route : m.extractPath(0, length),
-        _pen,
-      );
-      _pen.shader = null;
+        ..shader = _surface;
+      canvas.drawPath(active, _pen);
+      _pen
+        ..shader = null
+        ..strokeWidth = .75
+        ..color = tokens.surface.withValues(alpha: .50);
+      canvas.drawPath(active, _pen);
     }
     // Draw selected task milestones. At large counts, retain representative
     // real task boundaries; avoid 100 overlapping dots on a short rail.
