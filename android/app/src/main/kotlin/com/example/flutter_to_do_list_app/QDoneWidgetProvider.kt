@@ -3,6 +3,8 @@ package com.volkoweb.qdone
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.ComponentName
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
@@ -40,12 +42,38 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         render(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_PAGE) {
+            super.onReceive(context, intent)
+            return
+        }
+        // Only QDone can mint the immutable, explicit PendingIntent to this private receiver.
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val manager = AppWidgetManager.getInstance(context)
+        if (id !in manager.getAppWidgetIds(ComponentName(context, QDoneWidgetProvider::class.java))) return
+        val day = WidgetDaySnapshot.localDay()
+        if (intent.getStringExtra("day") != day) return
+        val page = intent.getIntExtra("page", 0).coerceIn(0, 9)
+        context.getSharedPreferences(PAGING_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("day$id", day).putInt("page$id", page).apply()
+        render(context, manager, intArrayOf(id))
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val prefs = context.getSharedPreferences(PAGING_PREFS, Context.MODE_PRIVATE).edit()
+        appWidgetIds.forEach { prefs.remove("day$it").remove("page$it") }
+        prefs.apply()
+        super.onDeleted(context, appWidgetIds)
+    }
+
     override fun onDisabled(context: Context) {
         WidgetClockReceiver.cancelMidnight(context)
         super.onDisabled(context)
     }
 
     companion object {
+        private const val ACTION_PAGE = "com.volkoweb.qdone.WIDGET_PAGE"
+        private const val PAGING_PREFS = "qdone_widget_pages_v1"
         private const val SNAPSHOT_KEY = "qdone_widget_snapshot_v1"
         private val dayFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"))
 
@@ -68,6 +96,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 (0 until values.length()).map { WidgetTask.fromJson(values.getJSONObject(it), now) }
             }
             val largeText = context.resources.configuration.fontScale >= 1.45f
+            val paging = context.getSharedPreferences(PAGING_PREFS, Context.MODE_PRIVATE)
+            val identity = QDoneLauncherIcon.widgetArtwork(context)
             for (id in ids) {
                 val options = manager.getAppWidgetOptions(id)
                 val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -80,11 +110,12 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 val table = snapshot != null && !snapshot.compact && !rows.isNullOrEmpty() &&
                     width >= (315 * context.resources.configuration.fontScale.coerceAtLeast(1f)) &&
                     height >= 133 && !largeText
-                val fit = WidgetLayoutFit.rows(
-                    height - (if (table) 24 else 0), rows?.size ?: 0, snapshot?.compact == true
-                )
+                val page = if (paging.getString("day$id", null) == snapshot?.day)
+                    paging.getInt("page$id", 0) else 0
+                val fit = WidgetLayoutFit.rows(height - (if (table) 18 else 0),
+                    rows?.size ?: 0, snapshot?.compact == true, if (width >= 225) page else 0)
                 manager.updateAppWidget(id, buildViews(
-                    context, snapshot, rows, fit, palette, now, width >= 225, largeText, table, transparency
+                    context, id, snapshot, rows, fit, palette, now, width >= 225, largeText, table, transparency, identity
                 ))
             }
             WidgetClockReceiver.scheduleMidnight(context)
@@ -92,6 +123,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
 
         private fun buildViews(
             context: Context,
+            widgetId: Int,
             snapshot: WidgetDaySnapshot?,
             rows: List<WidgetTask>?,
             fit: WidgetLayoutFit,
@@ -100,7 +132,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             wide: Boolean,
             largeText: Boolean,
             table: Boolean,
-            transparency: Double
+            transparency: Double,
+            identity: Int?
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.qdone_widget)
             val frameAlpha = ((1.0 - transparency) * 255).roundToInt()
@@ -112,7 +145,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 muted = palette.text, warning = palette.text, success = palette.text
             ) else palette
             background(views, R.id.widget_back, palette.frame, frameAlpha)
-            background(views, R.id.widget_header_back, palette.tile, inkPlateAlpha)
+            views.setInt(R.id.widget_header_rule, "setBackgroundColor", (palette.text and 0x00FFFFFF) or 0x30000000)
             background(views, R.id.widget_body_back, palette.tile, inkPlateAlpha)
             views.setViewVisibility(R.id.widget_table_labels, if (table) View.VISIBLE else View.GONE)
             if (table) {
@@ -130,7 +163,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             views.setTextColor(R.id.widget_more, palette.accent)
             views.setViewVisibility(R.id.widget_title, if (wide && !largeText) View.VISIBLE else View.GONE)
             views.setImageViewResource(R.id.widget_title,
-                if (palette.isLight) R.drawable.qdone_widget_q_mark_light else R.drawable.qdone_widget_q_mark)
+                identity ?: if (palette.isLight) R.drawable.qdone_widget_q_mark_light else R.drawable.qdone_widget_q_mark)
             views.setImageViewResource(R.id.widget_open_menu, R.drawable.qdone_material_settings)
             views.setInt(R.id.widget_open_menu, "setColorFilter", palette.text)
             views.setTextViewText(R.id.widget_headline, context.getString(
@@ -144,7 +177,6 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_launch, openPlan)
             views.setOnClickPendingIntent(R.id.widget_open_menu, open(context, Uri.parse("qdone://widget")))
             views.setOnClickPendingIntent(R.id.widget_status, openPlan)
-            views.setOnClickPendingIntent(R.id.widget_more, openPlan)
             views.removeAllViews(R.id.widget_rows)
 
             if (snapshot == null || rows.isNullOrEmpty()) {
@@ -159,12 +191,31 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
 
             views.setViewVisibility(R.id.widget_status, View.GONE)
             views.setViewVisibility(R.id.widget_rows, View.VISIBLE)
-            val showMore = fit.overflow > 0 && !largeText
-            views.setViewVisibility(R.id.widget_more, if (showMore) View.VISIBLE else View.GONE)
-            if (showMore) views.setTextViewText(R.id.widget_more, context.getString(R.string.widget_more, fit.overflow))
-            val visibleRows = rows.take(fit.visible)
+            // All rows fit, or page the bounded snapshot in place. Focus mode deliberately
+            // keeps the first actionable task, and a narrow host can always open the full plan.
+            val paged = fit.pages > 1 && wide
+            views.setViewVisibility(R.id.widget_more, if (paged) View.VISIBLE else View.GONE)
+            if (paged) {
+                val nextPage = (fit.page + 1) % fit.pages
+                views.setTextViewText(R.id.widget_more, "${fit.page + 1}/${fit.pages} ›")
+                views.setContentDescription(R.id.widget_more,
+                    context.getString(R.string.widget_page_action, fit.page + 1, fit.pages, nextPage + 1))
+                val intent = Intent(context, QDoneWidgetProvider::class.java).apply {
+                    action = ACTION_PAGE
+                    data = Uri.Builder().scheme("qdone-widget").authority("page")
+                        .appendPath(widgetId.toString()).appendPath(snapshot.day)
+                        .appendPath(nextPage.toString()).build()
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    putExtra("day", snapshot.day)
+                    putExtra("page", nextPage)
+                }
+                views.setOnClickPendingIntent(R.id.widget_more, PendingIntent.getBroadcast(context,
+                    widgetId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            }
+            val visibleRows = rows.drop(fit.start).take(fit.visible)
             visibleRows.forEachIndexed { index, item ->
-                views.addView(R.id.widget_rows, buildRow(context, item, snapshot, inkPalette, wide, largeText, table, index < visibleRows.lastIndex || showMore))
+                views.addView(R.id.widget_rows, buildRow(context, item, snapshot, inkPalette, palette, wide,
+                    largeText, table, index < visibleRows.lastIndex))
             }
             return views
         }
@@ -174,6 +225,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             item: WidgetTask,
             snapshot: WidgetDaySnapshot,
             palette: WidgetPalette,
+            trim: WidgetPalette,
             wide: Boolean,
             largeText: Boolean,
             table: Boolean,
@@ -194,12 +246,26 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 item.category.takeIf { wide && !snapshot.compact && it.isNotBlank() }).joinToString(" · ")
             row.setTextViewText(R.id.widget_task_title, item.title)
             row.setTextColor(R.id.widget_task_title, if (item.done) palette.muted else palette.text)
-            val visibleMeta = if (table) state.orEmpty() else meta
+            val visibleMeta = if (table && item.overdue && !item.done)
+                context.getString(R.string.widget_late_short) else if (table) state.orEmpty() else meta
+            val stateInk = when {
+                item.done -> palette.success
+                item.overdue -> palette.warning
+                else -> palette.accent
+            }
+            val trimInk = when {
+                item.done -> trim.success
+                item.overdue -> trim.warning
+                else -> trim.accent
+            }
+            row.setInt(R.id.widget_state_mark, "setBackgroundColor", trimInk)
+            row.setInt(R.id.widget_toggle_disc, "setColorFilter", trimInk)
+            row.setInt(R.id.widget_toggle_disc, "setImageAlpha", 58)
             row.setTextViewText(R.id.widget_task_meta, visibleMeta)
             if (table) {
                 row.setTextViewText(R.id.widget_task_time, item.time)
                 row.setTextViewText(R.id.widget_task_category, item.category)
-                row.setTextColor(R.id.widget_task_time, palette.text)
+                row.setTextColor(R.id.widget_task_time, stateInk)
                 row.setTextColor(R.id.widget_task_category, palette.text)
             }
             row.setTextColor(R.id.widget_task_meta, when {
@@ -218,7 +284,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 R.id.widget_task_content,
                 open(context, Uri.Builder().scheme("qdone").authority("focus").appendPath(item.id).build())
             )
-            row.setViewVisibility(R.id.widget_task_done, if (item.canToggle) View.VISIBLE else if (table) View.INVISIBLE else View.GONE)
+            row.setViewVisibility(R.id.widget_toggle_area, if (item.canToggle) View.VISIBLE else if (table) View.INVISIBLE else View.GONE)
             if (item.canToggle) {
                 row.setInt(R.id.widget_task_done, "setBackgroundResource", palette.action)
                 row.setImageViewResource(R.id.widget_task_done,

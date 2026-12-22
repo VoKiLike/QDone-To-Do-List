@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
@@ -130,6 +132,27 @@ class NotificationService {
     return _plugin.pendingNotificationRequests();
   }
 
+  FilePathAndroidBitmap? _cachedLargeIcon;
+
+  Future<FilePathAndroidBitmap?> _largeIcon() async {
+    if (!Platform.isAndroid) return null;
+    if (_cachedLargeIcon != null) return _cachedLargeIcon;
+    // The Android host atomically replaces this private artwork on launcher
+    // switches. No notification IDs, channels, alarm deadlines or permissions change.
+    try {
+      final support = await getApplicationSupportDirectory();
+      // The pinned plugin decodes a FilePath when the alarm fires. There is
+      // no need to race the first host write; if absent Android omits only
+      // the large image, retaining the mandatory monochrome status glyph.
+      return _cachedLargeIcon = FilePathAndroidBitmap(
+        '${support.path}/qdone-notification-icon.png',
+      );
+    } catch (_) {
+      // A headless engine/locked user profile must still deliver the reminder.
+    }
+    return null;
+  }
+
   Future<void> schedule(NotificationDelivery delivery) async {
     await ensureInitialized();
     await _plugin.zonedSchedule(
@@ -149,6 +172,7 @@ class NotificationService {
           importance: Importance.high,
           priority: Priority.high,
           category: AndroidNotificationCategory.reminder,
+          largeIcon: await _largeIcon(),
           enableVibration: true,
           vibrationPattern: _taskVibrationPattern,
           visibility: NotificationVisibility.public,

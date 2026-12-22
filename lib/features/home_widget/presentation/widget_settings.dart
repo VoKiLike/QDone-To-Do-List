@@ -121,7 +121,7 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
             Text(
               settings.compactWidget
                   ? 'Одна задача и её время. Для компактного виджета.'
-                  : 'Задачи за сегодня. Список подстраивается под высоту виджета.',
+                  : 'На широком виджете задачи собраны в таблицу. Если все строки не помещаются, нажмите номер страницы в шапке.',
               style: TextStyle(color: colors.subdued),
             ),
             if (!settings.compactWidget) ...[
