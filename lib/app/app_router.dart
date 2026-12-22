@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qdone/features/onboarding/presentation/qdone_tour.dart';
 import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/calendar/presentation/pages/calendar_page.dart';
 import 'package:qdone/features/settings/presentation/pages/menu_page.dart';
@@ -96,6 +97,14 @@ final appRouter = GoRouter(
           ],
         ),
       ],
+    ),
+    GoRoute(
+      path: '/tour',
+      builder: (_, _) => QDoneTour(
+        customization: (_) => const CustomizationPage(),
+        widgetSettings: (_) => const AndroidWidgetPreferencesPage(),
+        reminderSettings: (_) => const ReminderPreferencesPage(),
+      ),
     ),
     GoRoute(
       path: '/focus/:taskId',
