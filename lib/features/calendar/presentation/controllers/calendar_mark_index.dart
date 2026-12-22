@@ -7,7 +7,7 @@ enum CalendarMark { overdue, active, completed, recurring }
 
 /// Markers need presence, not a fully projected and sorted agenda per cell.
 /// Non-recurring rows are indexed once. A recurrence stops after the first
-/// uncompleted slot in each status interval, even on a minutely cadence.
+/// uncompleted slot on each local calendar day, even on a minutely cadence.
 class CalendarMarkIndex {
   CalendarMarkIndex(
     List<Task> tasks,
@@ -39,7 +39,7 @@ class CalendarMarkIndex {
     final found = <CalendarMark>{};
     for (final t in _singles[key] ?? const <Task>[]) {
       if (!t.isCompleted && _completed.contains(occurrenceKey(t))) continue;
-      found.add(switch (t.status) {
+      found.add(switch (t.statusAt(now)) {
         TaskStatus.completed => CalendarMark.completed,
         TaskStatus.overdue => CalendarMark.overdue,
         _ =>
@@ -68,19 +68,17 @@ class CalendarMarkIndex {
       return false;
     }
 
-    final cutoff = now.subtract(const Duration(microseconds: 1));
-    for (final t in _repeats) {
-      if (!found.contains(CalendarMark.overdue) &&
-          has(t, start, cutoff.isBefore(end) ? cutoff : end)) {
-        found.add(CalendarMark.overdue);
-      }
-      if (!found.contains(CalendarMark.recurring) &&
-          has(t, now.isAfter(start) ? now : start, end)) {
-        found.add(CalendarMark.recurring);
-      }
-      if (found.contains(CalendarMark.overdue) &&
-          found.contains(CalendarMark.recurring)) {
-        break;
+    // A day has only one pending status. An elapsed morning slot must
+    // neither turn today's dot overdue nor suppress a later sibling.
+    final pending = key < localDayKey(now.toLocal())
+        ? CalendarMark.overdue
+        : CalendarMark.recurring;
+    if (!found.contains(pending)) {
+      for (final t in _repeats) {
+        if (has(t, start, end)) {
+          found.add(pending);
+          break;
+        }
       }
     }
     return List.unmodifiable(CalendarMark.values.where(found.contains));

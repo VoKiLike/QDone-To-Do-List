@@ -243,7 +243,9 @@ class QDoneDatabase extends _$QDoneDatabase {
     TaskPageCursor? cursor,
     int limit = TaskRepository.defaultPageSize,
   }) async {
-    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+    final local = now.toLocal();
+    final todayStart = DateTime(local.year, local.month, local.day);
+    final tomorrow = DateTime(local.year, local.month, local.day + 1);
     final query = select(taskRecords);
     final active =
         taskRecords.isArchived.equals(false) &
@@ -254,19 +256,21 @@ class QDoneDatabase extends _$QDoneDatabase {
 
     switch (section) {
       case TaskSectionKind.overdue:
-        query.where((_) => active & taskRecords.dueAt.isSmallerThanValue(now));
+        query.where(
+          (_) => active & taskRecords.dueAt.isSmallerThanValue(todayStart),
+        );
         break;
       case TaskSectionKind.current:
         query.where(
           (_) =>
               active &
-              taskRecords.dueAt.isBiggerOrEqualValue(now) &
-              taskRecords.dueAt.isSmallerOrEqualValue(todayEnd),
+              taskRecords.dueAt.isBiggerOrEqualValue(todayStart) &
+              taskRecords.dueAt.isSmallerThanValue(tomorrow),
         );
         break;
       case TaskSectionKind.future:
         query.where(
-          (_) => active & taskRecords.dueAt.isBiggerThanValue(todayEnd),
+          (_) => active & taskRecords.dueAt.isBiggerOrEqualValue(tomorrow),
         );
         break;
       case TaskSectionKind.completed:
@@ -309,7 +313,9 @@ class QDoneDatabase extends _$QDoneDatabase {
   }
 
   Future<TaskCounts> counts(DateTime now) async {
-    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+    final local = now.toLocal();
+    final todayStart = DateTime(local.year, local.month, local.day);
+    final tomorrow = DateTime(local.year, local.month, local.day + 1);
     final active =
         taskRecords.isArchived.equals(false) &
         taskRecords.status.isNotIn(<String>[
@@ -317,14 +323,16 @@ class QDoneDatabase extends _$QDoneDatabase {
           TaskStatus.archived.name,
         ]);
     return TaskCounts(
-      overdue: await _count(active & taskRecords.dueAt.isSmallerThanValue(now)),
+      overdue: await _count(
+        active & taskRecords.dueAt.isSmallerThanValue(todayStart),
+      ),
       current: await _count(
         active &
-            taskRecords.dueAt.isBiggerOrEqualValue(now) &
-            taskRecords.dueAt.isSmallerOrEqualValue(todayEnd),
+            taskRecords.dueAt.isBiggerOrEqualValue(todayStart) &
+            taskRecords.dueAt.isSmallerThanValue(tomorrow),
       ),
       future: await _count(
-        active & taskRecords.dueAt.isBiggerThanValue(todayEnd),
+        active & taskRecords.dueAt.isBiggerOrEqualValue(tomorrow),
       ),
       completed: await _count(
         taskRecords.isArchived.equals(true) |
@@ -560,9 +568,10 @@ class QDoneDatabase extends _$QDoneDatabase {
       );
 
   Future<TaskDailySummary> dailySummary(DateTime now) => transaction(() async {
-    final day = localDayKey(now);
+    final local = now.toLocal();
+    final day = localDayKey(local);
     final start = keyDate(day);
-    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final tomorrow = DateTime(local.year, local.month, local.day + 1);
     final end = tomorrow.subtract(const Duration(microseconds: 1));
     final scheduledToday = await tasksForRange(start, end);
     final completionRows =
@@ -657,7 +666,7 @@ class QDoneDatabase extends _$QDoneDatabase {
               TaskStatus.completed.name,
               TaskStatus.archived.name,
             ]) &
-            taskRecords.dueAt.isSmallerThanValue(now),
+            taskRecords.dueAt.isSmallerThanValue(start),
       ),
     );
   });

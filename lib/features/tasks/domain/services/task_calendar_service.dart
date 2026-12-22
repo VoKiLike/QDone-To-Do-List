@@ -11,7 +11,8 @@ class TaskCalendarService {
 
   final RecurrenceService recurrenceService;
 
-  List<Task> tasksForDay(List<Task> tasks, DateTime day) {
+  List<Task> tasksForDay(List<Task> tasks, DateTime day, {DateTime? now}) {
+    final reference = now ?? DateTime.now();
     final start = DateTime(day.year, day.month, day.day);
     final end = DateTime(day.year, day.month, day.day, 23, 59, 59);
     final result = <Task>[];
@@ -43,14 +44,14 @@ class TaskCalendarService {
                     minute: occurrence.minute,
                   ),
                 )
-                .effectiveStatus(),
+                .effectiveStatus(reference),
           ),
         );
         continue;
       }
 
       if (_isSameDay(task.dueDate, day)) {
-        result.add(task);
+        result.add(task.effectiveStatus(reference));
       }
     }
 

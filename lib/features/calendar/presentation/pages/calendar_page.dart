@@ -35,7 +35,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   PageController? _months; // Owned and disposed by TableCalendar.
   (int, int)? _selectedKey;
   List<Task> _selected = const [];
-  int? _indexedMinute;
+  int? _indexedDay;
 
   void _selectDay(DateTime selectedDay, DateTime focusedDay) {
     setState(() => _focusedMonth = focusedDay);
@@ -91,19 +91,23 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
       color: Color.lerp(palette.subdued, palette.primary, .22),
       fontWeight: FontWeight.w600,
     );
-    final minute = now.millisecondsSinceEpoch ~/ 60000;
-    if (!identical(tasks, _indexedSource) || _indexedMinute != minute) {
+    final todayKey = now.year * 10000 + now.month * 100 + now.day;
+    if (!identical(tasks, _indexedSource) || _indexedDay != todayKey) {
       _index = CalendarMarkIndex(tasks, now);
       _indexedSource = tasks;
-      _indexedMinute = minute;
+      _indexedDay = todayKey;
       _selectedKey = null;
     }
     final key = (
       selectedDay.year * 10000 + selectedDay.month * 100 + selectedDay.day,
-      minute,
+      todayKey,
     );
     if (_selectedKey != key) {
-      _selected = const TaskCalendarService().tasksForDay(tasks, selectedDay);
+      _selected = const TaskCalendarService().tasksForDay(
+        tasks,
+        selectedDay,
+        now: now,
+      );
       _selectedKey = key;
     }
     final selectedTasks = _selected;
