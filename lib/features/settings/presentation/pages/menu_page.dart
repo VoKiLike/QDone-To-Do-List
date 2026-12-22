@@ -14,6 +14,7 @@ import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/constants/app_constants.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
+import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
@@ -309,13 +310,15 @@ enum _MenuArea {
 }
 
 // Keep the original full-screen subpages in dock mode. With sidebar routing,
-  // keep its navigation gesture/scope and page-level back button available.
+// keep its navigation gesture/scope and page-level back button available.
 void _pushMenuSection(BuildContext context, Widget page) {
   final fullscreen = !QDoneSidebarButton.isVisible(context);
   Navigator.of(context, rootNavigator: fullscreen).push(
     MaterialPageRoute<void>(
       builder: (_) => fullscreen
-          ? LiquidBackground(child: SafeArea(top: false, bottom: false, child: page))
+          ? LiquidBackground(
+              child: SafeArea(top: false, bottom: false, child: page),
+            )
           : page,
     ),
   );
@@ -1062,6 +1065,9 @@ class _StartupScreenSettings extends ConsumerWidget {
   }
 }
 
+// A permission dialog can resolve without a pause/resume on vendor devices.
+final _notificationChecksRevision = StateProvider.autoDispose<int>((ref) => 0);
+
 class _NotificationSettings extends ConsumerWidget {
   const _NotificationSettings({required this.settings});
 
@@ -1080,8 +1086,8 @@ class _NotificationSettings extends ConsumerWidget {
           icon: Icons.notifications_rounded,
           title: 'Локальные уведомления',
           subtitle: settings.notificationsEnabled
-              ? 'Новые задачи будут получать напоминания'
-              : 'Напоминания не создаются для новых задач',
+              ? 'Добавлять напоминание при создании задачи. Доступ Android указан ниже.'
+              : 'Не добавлять напоминание по умолчанию',
           value: settings.notificationsEnabled,
           onChanged: (value) => _setNotifications(context, ref, value),
         ),
@@ -1113,7 +1119,10 @@ class _NotificationSettings extends ConsumerWidget {
           label: const Text('Запросить разрешение'),
         ),
         const SizedBox(height: 10),
-        _NotificationDiagnostics(enabled: settings.notificationsEnabled),
+        _NotificationDiagnostics(
+          key: ValueKey(ref.watch(_notificationChecksRevision)),
+          enabled: settings.notificationsEnabled,
+        ),
       ],
     );
   }
@@ -1124,27 +1133,13 @@ class _NotificationSettings extends ConsumerWidget {
     bool value,
   ) async {
     if (value) {
-      final allowed = await ref
-          .read(notificationServiceProvider)
-          .requestPermissions();
-      if (!context.mounted) {
-        return;
-      }
+      // App preference and Android delivery permission are separate. A denied
+      // OS prompt must not erase the user's explicit choice in QDone.
       await ref
           .read(settingsControllerProvider.notifier)
-          .setNotificationsEnabled(allowed);
-      await ref
-          .read(notificationBackgroundWorkerProvider)
-          .configure(enabled: allowed);
-      // Also clear any old alarms when the permission request was denied.
-      await ref.read(notificationSchedulerProvider).reconcile();
-      if (!context.mounted) {
-        return;
-      }
-      _showSnack(
-        context,
-        allowed ? 'Уведомления включены' : 'Разрешение не выдано',
-      );
+          .setNotificationsEnabled(true);
+      if (!context.mounted) return;
+      await _requestPermission(context, ref);
       return;
     }
     // A refresh already queued by the task list must see the disabled
@@ -1159,42 +1154,72 @@ class _NotificationSettings extends ConsumerWidget {
   }
 
   Future<void> _requestPermission(BuildContext context, WidgetRef ref) async {
+    final gate = ref.read(reminderPermissionGateProvider);
     final service = ref.read(notificationServiceProvider);
-    final allowed = await service.requestPermissions();
+    final result = await gate.check(explicit: true);
     if (!context.mounted) return;
-    if (!allowed) {
-      // Android may no longer show a permission prompt after repeated denial.
-      // The action was user-initiated; leave the saved preference intact.
-      final opened = await service.openAndroidNotificationSettings();
-      if (!opened && context.mounted) {
-        _showSnack(
-          context,
-          'Откройте настройки Android → QDone → Уведомления.',
-        );
-      }
-      return;
+    if (result.status == ReminderAccessStatus.ready) {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .setNotificationsEnabled(true);
+      if (!context.mounted) return;
     }
-    await ref
-        .read(settingsControllerProvider.notifier)
-        .setNotificationsEnabled(true);
-    await ref
-        .read(notificationBackgroundWorkerProvider)
-        .configure(enabled: true);
-    await ref.read(notificationSchedulerProvider).reconcile();
+    final enabled =
+        ref
+            .read(settingsControllerProvider)
+            .valueOrNull
+            ?.notificationsEnabled ??
+        false;
+    var refreshFailed = false;
+    final worker = ref.read(notificationBackgroundWorkerProvider);
+    final scheduler = ref.read(notificationSchedulerProvider);
+    try {
+      await worker.configure(enabled: enabled);
+    } catch (_) {
+      refreshFailed = true;
+    }
+    try {
+      final status = await scheduler.reconcile();
+      refreshFailed |= status.failedCount != 0;
+    } catch (_) {
+      refreshFailed = true;
+    }
     if (!context.mounted) return;
-    final capability = await service.capabilityStatus();
-    if (!context.mounted) return;
-    _showSnack(
-      context,
-      capability.channelEnabled
-          ? 'Разрешение на уведомления получено'
-          : 'Разрешите канал «Задачи QDONE» в настройках Android.',
-    );
+    ref.read(_notificationChecksRevision.notifier).state++;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            refreshFailed && result.status == ReminderAccessStatus.ready
+                ? '${result.message} Не удалось обновить всё расписание. Нажмите «Восстановить расписание».'
+                : result.message,
+          ),
+          action: result.canOpenSettings
+              ? SnackBarAction(
+                  label: 'Настройки',
+                  onPressed: () async {
+                    if (!await service.openAndroidNotificationSettings() &&
+                        messenger.mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Android → Настройки → Приложения → QDone → Уведомления.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                )
+              : null,
+        ),
+      );
   }
 }
 
 class _NotificationDiagnostics extends ConsumerStatefulWidget {
-  const _NotificationDiagnostics({required this.enabled});
+  const _NotificationDiagnostics({super.key, required this.enabled});
   final bool enabled;
 
   @override

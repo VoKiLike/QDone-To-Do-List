@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
@@ -36,6 +37,7 @@ class TaskFormModal {
           initialDescription: initialDescription,
           initialSubtasks: initialSubtasks,
           notificationService: service,
+          reminderPermissionGate: ref.read(reminderPermissionGateProvider),
           initialDate: initialDate,
           initialTime: initialTime,
           defaultReminderMinutes: settings.defaultReminderMinutes,

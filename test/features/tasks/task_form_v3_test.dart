@@ -279,6 +279,18 @@ class _PermissionService extends NotificationService {
   }
 
   @override
+  Future<NotificationPromptInfo> notificationPromptInfo() async =>
+      const NotificationPromptInfo(
+        runtime: true,
+        attempted: false,
+        rationale: false,
+        granted: false,
+      );
+
+  @override
+  Future<bool> markNotificationPromptAttempt() async => true;
+
+  @override
   Future<bool> requestPermissions() async {
     prompts++;
     return allowed = true;

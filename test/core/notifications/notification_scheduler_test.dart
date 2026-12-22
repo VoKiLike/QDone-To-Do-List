@@ -214,6 +214,31 @@ void main() {
     expect(await database.notificationSchedule(), isEmpty);
   });
 
+  test(
+    'OS denial preserves tasks; grant reinstalls each future reminder once',
+    () async {
+      final task = _futureTask(0);
+      tasks.tasks = [task];
+      notifications.notificationsEnabled = false;
+      final coordinator = scheduler();
+      final denied = await coordinator.reconcile();
+      expect(denied.permissionDenied, isTrue);
+      expect(notifications.pending, isEmpty);
+      expect(tasks.tasks.single.reminders, task.reminders);
+
+      notifications.notificationsEnabled = true;
+      final restored = await coordinator.reconcile();
+      expect(restored.permissionDenied, isFalse);
+      expect(restored.scheduledCount, 1);
+      await coordinator.reconcile();
+      expect(notifications.scheduleCalls, 1);
+      expect(
+        notifications.deliveries.single.scheduledAt,
+        task.reminders.single.dateTime,
+      );
+    },
+  );
+
   test('disabled notifications clear alarms and registry', () async {
     tasks.tasks = <Task>[_futureTask(0)];
     final coordinator = scheduler();

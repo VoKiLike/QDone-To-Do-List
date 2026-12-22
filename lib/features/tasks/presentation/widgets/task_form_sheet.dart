@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:qdone/core/notifications/notification_service.dart';
+import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/widgets/modal_glass_surface.dart';
@@ -31,6 +32,7 @@ class TaskFormSheet extends StatefulWidget {
     this.defaultReminderMinutes = 15,
     this.notificationsEnabled = true,
     this.notificationService,
+    this.reminderPermissionGate,
     required this.onSubmit,
   });
 
@@ -43,6 +45,7 @@ class TaskFormSheet extends StatefulWidget {
   final int defaultReminderMinutes;
   final bool notificationsEnabled;
   final NotificationService? notificationService;
+  final ReminderPermissionGate? reminderPermissionGate;
   final Future<void> Function(TaskFormValue value) onSubmit;
 
   @override
@@ -66,6 +69,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   bool _remindersTouched = false;
   bool _replaceLegacyReminders = false;
   bool _checkingPermissions = false;
+  late final ReminderPermissionGate? _gate;
   NotificationCapabilityStatus? _capability;
   String? _permissionError;
   final _titleFocus = FocusNode();
@@ -86,6 +90,10 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final service = widget.notificationService;
+    _gate =
+        widget.reminderPermissionGate ??
+        (service == null ? null : ReminderPermissionGate(service));
     final task = widget.initialTask;
     final proposed = DateTime.now().add(const Duration(minutes: 30));
     _subtasks = [...(task?.subtasks ?? widget.initialSubtasks)];
@@ -621,9 +629,12 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                 children: [
                   if (!_capability!.postPermissionEnabled)
                     TextButton(
-                      onPressed: () => _checkPermissions(
-                        widget.notificationService!.requestPermissions,
-                      ),
+                      onPressed: () => _checkPermissions(() async {
+                        final gate = _gate;
+                        if (gate == null) return false;
+                        final result = await gate.check(explicit: true);
+                        return result.status == ReminderAccessStatus.ready;
+                      }),
                       child: const Text('Разрешить уведомления'),
                     ),
                   TextButton(
@@ -809,6 +820,23 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       _saveError = null;
     });
     try {
+      final times = _reminderTimes(dueDateTime);
+      final preserved =
+          widget.initialTask?.reminders.any(
+            (r) => r.isEnabled && r.dateTime.isAfter(DateTime.now()),
+          ) ??
+          false;
+      final wantsReminder =
+          _reminderEnabled &&
+          (times.isNotEmpty || (_hasComplexReminders && preserved));
+      final gate = _gate;
+      ReminderAccessResult? access;
+      if (wantsReminder && widget.notificationsEnabled && gate != null) {
+        access = await gate.check();
+        if (!mounted) return;
+      }
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final service = widget.notificationService;
       await widget.onSubmit(
         TaskFormValue(
           title: _titleController.text.trim(),
@@ -829,11 +857,43 @@ class _TaskFormSheetState extends State<TaskFormSheet>
               (_remindersTouched == false ||
                   (_reminderEnabled && _hasComplexReminders)),
           keepSecondaryReminders: false,
-          reminderTimes: _reminderTimes(dueDateTime),
+          reminderTimes: times,
         ),
       );
       if (mounted) {
         QDoneModalPresenter.close(context);
+        final problem = wantsReminder && !widget.notificationsEnabled
+            ? 'Напоминания выключены в настройках QDone.'
+            : access != null && access.status != ReminderAccessStatus.ready
+            ? access.message
+            : null;
+        if (problem != null && messenger != null && messenger.mounted) {
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('Задача сохранена. $problem'),
+                action: access?.canOpenSettings == true && service != null
+                    ? SnackBarAction(
+                        label: 'Настройки',
+                        onPressed: () async {
+                          if (!await service
+                                  .openAndroidNotificationSettings() &&
+                              messenger.mounted) {
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Android → Настройки → Приложения → QDone → Уведомления.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      )
+                    : null,
+              ),
+            );
+        }
       }
     } catch (_) {
       if (mounted) {
