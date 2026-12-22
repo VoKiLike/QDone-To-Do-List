@@ -17,6 +17,8 @@ class TaskFormModal {
     BuildContext context,
     WidgetRef ref, {
     Task? task,
+    bool guideTitle = false,
+    ValueChanged<ModalRoute<dynamic>>? onGuideRoute,
     String? initialTitle,
     String? initialDescription,
     List<TaskSubtask> initialSubtasks = const [],
@@ -30,9 +32,12 @@ class TaskFormModal {
     final service = ref.read(notificationServiceProvider);
     return QDoneModalPresenter.showSheet<void>(
       context: context,
-      builder: (_) {
+      builder: (sheetContext) {
+        final route = onGuideRoute == null ? null : ModalRoute.of(sheetContext);
+        if (route != null) onGuideRoute!(route);
         return TaskFormSheet(
           initialTask: task,
+          guideTitle: guideTitle,
           initialTitle: initialTitle,
           initialDescription: initialDescription,
           initialSubtasks: initialSubtasks,

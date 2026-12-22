@@ -6,11 +6,15 @@ import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
 import 'package:qdone/app/qdone_app.dart';
 import 'package:qdone/core/notifications/reminder_permission_gate.dart';
-import 'package:qdone/features/onboarding/presentation/qdone_tour.dart';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
-import 'package:qdone/features/settings/presentation/pages/menu_page.dart';
+
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
 import 'package:qdone/features/tasks/data/datasources/task_local_data_source.dart';
 import 'package:qdone/features/tasks/data/repositories/local_task_repository.dart';
@@ -41,6 +45,7 @@ class _Harness {
   final QDoneDatabase db;
   final LocalTaskRepository repo;
   final _Gate gate;
+  final frame = GlobalKey();
   late ProviderContainer container;
   void mountContainer() {
     container = ProviderContainer(
@@ -57,7 +62,10 @@ class _Harness {
     mountContainer();
     appRouter.go(path);
     await t.pumpWidget(
-      UncontrolledProviderScope(container: container, child: const QDoneApp()),
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(key: frame, child: const QDoneApp()),
+      ),
     );
     await t.pumpRouteFrames();
     await t.pumpRouteFrames();
@@ -95,15 +103,73 @@ Future<void> _tap(WidgetTester t, Finder f) async {
   expect(t.takeException(), isNull);
 }
 
+final _hole = find.byKey(const ValueKey('tour-target-hole'));
+final _overlay = find.byKey(const ValueKey('tour-live-overlay'));
+final _next = find.byKey(const ValueKey('tour-next'));
+final _back = find.byKey(const ValueKey('tour-back'));
+final _skip = find.byKey(const ValueKey('tour-skip'));
+
+Future<void> _settle(WidgetTester t) async {
+  await t.pumpRouteFrames();
+  await t.pumpRouteFrames();
+  await t.pumpRouteFrames();
+  expect(t.takeException(), isNull);
+}
+
+Future<void> _control(WidgetTester t, Finder f) async {
+  final panel = find.byKey(const ValueKey('tour-tooltip'));
+  if (f.hitTestable().evaluate().isEmpty) {
+    await Scrollable.ensureVisible(t.element(f), alignment: .65);
+    await t.pumpRouteFrames();
+  }
+  expect(panel, findsOneWidget);
+  await t.tap(f);
+  await _settle(t);
+}
+
+void _marks(WidgetTester t, TourTarget target) {
+  expect(_hole, findsOneWidget, reason: 'Missing hole for ${target.name}');
+  final r = t.getRect(_hole), real = t.getRect(find.byKey(target.key));
+  expect(
+    r.contains(real.center),
+    isTrue,
+    reason: '$target: $r must contain center of $real',
+  );
+  final tooltip = t.getRect(find.byKey(const ValueKey('tour-tooltip')));
+  expect(r.overlaps(tooltip), isFalse, reason: '$target: $r / $tooltip');
+}
+
+Future<void> _capture(WidgetTester t, GlobalKey key, String name) async {
+  final dir = Platform.environment['QDONE_TOUR_SCREENSHOT_DIR'];
+  if (dir == null) return;
+  await t.runAsync(() async {
+    final im =
+        await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+            .toImage(pixelRatio: 2);
+    final bytes = await im.toByteData(format: ui.ImageByteFormat.png);
+    await File('$dir/$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+    im.dispose();
+  });
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    for (final (family, path) in [
+      ('QDoneBrand', 'assets/fonts/Orbitron-VariableFont_wght.ttf'),
+      ('QDoneText', 'assets/fonts/Onest-400.ttf'),
+      ('QDoneText', 'assets/fonts/Onest-600.ttf'),
+      ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
+    ]) {
+      await (FontLoader(family)..addFont(rootBundle.load(path))).load();
+    }
+  });
   testWidgets(
-    'invite dismisses once and classic or modern Menu can always replay',
+    'invite dismisses once and classic or modern Menu can always replay spotlight in live Home',
     (t) async {
       final h = await _open(t);
       try {
-        expect(find.text('Знакомство с QDone'), findsOneWidget);
         await _tap(t, find.byKey(const ValueKey('tour-dismiss-invitation')));
-        expect(h.prefs.getBool(tourAcknowledgedKey), isTrue);
         await h.stop(t);
         await h.start(t);
         expect(find.text('Знакомство с QDone'), findsNothing);
@@ -112,20 +178,20 @@ void main() {
               .read(settingsControllerProvider.notifier)
               .setInterfaceStyle(style);
           appRouter.go('/menu');
-          await t.pumpRouteFrames();
+          await _settle(t);
           final entry = find.text('Экскурсия по QDone');
-          if (entry.evaluate().isEmpty) {
+          if (entry.evaluate().isEmpty)
             await t.scrollUntilVisible(
               entry,
               180,
               scrollable: find.byType(Scrollable).first,
             );
-          }
           await _tap(t, entry);
-          expect(find.byType(QDoneTour), findsOneWidget);
-          expect(find.text('Первая задача'), findsOneWidget);
-          await _tap(t, find.byTooltip('Завершить экскурсию'));
-          expect(appRouter.state.uri.path, '/menu');
+          await _settle(t);
+          expect(appRouter.state.uri.path, '/tasks');
+          _marks(t, TourTarget.add);
+          await _control(t, _skip);
+          expect(_overlay, findsNothing);
         }
         expect(h.gate.prompts, 0);
       } finally {
@@ -136,32 +202,46 @@ void main() {
   );
 
   testWidgets(
-    'guided real task/cancel, explicit permission, actual theme and widget, no training rows',
+    'real control geometry, real permission and palette taps, route and sheet back, no implicit writes',
     (t) async {
       final h = await _open(t);
-      final next = find.byKey(const ValueKey('tour-next'));
-      final practice = find.byKey(const ValueKey('tour-practice'));
       try {
         await _tap(t, find.text('Знакомство с QDone'));
-        expect(h.prefs.getBool(tourAcknowledgedKey), isTrue);
-        await _tap(t, practice);
+        await _settle(t);
+        _marks(t, TourTarget.add);
+        await _capture(t, h.frame, '01-home');
+        await t.tap(_hole);
+        await _settle(t);
         expect(find.byType(TaskFormSheet), findsOneWidget);
+        _marks(t, TourTarget.name);
+        await _capture(t, h.frame, '02-form');
         await t.binding.handlePopRoute();
-        await t.pumpRouteFrames();
-        expect(
-          find.textContaining('Новая задача не добавлена'),
-          findsOneWidget,
-        );
-        expect(await t.runAsync(h.repo.readCounts).then((c) => c!.total), 0);
-        await _tap(t, next);
+        await _settle(t);
+        _marks(t, TourTarget.add);
+        await _control(t, _next);
+        _marks(t, TourTarget.name);
+        await _control(t, _next);
+        _marks(t, TourTarget.plan);
+        expect(find.byType(TaskFormSheet), findsNothing);
+        await _control(t, _next);
+        _marks(t, TourTarget.dock);
+        await _control(t, _next);
+        _marks(t, TourTarget.permission);
         expect(h.gate.prompts, 0);
-        await _tap(t, practice);
-        expect(h.gate.prompts, 1);
-        expect(find.text('Настройки Android'), findsOneWidget);
-        await _tap(t, next);
-        await _tap(t, practice);
-        expect(find.byType(CustomizationPage), findsOneWidget);
-        await _tap(t, find.text('Индиго'));
+        await t.tapAt(t.getCenter(find.byKey(TourTarget.permission.key)));
+        await _settle(t);
+        expect(
+          h.gate.prompts,
+          1,
+          reason: 'the hole must pass the real tap to the real button',
+        );
+        await _control(t, _next);
+        _marks(t, TourTarget.settingsLink);
+        await _control(t, _next);
+        _marks(t, TourTarget.palette);
+        expect(appRouter.state.uri.path, '/menu/customization');
+        await t.tap(find.text('Индиго'));
+        await _settle(t);
         expect(
           h.container
               .read(settingsControllerProvider)
@@ -170,18 +250,17 @@ void main() {
               .label,
           'Индиго',
         );
-        await t.binding.handlePopRoute();
-        await t.pumpRouteFrames();
-        expect(find.text('Свой QDone'), findsOneWidget);
-        await _tap(t, next);
-        await _tap(t, practice);
-        expect(find.byType(AndroidWidgetPreferencesPage), findsOneWidget);
-        await t.binding.handlePopRoute();
-        await t.pumpRouteFrames();
-        await _tap(t, next);
-        expect(find.byType(QDoneTour), findsNothing);
-        expect(appRouter.state.uri.path, '/tasks');
-        expect(find.text('Знакомство с QDone'), findsNothing);
+        await _capture(t, h.frame, '03-palette');
+        await _control(t, _next);
+        _marks(t, TourTarget.navStyle);
+        await _control(t, _back);
+        _marks(t, TourTarget.palette);
+        await _control(t, _next);
+        await _control(t, _next);
+        _marks(t, TourTarget.widgetMode);
+        await _control(t, _next);
+        expect(_overlay, findsNothing);
+        expect(await t.runAsync(h.repo.readCounts).then((c) => c!.total), 0);
       } finally {
         await h.stop(t);
         await h.db.close();
@@ -190,7 +269,31 @@ void main() {
   );
 
   testWidgets(
-    'narrow reduced-motion large-text tour: all steps reachable without prompting',
+    'real editor takeover keeps typed draft and makes no reminder request',
+    (t) async {
+      final h = await _open(t);
+      try {
+        await _tap(t, find.text('Знакомство с QDone'));
+        await _settle(t);
+        await _control(t, _next);
+        _marks(t, TourTarget.name);
+        await t.tap(_hole);
+        await _settle(t);
+        expect(_overlay, findsNothing);
+        expect(find.byType(TaskFormSheet), findsOneWidget);
+        await t.enterText(find.byKey(TourTarget.name.key), 'Позвонить в музей');
+        expect(find.text('Позвонить в музей'), findsOneWidget);
+        expect(await t.runAsync(h.repo.readCounts).then((c) => c!.total), 0);
+        expect(h.gate.prompts, 0);
+      } finally {
+        await h.stop(t);
+        await h.db.close();
+      }
+    },
+  );
+
+  testWidgets(
+    '320dp reduced motion and 200% font, sidebar and all nine real targets remain usable',
     (t) async {
       t.platformDispatcher.textScaleFactorTestValue = 2;
       t.platformDispatcher.accessibilityFeaturesTestValue =
@@ -199,19 +302,32 @@ void main() {
       addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
       final h = await _open(t, size: const Size(320, 740));
       try {
+        final settings = h.container.read(settingsControllerProvider.notifier);
+        await settings.update(
+          h.container
+              .read(settingsControllerProvider)
+              .requireValue
+              .copyWith(dockStyle: DockStyle.sidebar),
+        );
+        await _settle(t);
         await _tap(t, find.text('Знакомство с QDone'));
-        for (final label in [
-          'Первая задача',
-          'Напоминание вовремя',
-          'Свой QDone',
-          'План на рабочем столе',
-        ]) {
-          expect(find.text(label), findsOneWidget);
-          final next = find.byKey(const ValueKey('tour-next'));
-          if (next.evaluate().isEmpty) await t.scrollUntilVisible(next, 150);
-          await _tap(t, next);
+        await _settle(t);
+        for (final stop in TourStop.values) {
+          _marks(
+            t,
+            stop == TourStop.navigation ? TourTarget.burger : stop.target,
+          );
+          expect(
+            find.descendant(
+              of: _overlay,
+              matching: find.byType(BackdropFilter),
+            ),
+            findsNothing,
+          );
+          await _control(t, _next);
         }
         expect(h.gate.prompts, 0);
+        expect(_overlay, findsNothing);
       } finally {
         await h.stop(t);
         await h.db.close();

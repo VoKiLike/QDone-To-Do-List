@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,7 +13,8 @@ import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 
 class WidgetSettings extends ConsumerStatefulWidget {
-  const WidgetSettings({super.key, required this.settings});
+  const WidgetSettings({super.key, required this.settings, this.guide = false});
+  final bool guide;
 
   final UserSettings settings;
 
@@ -135,6 +137,7 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
               ),
               const SizedBox(height: 12),
               SegmentedButton<bool>(
+                key: widget.guide ? TourTarget.widgetMode.key : null,
                 segments: const [
                   ButtonSegment(value: false, label: Text('План')),
                   ButtonSegment(value: true, label: Text('Фокус')),

@@ -1,371 +1,705 @@
 import 'dart:async';
-
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qdone/app/app_providers.dart';
-import 'package:qdone/core/notifications/reminder_permission_gate.dart';
+import 'package:go_router/go_router.dart';
 import 'package:qdone/core/theme/app_colors.dart';
-import 'package:qdone/core/widgets/glass_panel.dart';
-import 'package:qdone/core/widgets/qdone_action_key.dart';
-import 'package:qdone/core/widgets/qdone_route_masthead.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
-import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 
-/// Each practice action opens the actual QDone surface. Pop takes the user
-/// back to the same step. No sample tasks, preference snapshots or model calls.
-class QDoneTour extends ConsumerStatefulWidget {
-  const QDoneTour({
-    super.key,
-    required this.customization,
-    required this.widgetSettings,
-    required this.reminderSettings,
-  });
-  final WidgetBuilder customization, widgetSettings, reminderSettings;
-
+/// The app stays mounted exactly once, including its Navigator and real form.
+/// Routes (including cold deep links) are untouched until the user starts.
+class QDoneTourHost extends ConsumerStatefulWidget {
+  const QDoneTourHost({super.key, required this.router, required this.child});
+  final GoRouter router;
+  final Widget child;
   @override
-  ConsumerState<QDoneTour> createState() => _QDoneTourState();
+  ConsumerState<QDoneTourHost> createState() => _Host();
 }
 
-enum _Stop {
-  task(
-    Icons.add_task_rounded,
-    'Первая задача',
-    'Задачи  ›  + Задача',
-    'Дайте задаче короткое название. Если есть срок, выберите день и время. Большое дело можно разбить на подзадачи.',
-    'Откроется обычная форма. Можно осмотреться и закрыть её: без нажатия «Создать задачу» задача не появится.',
-    'Открыть форму',
-  ),
-  alarms(
-    Icons.notifications_active_outlined,
-    'Напоминание вовремя',
-    'Меню  ›  Напоминания',
-    'В форме задачи выберите, за сколько предупредить. Android отдельно решает, может ли QDone показывать уведомления.',
-    'Разрешение можно дать сейчас или позже. Отказ не мешает создавать задачи.',
-    'Включить уведомления',
-  ),
-  appearance(
-    Icons.tune_rounded,
-    'Свой QDone',
-    'Меню  ›  Кастомизация',
-    'Начните с палитры. Ниже выберите стиль интерфейса и навигацию: нижнюю панель или боковое меню. Фон, иконку и заставку можно менять отдельно.',
-    'Попробуйте другую палитру. Она применяется сразу, и при возврате даже эта экскурсия будет в новой теме. Задачи остаются на месте.',
-    'Выбрать оформление',
-  ),
-  widget(
-    Icons.widgets_outlined,
-    'План на рабочем столе',
-    'Меню  ›  Виджет Android',
-    '«План дня» показывает список задач, «Фокус» оставляет одну. Настройте прозрачность и решите, нужны ли просроченные или выполненные задачи.',
-    'Откройте настройки виджета. Если рабочий стол поддерживает добавление из приложения, там же можно закрепить виджет.',
-    'Настроить виджет',
-  );
-
-  const _Stop(
-    this.icon,
-    this.title,
-    this.path,
-    this.intro,
-    this.practice,
-    this.action,
-  );
-  final IconData icon;
-  final String title, path, intro, practice, action;
-}
-
-class _QDoneTourState extends ConsumerState<QDoneTour>
-    with WidgetsBindingObserver {
-  int _index = 0, _statusGeneration = 0;
-  bool _busy = false, _requested = false;
-  ReminderAccessResult? _access;
-  String? _note;
-  final _scroll = ScrollController();
-  _Stop get _stop => _Stop.values[_index];
+class _Host extends ConsumerState<QDoneTourHost> with WidgetsBindingObserver {
+  final surface = GlobalKey();
+  int revision = 0;
+  bool pending = false, owningForm = false, editing = false, located = false;
+  ModalRoute<dynamic>? form;
+  Rect? rect;
+  String? expectedPath;
+  static final _blur = ImageFilter.blur(sigmaX: 2.6, sigmaY: 2.6);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.router.routerDelegate.addListener(_routeChanged);
   }
 
   @override
   void dispose() {
+    revision++;
+    widget.router.routerDelegate.removeListener(_routeChanged);
     WidgetsBinding.instance.removeObserver(this);
-    _scroll.dispose();
     super.dispose();
   }
 
+  TourStop? get step => ref.read(liveTourProvider);
+  bool _ok(int id) => mounted && id == revision;
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _stop == _Stop.alarms && !_busy) {
-      unawaited(_inspect());
+  void didChangeMetrics() {
+    if (step != null) _reposition();
+  }
+
+  void _after(VoidCallback fn) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) fn();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _routeChanged() {
+    // Don't override incoming widget/deep links or Android navigation. User
+    // actions outside the tour win; never outline an offstage page.
+    final expected = expectedPath;
+    if (expected == null || step == null) return;
+    if (widget.router.routerDelegate.currentConfiguration.uri.path !=
+        expected) {
+      _after(() {
+        if (step != null &&
+            expectedPath == expected &&
+            widget.router.routerDelegate.currentConfiguration.uri.path !=
+                expected) {
+          _stop();
+        }
+      });
     }
   }
 
-  Future<void> _inspect() async {
-    final generation = ++_statusGeneration;
-    try {
-      final result = await ref.read(reminderPermissionGateProvider).inspect();
-      if (mounted && _stop == _Stop.alarms && generation == _statusGeneration) {
-        setState(() => _access = result);
-      }
-    } catch (_) {
-      // No automatic prompt. Stale/unknown status isn't a green checkmark.
-      if (mounted && generation == _statusGeneration) {
-        setState(() => _access = null);
-      }
+  void _stop() => ref.read(liveTourProvider.notifier).state = null;
+  void _next() {
+    final s = step;
+    if (s == null) return;
+    ref.read(liveTourProvider.notifier).state = s == TourStop.values.last
+        ? null
+        : TourStop.values[s.index + 1];
+  }
+
+  bool _closeOwnedSheet() {
+    if (!owningForm) return true;
+    owningForm = false;
+    final sheet = form;
+    form = null;
+    final field = TourTarget.name.key.currentWidget;
+    if (!editing &&
+        field is TextField &&
+        field.controller?.text.isNotEmpty == true) {
+      // Also preserve an OS autofill/accessibility edit made during a route transition.
+      return false;
     }
+    if (!editing && sheet != null && sheet.isActive && sheet.isCurrent) {
+      // Only our blank guide sheet; never pop an unrelated page/dialog.
+      sheet.navigator!.pop();
+    }
+    return true;
   }
 
-  void _move(int step) {
-    if (_busy || step < 0 || step >= _Stop.values.length) return;
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-    setState(() {
-      ++_statusGeneration;
-      _index = step;
-      _note = null;
+  void _changed(TourStop? old, TourStop? s) {
+    final id = ++revision;
+    pending = false;
+    located = false;
+    expectedPath = s?.path;
+    if (mounted) setState(() => rect = null);
+    _after(() {
+      if (!_ok(id)) return;
+      if (old == TourStop.name || (s != TourStop.name && owningForm)) {
+        if (!_closeOwnedSheet()) {
+          if (s != null) _stop();
+          return;
+        }
+      }
+      editing = false;
+      if (s == null) return;
+      if (widget.router.routerDelegate.currentConfiguration.uri.path !=
+          s.path) {
+        widget.router.go(s.path);
+      }
+      _seek(id, s, 0, false);
     });
-    if (_stop == _Stop.alarms) unawaited(_inspect());
   }
 
-  Future<void> _page(WidgetBuilder builder) => Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (c) =>
-          ColoredBox(color: AppColors.surface(c), child: builder(c)),
-    ),
-  );
+  TourTarget _anchor(TourStop s) {
+    if (s == TourStop.navigation &&
+        ref.read(settingsControllerProvider).valueOrNull?.dockStyle ==
+            DockStyle.sidebar) {
+      return TourTarget.burger;
+    }
+    return s.target;
+  }
 
-  Future<void> _practice() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _note = null;
-      ++_statusGeneration;
-    });
-    try {
-      switch (_stop) {
-        case _Stop.task:
-          bool saved = false;
-          await TaskFormModal.show(context, ref, onSaved: () => saved = true);
-          if (mounted) {
-            setState(
-              () => _note = saved
-                  ? 'Задача сохранена. Найдёте её в списке задач.'
-                  : 'Форма закрыта. Новая задача не добавлена.',
-            );
-          }
-        case _Stop.alarms:
-          if (!_appNotificationsOn) {
-            await _page(widget.reminderSettings);
-            if (mounted) await _inspect();
-          } else if (_access?.status == ReminderAccessStatus.ready) {
-            await _page(widget.reminderSettings);
-            if (mounted) await _inspect();
-          } else if (_requested && _access?.canOpenSettings == true) {
-            final opened = await ref
-                .read(notificationServiceProvider)
-                .openAndroidNotificationSettings();
-            if (mounted) {
-              if (opened) {
-                await _inspect();
-              } else {
-                setState(
-                  () => _note =
-                      'Настройки Android → Приложения → QDone → Уведомления.',
-                );
+  void _seek(int id, TourStop s, int attempt, bool revealed) {
+    if (!_ok(id) || step != s) return;
+    _after(() {
+      if (!_ok(id) || step != s) return;
+      final onPage =
+          widget.router.routerDelegate.currentConfiguration.uri.path == s.path;
+      if (s == TourStop.name && !owningForm && onPage) {
+        final home = TourTarget.add.key.currentContext;
+        if (home != null &&
+            home.mounted &&
+            ModalRoute.of(home)?.isCurrent == true) {
+          owningForm = true;
+          unawaited(
+            TaskFormModal.show(
+              home,
+              ref,
+              guideTitle: true,
+              onGuideRoute: (r) {
+                form = r;
+              },
+            ).whenComplete(() {
+              if (!mounted) return;
+              if (owningForm && step == TourStop.name) {
+                owningForm = false;
+                form = null;
+                // Android/user closed the actual form. Return to the visible +.
+                ref.read(liveTourProvider.notifier).state = TourStop.add;
               }
-            }
-          } else {
-            final result = await ref
-                .read(reminderPermissionGateProvider)
-                .check(explicit: true);
-            if (!mounted) return;
-            setState(() {
-              _access = result;
-              _requested = true;
-            });
-            if (result.status == ReminderAccessStatus.ready) {
-              ref
-                  .read(tasksControllerProvider.notifier)
-                  .scheduleNotificationRefresh();
-            }
+            }),
+          );
+        }
+      }
+      final c = _anchor(s).key.currentContext;
+      final b = c?.findRenderObject();
+      final host = surface.currentContext?.findRenderObject();
+      final route = c == null ? null : ModalRoute.of(c);
+      if (onPage &&
+          c != null &&
+          c.mounted &&
+          b is RenderBox &&
+          b.attached &&
+          b.hasSize &&
+          b.size.shortestSide > 1 &&
+          host is RenderBox &&
+          host.hasSize &&
+          route?.isCurrent != false) {
+        if (!revealed && s != TourStop.add && s != TourStop.navigation) {
+          // A real scroll, including lazy/nested settings, never fake coordinates.
+          unawaited(
+            Scrollable.ensureVisible(
+              c,
+              alignment: .33,
+              duration: Duration.zero,
+            ),
+          );
+          _seek(id, s, attempt + 1, true);
+          return;
+        }
+        final anim = route?.animation;
+        if ((anim?.status != AnimationStatus.forward &&
+                anim?.status != AnimationStatus.reverse) ||
+            attempt >= 55) {
+          final full = MatrixUtils.transformRect(
+            b.getTransformTo(host),
+            Offset.zero & b.size,
+          );
+          final pad = MediaQuery.viewPaddingOf(context);
+          final bounds = Rect.fromLTRB(
+            2,
+            pad.top + 1,
+            host.size.width - 2,
+            host.size.height - pad.bottom - 1,
+          );
+          final r = full.inflate(4).intersect(bounds);
+          if (r.isFinite &&
+              r.width >= 14 &&
+              r.height >= 14 &&
+              (r.width * r.height) >= (full.width * full.height) * .68) {
+            located = true;
+            if (rect != r) setState(() => rect = r);
+            return;
           }
-        case _Stop.appearance:
-          await _page(widget.customization);
-        case _Stop.widget:
-          await _page(widget.widgetSettings);
+        }
       }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () =>
-              _note = 'Не удалось открыть. Можно повторить или перейти дальше.',
-        );
+      if (attempt == 2 && s == TourStop.plan) {
+        final key = TourTarget.add.key.currentContext;
+        final sc = key == null ? null : Scrollable.maybeOf(key);
+        if (sc != null && sc.position.hasContentDimensions) {
+          sc.position.jumpTo(sc.position.minScrollExtent);
+        }
       }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (attempt == 4 && s == TourStop.navStyle && c == null) {
+        final key = TourTarget.palette.key.currentContext;
+        final sc = key == null ? null : Scrollable.maybeOf(key);
+        if (sc != null && sc.position.hasContentDimensions) {
+          sc.position.jumpTo(
+            math.min(
+              sc.position.maxScrollExtent,
+              sc.position.pixels + sc.position.viewportDimension * .66,
+            ),
+          );
+        }
+      }
+      if (attempt >= 65) {
+        // Unavailable platform feature or changed route: a clear hole is
+        // never guessed. Controls still allow advancing, backing up or exit.
+        if (rect != null || !located) {
+          setState(() {
+            rect = null;
+            located = true;
+          });
+        }
+        return;
+      }
+      _seek(id, s, attempt + 1, revealed);
+    });
+  }
+
+  void _reposition() {
+    if (pending) return;
+    pending = true;
+    final id = revision;
+    _after(() {
+      if (!_ok(id)) return;
+      pending = false;
+      final s = step;
+      if (s != null) _seek(id, s, 0, true);
+    });
+  }
+
+  void _targetTap(TourStop s) {
+    if (s == TourStop.name) {
+      // Giving the user a live editor ends the guide first. Consequently
+      // Next/Back can only ever close our untouched demonstration form.
+      final field = TourTarget.name.key.currentWidget;
+      editing = true;
+      _stop();
+      _after(() {
+        if (field is TextField) field.focusNode?.requestFocus();
+      });
+    } else if (s.live) {
+      final target = _anchor(s).key.currentContext;
+      _stop();
+      _after(() {
+        if (target == null || !target.mounted) return;
+        for (final node
+            in FocusManager.instance.rootScope.traversalDescendants) {
+          final c = node.context;
+          if (c == null || !node.canRequestFocus) continue;
+          bool matches = identical(c, target);
+          c.visitAncestorElements((e) {
+            if (identical(e, target)) {
+              matches = true;
+              return false;
+            }
+            return true;
+          });
+          if (matches) {
+            node.requestFocus();
+            return;
+          }
+        }
+      });
+    } else {
+      _next();
     }
   }
 
-  bool get _appNotificationsOn =>
-      ref.read(settingsControllerProvider).valueOrNull?.notificationsEnabled ??
-      true;
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(liveTourProvider);
+    ref.listen<TourStop?>(liveTourProvider, (a, b) => _changed(a, b));
+    if (s != null) {
+      ref.listen(
+        settingsControllerProvider.select(
+          (v) => (
+            v.valueOrNull?.themeMode,
+            v.valueOrNull?.dockStyle,
+            v.valueOrNull?.interfaceStyle,
+          ),
+        ),
+        (_, _) => _reposition(),
+      );
+    }
+    final high = MediaQuery.highContrastOf(context);
+    final still = MediaQuery.disableAnimationsOf(context);
+    final child = ExcludeFocus(
+      excluding: s != null,
+      child: ExcludeSemantics(
+        excluding: s != null,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (s != null && n.metrics.axis == Axis.vertical && rect != null) {
+              _reposition();
+            }
+            return false;
+          },
+          child: widget.child,
+        ),
+      ),
+    );
+    return Stack(
+      key: surface,
+      fit: StackFit.expand,
+      children: [
+        child,
+        if (s != null)
+          Positioned.fill(
+            child: Material(
+              type: MaterialType.transparency,
+              child: _CoachLayer(
+                step: s,
+                rect: rect,
+                pending: !located,
+                blur: high || still ? null : _blur,
+                onNext: _next,
+                onBack: () => backInTour(ref),
+                onSkip: _stop,
+                onTarget: () => _targetTap(s),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
 
+class _CoachLayer extends StatelessWidget {
+  const _CoachLayer({
+    required this.step,
+    required this.rect,
+    required this.pending,
+    required this.blur,
+    required this.onNext,
+    required this.onBack,
+    required this.onSkip,
+    required this.onTarget,
+  });
+  final TourStop step;
+  final Rect? rect;
+  final bool pending;
+  final ImageFilter? blur;
+  final VoidCallback onNext, onBack, onSkip, onTarget;
+  @override
+  Widget build(BuildContext context) {
+    final r = rect;
+    final cut = _Cutout(r);
+    final c = AppColors.tokens(context);
+    final shade = ColoredBox(
+      color: Colors.black.withValues(
+        alpha: MediaQuery.highContrastOf(context) ? .82 : .48,
+      ),
+    );
+    return Stack(
+      key: const ValueKey('tour-live-overlay'),
+      fit: StackFit.expand,
+      children: [
+        // This clip is also a hit-test mask. The uncovered live choices pass
+        // real pointer gestures down to the actual buttons/slider, not clones.
+        ClipPath(
+          clipper: cut,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            child: blur == null
+                ? shade
+                : BackdropFilter(filter: blur!, child: shade),
+          ),
+        ),
+        if (r != null) ...[
+          IgnorePointer(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(step),
+              tween: Tween(begin: 0, end: 1),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 170),
+              curve: Curves.easeOutCubic,
+              builder: (_, phase, _) => CustomPaint(
+                painter: _Outline(r.inflate((1 - phase) * 2), c.primary, phase),
+              ),
+            ),
+          ),
+          Positioned.fromRect(
+            rect: r,
+            child: step.live
+                ? const IgnorePointer(
+                    child: SizedBox(key: ValueKey('tour-target-hole')),
+                  )
+                : GestureDetector(
+                    key: const ValueKey('tour-target-hole'),
+                    behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
+                    onTap: onTarget,
+                  ),
+          ),
+        ],
+        LayoutBuilder(
+          builder: (context, b) {
+            final pad = MediaQuery.viewPaddingOf(context);
+            final top = pad.top + 8,
+                bottom =
+                    b.maxHeight -
+                    math.max(
+                      pad.bottom,
+                      MediaQuery.viewInsetsOf(context).bottom,
+                    ) -
+                    8;
+            final useBelow = r != null && bottom - r.bottom >= r.top - top;
+            final maxH = math.max(
+              76.0,
+              r == null
+                  ? bottom - top
+                  : useBelow
+                  ? bottom - r.bottom - 12
+                  : r.top - top - 12,
+            );
+            final panel = _CoachCard(
+              step: step,
+              ready: r != null,
+              pending: pending,
+              next: onNext,
+              back: onBack,
+              skip: onSkip,
+              onTarget: onTarget,
+            );
+            return Stack(
+              children: [
+                Positioned(
+                  left: math.max(pad.left + 10, (b.maxWidth - 430) / 2),
+                  right: math.max(pad.right + 10, (b.maxWidth - 430) / 2),
+                  top: r != null && useBelow ? r.bottom + 10 : null,
+                  bottom: r != null && !useBelow
+                      ? b.maxHeight - r.top + 10
+                      : r == null
+                      ? b.maxHeight - bottom
+                      : null,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxH),
+                    child: panel,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _Cutout extends CustomClipper<Path> {
+  const _Cutout(this.rect);
+  final Rect? rect;
+  @override
+  Path getClip(Size size) {
+    final p = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size);
+    if (rect case final r?) {
+      p.addRRect(RRect.fromRectAndRadius(r, const Radius.circular(15)));
+    }
+    return p;
+  }
+
+  @override
+  bool shouldReclip(_Cutout old) => old.rect != rect;
+}
+
+class _Outline extends CustomPainter {
+  const _Outline(this.r, this.accent, this.phase);
+  final double phase;
+  final Rect r;
+  final Color accent;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rr = RRect.fromRectAndRadius(r, const Radius.circular(15));
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..color = Colors.black.withValues(alpha: .62 * phase);
+    canvas.drawRRect(rr, p);
+    p
+      ..strokeWidth = 2
+      ..color = Color.lerp(accent, Colors.white, .44)!.withValues(alpha: phase);
+    canvas.drawRRect(rr, p);
+  }
+
+  @override
+  bool shouldRepaint(_Outline old) =>
+      r != old.r || accent != old.accent || phase != old.phase;
+}
+
+class _CoachCard extends StatelessWidget {
+  const _CoachCard({
+    required this.step,
+    required this.ready,
+    required this.pending,
+    required this.next,
+    required this.back,
+    required this.skip,
+    required this.onTarget,
+  });
+  final TourStop step;
+  final bool ready, pending;
+  final VoidCallback next, back, skip, onTarget;
   @override
   Widget build(BuildContext context) {
     final c = AppColors.tokens(context);
     final type = Theme.of(context).textTheme;
-    final step = _stop;
-    final isAlarm = step == _Stop.alarms;
-    final enabledInApp = ref.watch(
-      settingsControllerProvider.select(
-        (s) => s.valueOrNull?.notificationsEnabled ?? true,
-      ),
-    );
-    final alarmLabel = !enabledInApp
-        ? 'Открыть напоминания'
-        : _access?.status == ReminderAccessStatus.ready
-        ? 'Настройки напоминаний'
-        : _requested && _access?.canOpenSettings == true
-        ? 'Настройки Android'
-        : step.action;
-    return Scaffold(
-      backgroundColor: c.surface,
-      body: QDoneRouteMasthead(
-        header: QDoneRouteHeading(
-          'Экскурсия по QDone',
-          sidebar: false,
-          leading: IconButton(
-            tooltip: 'Завершить экскурсию',
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.close_rounded),
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final compact =
+        MediaQuery.textScalerOf(context).scale(14) > 20 ||
+        MediaQuery.sizeOf(context).width < 340;
+    final last = step == TourStop.values.last;
+    final shape = QDoneShape.of(
+      context,
+      radius: 20,
+      cut: 21,
+    ).copyWith(side: BorderSide(color: c.line));
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) {
+              skip();
+              return null;
+            },
           ),
-        ),
-        body: (_, top) => ListView(
-          controller: _scroll,
-          padding: EdgeInsets.fromLTRB(
-            18,
-            top + 14,
-            18,
-            MediaQuery.paddingOf(context).bottom + 24,
-          ),
-          children: [
-            Semantics(
-              liveRegion: true,
-              header: true,
-              label:
-                  'Шаг ${_index + 1} из ${_Stop.values.length}. ${step.title}',
-              child: ExcludeSemantics(
+        },
+        child: FocusTraversalGroup(
+          child: Focus(
+            autofocus: true,
+            child: DecoratedBox(
+              key: const ValueKey('tour-tooltip'),
+              decoration: ShapeDecoration(
+                shape: shape,
+                color: c.elevatedSurface,
+              ),
+              child: SingleChildScrollView(
+                key: ValueKey('tour-copy-${step.name}'),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        for (int i = 0; i < _Stop.values.length; i++)
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.only(end: 5),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(4),
-                                  color: i <= _index ? c.primary : c.line,
-                                ),
-                                child: const SizedBox(height: 4),
-                              ),
+                        Icon(
+                          Icons.explore_outlined,
+                          color: c.primary,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Экскурсия  ·  ${step.index + 1}/${TourStop.values.length}',
+                            style: type.labelLarge?.copyWith(color: c.subdued),
+                          ),
+                        ),
+                        if (ready && (step.live || step == TourStop.name))
+                          IconButton(
+                            onPressed: onTarget,
+                            icon: const Icon(
+                              Icons.touch_app_outlined,
+                              semanticLabel:
+                                  'Перейти к элементу и выйти из экскурсии',
                             ),
                           ),
+                        TextButton(
+                          key: const ValueKey('tour-skip'),
+                          onPressed: skip,
+                          child: const Text('Пропустить'),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'Шаг ${_index + 1} из ${_Stop.values.length}',
-                      style: type.labelLarge?.copyWith(color: c.subdued),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      step.title,
-                      style: type.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
+                    AnimatedSwitcher(
+                      duration: reduced
+                          ? Duration.zero
+                          : const Duration(milliseconds: 140),
+                      child: Semantics(
+                        key: ValueKey(step),
+                        header: true,
+                        liveRegion: true,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            step.title,
+                            style: type.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(step.intro, style: type.bodyLarge),
-            const SizedBox(height: 18),
-            GlassPanel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(step.icon, size: 28, color: c.primary),
-                  const SizedBox(height: 10),
-                  Text(
-                    step.path,
-                    style: type.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(step.practice, style: type.bodyMedium),
-                  if (isAlarm && (!enabledInApp || _access != null)) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     Text(
-                      !enabledInApp
-                          ? 'В QDone напоминания выключены. Вы можете включить их в настройках.'
-                          : _access!.message,
+                      pending
+                          ? 'Открываем нужный элемент…'
+                          : !ready
+                          ? 'Этот элемент сейчас недоступен. Можно перейти дальше.'
+                          : step.text,
                       style: type.bodyMedium,
                     ),
-                  ],
-                  if (_note != null) ...[
-                    const SizedBox(height: 8),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(_note!, style: type.bodyMedium),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (step.index > 0)
+                          compact
+                              ? IconButton(
+                                  key: const ValueKey('tour-back'),
+
+                                  onPressed: back,
+                                  icon: const Icon(
+                                    Icons.arrow_back_rounded,
+                                    semanticLabel: 'Назад',
+                                  ),
+                                )
+                              : TextButton.icon(
+                                  key: const ValueKey('tour-back'),
+                                  onPressed: back,
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                  label: const Text('Назад'),
+                                ),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(56, 48),
+                                backgroundColor: c.primary,
+                                foregroundColor:
+                                    c.primary.computeLuminance() > .179
+                                    ? Colors.black
+                                    : Colors.white,
+                                shape: QDoneShape.of(
+                                  context,
+                                  radius: 14,
+                                  cut: 13,
+                                ),
+                              ),
+                              key: const ValueKey('tour-next'),
+                              onPressed: next,
+                              icon: Icon(
+                                last
+                                    ? Icons.check_rounded
+                                    : Icons.arrow_forward_rounded,
+                              ),
+                              label: Text(last ? 'Готово' : 'Далее'),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  QDoneActionKey(
-                    key: const ValueKey('tour-practice'),
-                    primary: true,
-                    label: isAlarm ? alarmLabel : step.action,
-                    icon: step.icon,
-                    onPressed: _busy ? null : _practice,
-                  ),
-                ],
+                ),
               ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                QDoneActionKey(
-                  key: const ValueKey('tour-next'),
-                  label: step == _Stop.widget ? 'Завершить' : 'Дальше',
-                  icon: step == _Stop.widget
-                      ? Icons.check_rounded
-                      : Icons.arrow_forward_rounded,
-                  onPressed: _busy
-                      ? null
-                      : step == _Stop.widget
-                      ? () => Navigator.of(context).maybePop()
-                      : () => _move(_index + 1),
-                ),
-                if (_index > 0)
-                  TextButton(
-                    onPressed: _busy ? null : () => _move(_index - 1),
-                    child: const Text('Шаг назад'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Вернуться к экскурсии: Меню → Экскурсия по QDone.',
-              style: type.bodySmall?.copyWith(color: c.subdued),
-            ),
-          ],
+          ),
         ),
       ),
     );
