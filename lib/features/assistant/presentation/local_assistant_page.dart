@@ -109,8 +109,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
           : await model.suggest(raw, localNow: now);
       if (!mounted ||
           !TickerMode.of(context) ||
-          !(ModalRoute.isCurrentOf(context) ?? true))
+          !(ModalRoute.isCurrentOf(context) ?? true)) {
         return;
+      }
       final saved = await widget.onReview(draft);
       if (mounted && saved) {
         _text.clear();
