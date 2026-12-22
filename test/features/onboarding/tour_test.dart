@@ -11,7 +11,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
-import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 
@@ -180,12 +179,13 @@ void main() {
           appRouter.go('/menu');
           await _settle(t);
           final entry = find.text('Экскурсия по QDone');
-          if (entry.evaluate().isEmpty)
+          if (entry.evaluate().isEmpty) {
             await t.scrollUntilVisible(
               entry,
               180,
               scrollable: find.byType(Scrollable).first,
             );
+          }
           await _tap(t, entry);
           await _settle(t);
           expect(appRouter.state.uri.path, '/tasks');
