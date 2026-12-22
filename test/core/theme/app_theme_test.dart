@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/core/theme/app_fonts.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
 
 void main() {
@@ -38,6 +39,7 @@ void main() {
           expect(theme.chipTheme.backgroundColor, tokens.surface);
           expect(theme.chipTheme.selectedColor, tokens.mutedSurface);
           expect(theme.chipTheme.labelStyle?.color, tokens.foreground);
+          expect(theme.chipTheme.labelStyle?.fontFamily, AppFonts.text);
           expect(theme.chipTheme.checkmarkColor, tokens.primary);
         }
       }
