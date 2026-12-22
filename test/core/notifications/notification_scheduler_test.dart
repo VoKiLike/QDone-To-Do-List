@@ -59,6 +59,42 @@ void main() {
     expect(await database.notificationSchedule(), hasLength(48));
   });
 
+  test(
+    'civil deadline never reschedules primary and early alarms to midnight',
+    () async {
+      final morning = DateTime(2026, 12, 31, 8);
+      final first = DateTime(2026, 12, 31, 8, 45);
+      final due = DateTime(2026, 12, 31, 9);
+      final task = _futureTask(0).copyWith(
+        dueDate: due,
+        dueTime: TimeOfDay.fromDateTime(due),
+        reminders: [
+          Reminder(id: 'advance', taskId: 'task-0', dateTime: first),
+          Reminder(id: 'due', taskId: 'task-0', dateTime: due),
+        ],
+      );
+      tasks.tasks = [task];
+      var now = morning;
+      final planner = NotificationScheduler(
+        notificationService: notifications,
+        taskRepository: tasks,
+        settingsRepository: settings,
+        database: database,
+        clock: () => now,
+      );
+      await planner.reconcile();
+      expect(notifications.deliveries.map((d) => d.scheduledAt), [first, due]);
+      // Represent both alarms as delivered by Android. Afternoon reconciliation
+      // must not invent a midnight replacement, even though the task is current.
+      notifications.pending.clear();
+      now = DateTime(2026, 12, 31, 16);
+      expect(task.statusAt(now), TaskStatus.active);
+      expect((await planner.reconcile()).scheduledCount, 0);
+      expect(notifications.deliveries, hasLength(2));
+      expect(task.statusAt(DateTime(2027, 1, 1)), TaskStatus.overdue);
+    },
+  );
+
   test('reconciliation is idempotent', () async {
     tasks.tasks = List<Task>.generate(10, _futureTask);
     final coordinator = scheduler();

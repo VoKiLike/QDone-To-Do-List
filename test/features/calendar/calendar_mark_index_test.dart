@@ -53,15 +53,10 @@ void main() {
       );
       for (var i = 0; i < 42; i++) {
         final d = DateTime(day.year, day.month, day.day + i);
-        expect(
-          index.marks(d),
-          i == 0
-              ? [CalendarMark.overdue, CalendarMark.recurring]
-              : [CalendarMark.recurring],
-        );
+        expect(index.marks(d), [CalendarMark.recurring]);
         expect(identical(index.marks(d), index.marks(d)), isTrue);
       }
-      expect(counter.yielded, 43);
+      expect(counter.yielded, 42);
       // V2 called tasksForDay to build each dot. Exercise that same path on
       // identical inputs; compare deterministic work, never host timings.
       final previous = _Counter();

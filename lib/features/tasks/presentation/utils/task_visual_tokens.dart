@@ -8,18 +8,7 @@ import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 class TaskVisualTokens {
   const TaskVisualTokens._();
 
-  static TaskStatus statusOf(Task task, [DateTime? now]) {
-    if (task.isArchived || task.status == TaskStatus.archived) {
-      return TaskStatus.archived;
-    }
-    if (task.status == TaskStatus.completed) {
-      return TaskStatus.completed;
-    }
-    if (task.dueDateTime.isBefore(now ?? DateTime.now())) {
-      return TaskStatus.overdue;
-    }
-    return TaskStatus.active;
-  }
+  static TaskStatus statusOf(Task task, [DateTime? now]) => task.statusAt(now);
 
   static Color statusColor(Task task, [DateTime? now]) {
     return colorForStatus(statusOf(task, now));

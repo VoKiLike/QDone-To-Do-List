@@ -1558,7 +1558,7 @@ class _KnowledgeBasePage extends StatelessWidget {
         _KnowledgeItem(
           Icons.warning_rounded,
           'Просрочено',
-          'Задача уже должна была быть выполнена. В календаре отмечается предупреждающей точкой.',
+          'День задачи закончился, а она не выполнена. Задача на сегодня остаётся текущей до полуночи, даже если напоминание уже сработало.',
         ),
         _KnowledgeItem(
           Icons.done_rounded,
@@ -1623,7 +1623,7 @@ class _KnowledgeBasePage extends StatelessWidget {
         _KnowledgeItem(
           Icons.bolt_rounded,
           'Текущие',
-          'Задачи на сегодня и ближайшее время, которые еще не просрочены.',
+          'Все незавершённые задачи на сегодня, в том числе те, у которых уже наступило время напоминания.',
         ),
         _KnowledgeItem(
           Icons.next_plan_rounded,

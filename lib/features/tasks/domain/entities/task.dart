@@ -58,20 +58,29 @@ class Task {
     dueTime.minute,
   );
 
-  bool get isOverdue => !isCompleted && dueDateTime.isBefore(DateTime.now());
+  /// The set time schedules a reminder, not the end of the task's day.
+  /// Construct the next civil midnight rather than adding 24 hours (DST).
+  DateTime get overdueAt =>
+      DateTime(dueDate.year, dueDate.month, dueDate.day + 1);
 
+  bool get isOverdue => isOverdueAt(DateTime.now());
+
+  bool isOverdueAt(DateTime reference) =>
+      !isArchived && !isCompleted && !reference.isBefore(overdueAt);
+
+  TaskStatus statusAt([DateTime? now]) {
+    if (isArchived || status == TaskStatus.archived) return TaskStatus.archived;
+    if (status == TaskStatus.completed) return TaskStatus.completed;
+    return isOverdueAt(now ?? DateTime.now())
+        ? TaskStatus.overdue
+        : TaskStatus.active;
+  }
+
+  /// Legacy/imported rows may have a cached, clock-derived overdue status.
+  /// Reclassify on read, without changing stored data or a reminder deadline.
   Task effectiveStatus([DateTime? now]) {
-    final reference = now ?? DateTime.now();
-    if (isArchived) {
-      return copyWith(status: TaskStatus.archived);
-    }
-    if (status == TaskStatus.completed) {
-      return this;
-    }
-    if (dueDateTime.isBefore(reference)) {
-      return copyWith(status: TaskStatus.overdue);
-    }
-    return copyWith(status: TaskStatus.active);
+    final resolved = statusAt(now);
+    return status == resolved ? this : copyWith(status: resolved);
   }
 
   Task copyWith({
