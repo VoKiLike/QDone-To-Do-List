@@ -31,14 +31,6 @@ final class TaskSuggestion {
   final List<String> checklist;
 }
 
-/// Implement only with an installed, offline runtime. No default networking,
-/// background service, transcript persistence or automatic model download.
-/// Relative dates must be resolved from the explicit local reference.
-abstract interface class OnDeviceDraftModel {
-  String get displayName;
-  Future<TaskSuggestion> suggest(String note, {required DateTime localNow});
-}
-
 /// Working manual fallback; it intentionally does NOT guess natural language.
 final class TemplateDraftEngine {
   const TemplateDraftEngine();

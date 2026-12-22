@@ -1,25 +1,40 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/widgets/qdone_action_key.dart';
+import 'package:qdone/features/assistant/data/local_chat_store.dart';
+import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
+import 'package:qdone/features/assistant/presentation/chat_surfaces.dart';
+import 'package:qdone/features/assistant/presentation/edit_chat_draft.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 import 'package:uuid/uuid.dart';
 
-/// Null until an actual on-device model has been installed and initialized.
-final localDraftModelProvider = Provider<OnDeviceDraftModel?>((_) => null);
+/// Null means no weights or runtime, not a secretly hosted model.
+final localChatModelProvider = Provider<LocalConversationModel?>((_) => null);
+final localChatStoreProvider = Provider<LocalChatStore>(
+  (ref) => LocalChatStore(ref.watch(sharedPreferencesProvider)),
+);
+
+/// A drawer action works whether the chat branch is already mounted or not.
+final assistantNewChatSignalProvider = StateProvider<int>((_) => 0);
 
 class LocalAssistantPage extends ConsumerWidget {
   const LocalAssistantPage({super.key});
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return AssistantWorkspace(
-      model: ref.watch(localDraftModelProvider),
-      onBack: () => context.canPop() ? context.pop() : context.go('/menu'),
+      model: ref.watch(localChatModelProvider),
+      store: ref.watch(localChatStoreProvider),
+      newChatRequest: ref.watch(assistantNewChatSignalProvider),
+      onConsumed: (id) {
+        final signal = ref.read(assistantNewChatSignalProvider.notifier);
+        if (signal.state == id) signal.state = 0;
+      },
       onReview: (draft) async {
         var saved = false;
         final due = draft.localDue;
@@ -31,8 +46,8 @@ class LocalAssistantPage extends ConsumerWidget {
           initialDate: due,
           initialTime: due == null ? null : TimeOfDay.fromDateTime(due),
           initialSubtasks: [
-            for (final title in draft.checklist)
-              TaskSubtask(id: const Uuid().v4(), title: title),
+            for (final s in draft.checklist)
+              TaskSubtask(id: const Uuid().v4(), title: s),
           ],
           onSaved: () => saved = true,
         );
@@ -42,237 +57,585 @@ class LocalAssistantPage extends ConsumerWidget {
   }
 }
 
-/// Can be exercised without SQLite or notification privileges. No task
-/// repository is handed to the workspace or to the draft model.
 class AssistantWorkspace extends StatefulWidget {
   const AssistantWorkspace({
     super.key,
     this.model,
+    this.store,
+    this.newChatRequest = 0,
+    this.onConsumed,
     required this.onReview,
-    required this.onBack,
     this.clock = DateTime.now,
   });
-  final OnDeviceDraftModel? model;
-  final Future<bool> Function(TaskSuggestion) onReview;
-  final VoidCallback onBack;
+  final LocalConversationModel? model;
+  final LocalChatStore? store;
+  final int newChatRequest;
+  final ValueChanged<int>? onConsumed;
+  final Future<bool> Function(TaskSuggestion draft) onReview;
   final DateTime Function() clock;
-
   @override
   State<AssistantWorkspace> createState() => _AssistantWorkspaceState();
 }
 
 class _AssistantWorkspaceState extends State<AssistantWorkspace> {
-  static const _sample =
-      'Завтра 09:30 — подготовить урок\n- Выбрать тему\n- Собрать материалы';
+  late final _store = widget.store ?? LocalChatStore.memory();
+  late ChatThread _thread;
   final _text = TextEditingController();
-  bool _hasInput = false;
-  bool _busy = false;
-  String? _error;
+  final _scroll = ScrollController();
+  final _focus = FocusNode();
+  ChatStopToken? _stop;
+  String? _pending;
+  String? _problem;
+  bool _reviewing = false;
+  bool _typed = false;
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _thread = _store.load(_store.active) ?? ChatThread.empty();
+    } on FormatException catch (e) {
+      _thread = ChatThread.empty();
+      _problem = e.message;
+    }
+    _consume();
+  }
+
+  @override
+  void didUpdateWidget(AssistantWorkspace old) {
+    super.didUpdateWidget(old);
+    if (old.newChatRequest != widget.newChatRequest) _consume();
+  }
+
+  void _consume() {
+    final n = widget.newChatRequest;
+    if (n == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.newChatRequest != n) return;
+      _newChat();
+      widget.onConsumed?.call(n);
+    });
+  }
 
   @override
   void dispose() {
+    _stop?.cancel();
     _text.dispose();
+    _scroll.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  void _changed(String value) {
-    final hasInput = value.trim().isNotEmpty;
-    if (_hasInput != hasInput || _error != null) {
-      setState(() {
-        _hasInput = hasInput;
-        _error = null;
-      });
-    }
-  }
-
-  void _example() {
-    if (_busy || _text.text.trim().isNotEmpty) return;
-    _text.value = const TextEditingValue(
-      text: _sample,
-      selection: TextSelection.collapsed(offset: _sample.length),
-    );
-    _changed(_sample);
-  }
-
-  Future<void> _review() async {
-    if (_busy || !_hasInput) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+  Future<void> _record(Future<void> operation) async {
     try {
-      final raw = _text.text;
-      final now = widget.clock().toLocal();
-      final model = widget.model;
-      final draft = model == null
-          ? const TemplateDraftEngine().prepare(raw, localNow: now)
-          : await model.suggest(raw, localNow: now);
-      if (!mounted ||
-          !TickerMode.of(context) ||
-          !(ModalRoute.isCurrentOf(context) ?? true)) {
-        return;
-      }
-      final saved = await widget.onReview(draft);
-      if (mounted && saved) {
-        _text.clear();
-        _hasInput = false;
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('Задача добавлена в план')),
-        );
-      }
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      await operation;
     } catch (_) {
       if (mounted) {
         setState(
-          () => _error =
-              'Не удалось открыть черновик. Ваша запись осталась здесь.',
+          () => _problem =
+              'Не удалось сохранить историю на устройстве. Проверьте свободное место.',
+        );
+      }
+    }
+  }
+
+  void _switch(ChatThread thread) {
+    _cancel();
+    _text.clear();
+    _focus.unfocus();
+    setState(() {
+      _thread = thread;
+      _typed = false;
+      _problem = null;
+    });
+    unawaited(_record(_store.select(thread.turns.isEmpty ? null : thread.id)));
+    _scrollToLatest();
+  }
+
+  void _newChat() {
+    if (_reviewing) return;
+    _switch(ChatThread.empty());
+  }
+
+  void _scrollToLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
+  void _useText(String text) {
+    _text.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    setState(() => _typed = text.trim().isNotEmpty);
+  }
+
+  void _cancel() {
+    final id = _pending;
+    if (id == null) return;
+    _stop?.cancel();
+    final old = _thread.turns.firstWhere((t) => t.id == id);
+    setState(() {
+      _thread = _thread.replace(old.update(kind: ChatTurnKind.stopped));
+      _pending = null;
+      _stop = null;
+    });
+    unawaited(_record(_store.save(_thread)));
+  }
+
+  Future<void> _send() async {
+    if (_pending != null || _reviewing) return;
+    final input = _text.text.trim();
+    if (input.isEmpty) return;
+    if (_thread.turns.length >= LocalChatStore.maxTurns) {
+      setState(
+        () => _problem =
+            'Диалог заполнен. Откройте новый чат: прежние сообщения останутся в истории.',
+      );
+      return;
+    }
+    if (_thread.turns.isEmpty &&
+        _store.summaries.length >= LocalChatStore.maxThreads) {
+      setState(
+        () => _problem =
+            'История заполнена. В списке диалогов можно удалить ненужный.',
+      );
+      return;
+    }
+    final turn = ChatTurn(id: const Uuid().v4(), input: input);
+    final stop = ChatStopToken();
+    final history = _thread.turns;
+    _text.clear();
+    _focus.unfocus();
+    setState(() {
+      _typed = false;
+      _problem = null;
+      _pending = turn.id;
+      _stop = stop;
+      _thread = _thread.append(turn);
+    });
+    unawaited(_record(_store.save(_thread)));
+    unawaited(_record(_store.select(_thread.id)));
+    _scrollToLatest();
+    try {
+      final model = widget.model;
+      final now = widget.clock().toLocal();
+      final LocalReply reply;
+      if (model != null) {
+        reply = await model.reply(
+          history: history,
+          input: input,
+          localNow: now,
+          stop: stop,
+        );
+      } else if (input.endsWith('?') ||
+          {'привет', 'здравствуйте', 'помощь'}.contains(input.toLowerCase())) {
+        reply = LocalReply(
+          text:
+              'Для беседы нужна локальная модель. Сейчас попробуйте запись по шаблону: «Завтра 09:30 — подготовить урок».',
+        );
+      } else {
+        reply = LocalReply(
+          draft: const TemplateDraftEngine().prepare(input, localNow: now),
+        );
+      }
+      if (!mounted || stop.isCancelled || _pending != turn.id) return;
+      _finish(
+        turn.update(
+          kind: ChatTurnKind.reply,
+          answer: reply.text,
+          draft: reply.draft,
+        ),
+      );
+    } on FormatException catch (e) {
+      if (mounted && !stop.isCancelled && _pending == turn.id) {
+        _finish(turn.update(kind: ChatTurnKind.failed, answer: e.message));
+      }
+    } catch (_) {
+      if (mounted && !stop.isCancelled && _pending == turn.id) {
+        _finish(
+          turn.update(
+            kind: ChatTurnKind.failed,
+            answer:
+                'Не удалось обработать запись. Её можно исправить и отправить снова.',
+          ),
+        );
+      }
+    }
+  }
+
+  void _finish(ChatTurn updated) {
+    setState(() {
+      _thread = _thread.replace(updated);
+      _pending = null;
+      _stop = null;
+    });
+    unawaited(_record(_store.save(_thread)));
+    _scrollToLatest();
+  }
+
+  Future<void> _changeDraft(ChatTurn turn, {required bool edit}) async {
+    if (turn.saved || _reviewing || turn.draft == null || _pending != null) {
+      return;
+    }
+    final id = _thread.id;
+    setState(() => _reviewing = true);
+    try {
+      final TaskSuggestion? draft;
+      bool saved = false;
+      if (edit) {
+        draft = await editChatDraft(context, turn.draft!);
+      } else {
+        draft = null;
+        saved = await widget.onReview(turn.draft!);
+      }
+      if (!mounted || id != _thread.id || (draft == null && !saved)) return;
+      setState(
+        () => _thread = _thread.replace(
+          turn.update(kind: ChatTurnKind.reply, draft: draft, saved: saved),
+        ),
+      );
+      await _record(_store.save(_thread));
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _problem = 'Не удалось открыть форму. Черновик остался в чате.',
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _reviewing = false);
     }
+  }
+
+  Future<bool> _confirmDelete(String title) async =>
+      (await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Удалить диалог?'),
+          content: Text(
+            '«$title» исчезнет из истории на этом устройстве. Созданные задачи останутся в плане.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Удалить'),
+            ),
+          ],
+        ),
+      )) ??
+      false;
+
+  Future<void> _history() async {
+    if (_reviewing) return;
+    _focus.unfocus();
+    final items = _store.summaries;
+    final action = await showModalBottomSheet<({String id, bool delete})>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * .65,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              Text(
+                'История диалогов',
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              if (items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'Отправьте первую запись, и диалог появится здесь.',
+                  ),
+                ),
+              for (final item in items)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  selected: item.id == _thread.id,
+                  leading: const Icon(Icons.chat_bubble_outline_rounded),
+                  title: Text(
+                    item.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => Navigator.pop(ctx, (id: item.id, delete: false)),
+                  trailing: IconButton(
+                    tooltip: 'Удалить диалог',
+                    onPressed: () =>
+                        Navigator.pop(ctx, (id: item.id, delete: true)),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action.delete) {
+      final title = items.firstWhere((t) => t.id == action.id).label;
+      if (!await _confirmDelete(title) || !mounted) return;
+      if (action.id == _thread.id) _switch(ChatThread.empty());
+      await _record(_store.delete(action.id));
+    } else {
+      if (action.id == _thread.id) return;
+      try {
+        final thread = _store.load(action.id);
+        if (thread != null) _switch(thread);
+      } on FormatException catch (e) {
+        setState(() => _problem = e.message);
+      }
+    }
+  }
+
+  Future<void> _settings() async {
+    _focus.unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+          children: [
+            Text(
+              'Помощник и данные',
+              style: Theme.of(ctx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 16),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.memory_rounded),
+              title: Text(
+                widget.model?.displayName ?? 'ИИ-модель не установлена',
+              ),
+              subtitle: Text(
+                widget.model == null
+                    ? 'Доступна запись по шаблону. В этой версии загрузка модели не предусмотрена.'
+                    : 'Модель работает на этом устройстве.',
+              ),
+            ),
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.lock_outline_rounded),
+              title: Text('Локальная история'),
+              subtitle: Text(
+                'QDone не отправляет переписку на сервер. Удалить диалог можно из истории.',
+              ),
+            ),
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.fact_check_outlined),
+              title: Text('Добавление в план'),
+              subtitle: Text(
+                'Помощник предлагает черновики. Чтобы создать задачу, проверьте поля и подтвердите сохранение в форме.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
     final type = Theme.of(context).textTheme;
-    final model = widget.model;
-    final shape = QDoneShape.of(
-      context,
-      radius: 22,
-      cut: 23,
-      side: BorderSide(color: t.line),
-    );
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(
-          20,
-          10,
-          20,
-          28 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: widget.onBack,
-              icon: const Icon(Icons.arrow_back_rounded),
-              label: const Text('Меню'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Локальный помощник',
-            style: type.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Запишите задачу и её шаги. Перед сохранением можно изменить каждое поле.',
-            style: type.bodyLarge?.copyWith(color: t.subdued),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final generating = _pending != null;
+    return SafeArea(
+      top: false,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final compact = bounds.maxHeight < 360;
+          return Column(
             children: [
-              Icon(Icons.memory_rounded, color: t.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 6, 0),
+                child: Row(
                   children: [
-                    Text(
-                      model == null
-                          ? 'ИИ-модель не установлена'
-                          : model.displayName,
-                      style: type.titleSmall?.copyWith(
-                        color: t.foreground,
-                        fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Text(
+                        'Локальный помощник',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: type.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.6,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      model == null
-                          ? 'Сейчас доступна быстрая запись по шаблону. Интернет для неё не нужен.'
-                          : 'Обработка на этом устройстве. Проверьте предложенные поля.',
-                      style: type.bodyMedium?.copyWith(color: t.subdued),
+                    if (compact)
+                      IconButton(
+                        key: const ValueKey('assistant-model-settings'),
+                        onPressed: _settings,
+                        tooltip: 'Помощник и данные',
+                        icon: const Icon(Icons.memory_rounded),
+                      ),
+                    IconButton(
+                      key: const ValueKey('assistant-history'),
+                      onPressed: _reviewing ? null : _history,
+                      tooltip: 'История диалогов',
+                      icon: const Icon(Icons.history_rounded),
+                    ),
+                    IconButton(
+                      key: const ValueKey('assistant-new-chat'),
+                      onPressed: _reviewing ? null : _newChat,
+                      tooltip: 'Новый чат',
+                      icon: const Icon(Icons.edit_square),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Material(
-            color: t.elevatedSurface,
-            shape: shape,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Быстрая запись',
-                    style: type.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    'Первая строка станет названием, строки с «- » — подзадачами. Остальное попадёт в описание.',
-                    style: type.bodyMedium?.copyWith(color: t.subdued),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    key: const ValueKey('assistant-note'),
-                    controller: _text,
-                    readOnly: _busy,
-                    maxLength: TaskSuggestion.maxInputLength,
-                    minLines: 3,
-                    maxLines: 8,
-                    keyboardType: TextInputType.multiline,
-                    onChanged: _changed,
-                    decoration: InputDecoration(
-                      labelText: 'Ваша запись',
-                      alignLabelWithHint: true,
-                      hintText:
-                          'Завтра 09:30 — подготовить урок\n- Выбрать тему',
-                      counterText: '',
-                      errorText: _error,
-                      errorMaxLines: 4,
-                    ),
-                  ),
-                  if (!_hasInput)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
-                        onPressed: _example,
-                        icon: const Icon(Icons.text_snippet_outlined),
-                        label: const Text('Вставить пример'),
+              if (!compact)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 9),
+                    child: TextButton.icon(
+                      key: const ValueKey('assistant-model-settings'),
+                      onPressed: _settings,
+                      icon: Icon(
+                        Icons.memory_rounded,
+                        size: 17,
+                        color: t.subdued,
+                      ),
+                      label: Text(
+                        widget.model?.displayName ?? 'ИИ-модель не установлена',
+                        style: type.labelMedium?.copyWith(color: t.subdued),
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  QDoneActionKey(
-                    key: const ValueKey('assistant-review'),
-                    label: 'Открыть черновик',
-                    icon: Icons.edit_note_rounded,
-                    primary: true,
-                    onPressed: !_hasInput || _busy ? null : _review,
                   ),
-                ],
+                ),
+              if (_problem != null)
+                Material(
+                  color: t.mutedSurface,
+                  child: ListTile(
+                    dense: true,
+                    title: Semantics(liveRegion: true, child: Text(_problem!)),
+                    trailing: IconButton(
+                      tooltip: 'Скрыть сообщение',
+                      onPressed: () => setState(() => _problem = null),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: _thread.turns.isEmpty
+                    ? ChatWelcome(
+                        onSample: _useText,
+                        hasModel: widget.model != null,
+                      )
+                    : ListView.builder(
+                        key: ValueKey(_thread.id),
+                        controller: _scroll,
+                        reverse: true,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                        itemCount: _thread.turns.length,
+                        itemBuilder: (context, index) {
+                          final turn =
+                              _thread.turns[_thread.turns.length - 1 - index];
+                          final enabled = !_reviewing && !generating;
+                          return ChatTurnTile(
+                            key: ValueKey(turn.id),
+                            turn: turn,
+                            latest: index == 0,
+                            onEdit: !enabled
+                                ? null
+                                : () => _changeDraft(turn, edit: true),
+                            onReview: !enabled
+                                ? null
+                                : () => _changeDraft(turn, edit: false),
+                            onRestore: !enabled || _typed
+                                ? null
+                                : () => _useText(turn.input),
+                          );
+                        },
+                      ),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Если срок не указан, его предложит форма. В план задача попадёт после нажатия «Создать задачу».',
-            style: type.bodyMedium?.copyWith(color: t.subdued, height: 1.4),
-          ),
-        ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Material(
+                  color: t.elevatedSurface,
+                  shape: QDoneShape.of(
+                    context,
+                    radius: 25,
+                    cut: 24,
+                    side: BorderSide(color: t.line),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('assistant-note'),
+                            controller: _text,
+                            focusNode: _focus,
+                            readOnly: generating,
+                            minLines: 1,
+                            maxLines: compact ? 1 : 3,
+                            maxLength: TaskSuggestion.maxInputLength,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            style: type.bodyMedium,
+                            onChanged: (s) {
+                              final typed = s.trim().isNotEmpty;
+                              if (typed != _typed) {
+                                setState(() => _typed = typed);
+                              }
+                            },
+                            decoration: const InputDecoration(
+                              hintText: 'Запишите задачу…',
+                              counterText: '',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.symmetric(
+                                vertical: 11,
+                              ),
+                            ),
+                          ),
+                        ),
+                        QDoneActionKey(
+                          key: const ValueKey('assistant-send'),
+                          primary: true,
+                          iconOnly: true,
+                          label: generating ? 'Остановить ответ' : 'Отправить',
+                          icon: generating
+                              ? Icons.stop_rounded
+                              : Icons.arrow_upward_rounded,
+                          onPressed: generating
+                              ? _cancel
+                              : (_typed && !_reviewing ? _send : null),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

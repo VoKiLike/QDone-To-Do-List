@@ -1,4 +1,4 @@
-param([string] $OutputDirectory = 'dist/qdone-0.6-preview.3')
+param([string] $OutputDirectory = 'dist/qdone-0.6-preview.4')
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -20,16 +20,16 @@ Run-Flutter pub get --enforce-lockfile
 Run-Flutter analyze
 Run-Flutter test
 New-Item $OutputDirectory -ItemType Directory -Force | Out-Null
-$options = @('--release', '--build-name=0.6.0-preview.3', '--build-number=2059',
+$options = @('--release', '--build-name=0.6.0-preview.4', '--build-number=2060',
              '--target-platform=android-arm,android-arm64,android-x64')
 Run-Flutter build apk @options
-Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-0.6-Preview.3-universal.apk') -Force
+Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-0.6-Preview.4-universal.apk') -Force
 Run-Flutter build apk --split-per-abi @options
 foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
-    Copy-Item "build/app/outputs/flutter-apk/app-$abi-release.apk" (Join-Path $OutputDirectory "QDone-0.6-Preview.3-$abi.apk") -Force
+    Copy-Item "build/app/outputs/flutter-apk/app-$abi-release.apk" (Join-Path $OutputDirectory "QDone-0.6-Preview.4-$abi.apk") -Force
 }
 & (Join-Path $PSScriptRoot '../docs/android-qa/verify-release-set.ps1') -Directory $OutputDirectory
-Get-ChildItem (Join-Path $OutputDirectory 'QDone-0.6-Preview.3-*.apk') -File |
+Get-ChildItem (Join-Path $OutputDirectory 'QDone-0.6-Preview.4-*.apk') -File |
     Get-FileHash -Algorithm SHA256 |
     ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
     Set-Content (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ascii

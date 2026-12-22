@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/core/perf/navigation_probe.dart';
 import 'package:go_router/go_router.dart';
-import 'package:qdone/core/localization/qdone_localizations.dart';
+import 'package:qdone/shared/components/qdone_destinations.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/app_fonts.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 
-const double _navCurveSpan = 0.2;
 const double _navBarHeight = 72;
 const double _navTotalHeight = 116;
 const double _defaultLabelHeight = (_navBarHeight - 10) / 3;
@@ -20,31 +20,60 @@ class QDoneShell extends StatelessWidget {
     super.key,
     required this.navigationShell,
     this.dockStyle = DockStyle.liquid,
+    this.onNewChat,
   });
 
   final DockStyle dockStyle;
+  final VoidCallback? onNewChat;
   final StatefulNavigationShell navigationShell;
 
   @override
   Widget build(BuildContext context) {
+    final sidebar = dockStyle == DockStyle.sidebar;
+    final inChat =
+        navigationShell.currentIndex == QDoneDestination.assistant.index;
+    // In a conversation the keyboard and composer take priority over a dock.
+    final composing = inChat && MediaQuery.viewInsetsOf(context).bottom > 0;
     return LiquidBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        // The wave's rectangular layout bounds include a clear strip and a
-        // notch. Drawing the body *under* them restores the 0.5.12 behaviour.
-        extendBody:
-            dockStyle == DockStyle.liquid || dockStyle == DockStyle.frost,
-        body: SafeArea(
-          top: navigationShell.currentIndex != 1,
-          bottom: false,
-          child: navigationShell,
-        ),
-        bottomNavigationBar: RepaintBoundary(
-          child: _DockLift(style: dockStyle, navigationShell: navigationShell),
+      child: QDoneSidebarHost(
+        enabled: sidebar,
+        currentIndex: navigationShell.currentIndex,
+        onSelect: (index) => _selectBranch(navigationShell, index),
+        onNewChat: () {
+          onNewChat?.call();
+          _selectBranch(navigationShell, QDoneDestination.assistant.index);
+        },
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          // Preserve the visible content through the Wave notch / frosted glass.
+          extendBody:
+              !composing &&
+              (dockStyle == DockStyle.liquid || dockStyle == DockStyle.frost),
+          body: SafeArea(
+            top: navigationShell.currentIndex != QDoneDestination.tasks.index,
+            bottom: false,
+            child: navigationShell,
+          ),
+          bottomNavigationBar: sidebar || composing
+              ? null
+              : RepaintBoundary(
+                  child: _DockLift(
+                    style: dockStyle,
+                    navigationShell: navigationShell,
+                  ),
+                ),
         ),
       ),
     );
   }
+}
+
+void _selectBranch(StatefulNavigationShell shell, int index) {
+  if (index != shell.currentIndex) {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+  NavigationProbe.begin(shell.currentIndex, index);
+  shell.goBranch(index, initialLocation: index == shell.currentIndex);
 }
 
 class _LiquidQDoneNavigation extends StatelessWidget {
@@ -58,27 +87,10 @@ class _LiquidQDoneNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final strings = QDoneLocalizations.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
-    final items = <_QDoneNavItem>[
-      _QDoneNavItem(
-        icon: Icons.calendar_month_rounded,
-        label: strings.text('calendar'),
-      ),
-      _QDoneNavItem(
-        icon: Icons.check_circle_rounded,
-        label: strings.text('tasks'),
-      ),
-      _QDoneNavItem(icon: Icons.tune_rounded, label: strings.text('menu')),
-    ];
+    const items = QDoneDestination.values;
 
-    void select(int index) {
-      NavigationProbe.begin(navigationShell.currentIndex, index);
-      navigationShell.goBranch(
-        index,
-        initialLocation: index == navigationShell.currentIndex,
-      );
-    }
+    void select(int index) => _selectBranch(navigationShell, index);
 
     final navigationBar = style == DockStyle.liquid
         ? _CurvedLiquidNavigationBar(
@@ -128,7 +140,7 @@ class _CurvedLiquidNavigationBar extends StatefulWidget {
   }) : assert(items.length > 0),
        assert(index >= 0 && index < items.length);
 
-  final List<_QDoneNavItem> items;
+  final List<QDoneDestination> items;
   final int index;
   final bool isLight;
   final bool edgeToEdge;
@@ -280,6 +292,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                     borderColor: borderColor,
                   ),
                   child: ClipPath(
+                    key: const ValueKey('wave-dock-surface'),
                     clipper: _CurvedLiquidNavClipper(
                       startingLoc: _pos,
                       itemsLength: _length,
@@ -620,15 +633,19 @@ Path _buildCurvedNavPath({
   required double bottomCornerRadius,
   required bool shoulders,
 }) {
-  final span = 1.0 / itemsLength;
-  final initialLoc = startingLoc + (span - _navCurveSpan) / 2;
-  final loc = textDirection == TextDirection.rtl
-      ? (1 - _navCurveSpan) - initialLoc
-      : initialLoc;
+  final slotWidth = size.width / itemsLength;
+  // Size the cut-out to the actual cell, not a fraction of the full
+  // viewport: four tabs must also work in the first/last cell at 320 dp.
+  final centreFraction = startingLoc + .5 / itemsLength;
+  final centre =
+      size.width *
+      (textDirection == TextDirection.rtl
+          ? 1 - centreFraction
+          : centreFraction);
+  final halfNotch = (slotWidth * .48).clamp(0.0, 60.0).toDouble();
   final bottomRadius = bottomCornerRadius;
-
-  final notchStart = size.width * (loc - .05);
-  final notchEnd = size.width * (loc + _navCurveSpan + .05);
+  final notchStart = centre - halfNotch;
+  final notchEnd = centre + halfNotch;
   final left = shoulders ? (notchStart * .58).clamp(0, 14).toDouble() : 0.0;
   final right = shoulders
       ? ((size.width - notchEnd) * .58).clamp(0, 22).toDouble()
@@ -638,19 +655,19 @@ Path _buildCurvedNavPath({
     ..quadraticBezierTo(0, 0, left, 0)
     ..lineTo(notchStart, 0)
     ..cubicTo(
-      size.width * (loc + _navCurveSpan * 0.2),
+      centre - halfNotch * .42,
       size.height * 0.05,
-      size.width * loc,
+      centre - halfNotch * .58,
       size.height * bottomFactor,
-      size.width * (loc + _navCurveSpan * 0.5),
+      centre,
       size.height * bottomFactor,
     )
     ..cubicTo(
-      size.width * (loc + _navCurveSpan),
+      centre + halfNotch * .58,
       size.height * bottomFactor,
-      size.width * (loc + _navCurveSpan * 0.8),
+      centre + halfNotch * .42,
       size.height * 0.05,
-      size.width * (loc + _navCurveSpan + 0.05),
+      notchEnd,
       0,
     )
     ..lineTo(size.width - right, 0)
@@ -672,13 +689,6 @@ Path _buildCurvedNavPath({
     ..quadraticBezierTo(0, size.height, 0, size.height - bottomRadius)
     ..lineTo(0, left)
     ..close();
-}
-
-class _QDoneNavItem {
-  const _QDoneNavItem({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
 }
 
 /// Replaces a single bar only when it is below the screen; no double-hit
@@ -759,7 +769,7 @@ class _BenchDock extends StatelessWidget {
     required this.style,
     required this.onTap,
   });
-  final List<_QDoneNavItem> items;
+  final List<QDoneDestination> items;
   final int index;
   final DockStyle style;
   final ValueChanged<int> onTap;
@@ -900,7 +910,7 @@ class _FrostDock extends StatelessWidget {
     required this.duration,
     required this.onTap,
   });
-  final List<_QDoneNavItem> items;
+  final List<QDoneDestination> items;
   final int index;
   final Duration duration;
   final ValueChanged<int> onTap;

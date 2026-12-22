@@ -22,7 +22,8 @@ enum DockStyle {
   liquid('Волна'),
   rail('Линия'),
   tabs('Клавиши'),
-  frost('Стекло');
+  frost('Стекло'),
+  sidebar('Боковая панель');
 
   const DockStyle(this.label);
   final String label;

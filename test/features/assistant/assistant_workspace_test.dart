@@ -23,20 +23,24 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: theme,
-            home: AssistantWorkspace(
-              key: ObjectKey(theme),
-              onBack: () {},
-              onReview: (_) async => false,
+            home: Scaffold(
+              body: AssistantWorkspace(
+                key: ObjectKey(theme),
+
+                onReview: (_) async => false,
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Вставить пример'));
-        await tester.tap(find.text('Вставить пример'));
+        await tester.ensureVisible(find.text('Подготовить урок'));
+        await tester.tap(find.text('Подготовить урок'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('assistant-send')));
         await tester.pumpAndSettle();
         final action = find.byKey(const ValueKey('assistant-review'));
         final label = tester.widget<Text>(
-          find.descendant(of: action, matching: find.text('Открыть черновик')),
+          find.descendant(of: action, matching: find.text('Добавить в план')),
         );
         final ink = label.style!.color!.computeLuminance();
         final panel =
@@ -69,43 +73,53 @@ void main() {
   );
 
   testWidgets(
-    'manual mode labels its limits; cancel retains note; save clears it',
+    'manual mode labels limits; cancel retains draft and save disables duplicates',
     (tester) async {
       TaskSuggestion? reviewed;
       var confirm = false;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
-          home: AssistantWorkspace(
-            clock: () => DateTime(2026, 12, 31, 23),
-            onBack: () {},
-            onReview: (draft) async {
-              reviewed = draft;
-              return confirm;
-            },
+          home: Scaffold(
+            body: AssistantWorkspace(
+              clock: () => DateTime(2026, 12, 31, 23),
+
+              onReview: (draft) async {
+                reviewed = draft;
+                return confirm;
+              },
+            ),
           ),
         ),
       );
       final note = find.byKey(const ValueKey('assistant-note'));
       final review = find.byKey(const ValueKey('assistant-review'));
       expect(find.text('ИИ-модель не установлена'), findsOneWidget);
-      expect(tester.widget<QDoneActionKey>(review).onPressed, isNull);
-      await tester.ensureVisible(find.text('Вставить пример'));
-      await tester.tap(find.text('Вставить пример'));
+      expect(
+        tester
+            .widget<QDoneActionKey>(
+              find.byKey(const ValueKey('assistant-send')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.ensureVisible(find.text('Подготовить урок'));
+      await tester.tap(find.text('Подготовить урок'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('assistant-send')));
       await tester.pumpAndSettle();
       expect(reviewed, isNull);
       await tester.ensureVisible(review);
       await tester.tap(review);
       await tester.pumpAndSettle();
       expect(reviewed?.localDue, DateTime(2027, 1, 1, 9, 30));
-      expect(
-        tester.widget<TextField>(note).controller!.text,
-        contains('подготовить урок'),
-      );
+      expect(find.text('Черновик задачи'), findsOneWidget);
       confirm = true;
       await tester.tap(review);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(note).controller!.text, isEmpty);
+      expect(find.text('Добавлено в план'), findsOneWidget);
+      expect(review, findsNothing);
     },
   );
 

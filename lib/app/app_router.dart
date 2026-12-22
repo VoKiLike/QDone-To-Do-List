@@ -9,6 +9,7 @@ import 'package:qdone/features/settings/presentation/pages/menu_page.dart';
 import 'package:qdone/features/tasks/presentation/pages/task_detail_page.dart';
 import 'package:qdone/features/tasks/presentation/pages/tasks_page.dart';
 import 'package:qdone/shared/components/qdone_shell.dart';
+import 'package:qdone/shared/components/qdone_destinations.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/tasks',
@@ -17,6 +18,7 @@ final appRouter = GoRouter(
     if (uri.scheme != 'qdone') {
       return null;
     }
+    if (uri.host == 'assistant') return '/assistant';
 
     if (uri.host == 'home') {
       return '/tasks';
@@ -36,6 +38,8 @@ final appRouter = GoRouter(
       builder: (context, state, navigationShell) => Consumer(
         builder: (_, ref, _) => QDoneShell(
           navigationShell: navigationShell,
+          onNewChat: () =>
+              ref.read(assistantNewChatSignalProvider.notifier).state++,
           dockStyle: ref.watch(
             settingsControllerProvider.select(
               (s) => s.valueOrNull?.dockStyle ?? DockStyle.liquid,
@@ -47,7 +51,7 @@ final appRouter = GoRouter(
         StatefulShellBranch(
           routes: <RouteBase>[
             GoRoute(
-              path: '/calendar',
+              path: QDoneDestination.calendar.location,
               builder: (context, state) => const CalendarPage(),
             ),
           ],
@@ -55,7 +59,7 @@ final appRouter = GoRouter(
         StatefulShellBranch(
           routes: <RouteBase>[
             GoRoute(
-              path: '/tasks',
+              path: QDoneDestination.tasks.location,
               builder: (context, state) => const TasksPage(),
             ),
           ],
@@ -63,12 +67,21 @@ final appRouter = GoRouter(
         StatefulShellBranch(
           routes: <RouteBase>[
             GoRoute(
-              path: '/menu',
+              path: QDoneDestination.assistant.location,
+              builder: (_, _) => const LocalAssistantPage(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: <RouteBase>[
+            GoRoute(
+              path: QDoneDestination.menu.location,
               builder: (context, state) => const MenuPage(),
               routes: [
+                // Old Preview deep links land on the same chat destination.
                 GoRoute(
                   path: 'assistant',
-                  builder: (_, _) => const LocalAssistantPage(),
+                  redirect: (_, _) => QDoneDestination.assistant.location,
                 ),
                 GoRoute(
                   path: 'widget',
