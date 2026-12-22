@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -32,6 +31,10 @@ void main() {
         frames.add(first);
         await tester.pump(const Duration(seconds: 3));
         final later = await _rgba(tester, key);
+        final dir = Platform.environment['QDONE_MOTION_PREVIEWS'];
+        if (dir != null) {
+          await _save(tester, key, '$dir/background-${style.name}.png');
+        }
         expect(
           _different(first, later),
           greaterThan(150),
