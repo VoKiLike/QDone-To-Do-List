@@ -7,7 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import java.util.Calendar
+import java.time.ZonedDateTime
 
 /**
  * No Flutter process/SQLite startup at midnight. A single inexact non-wakeup
@@ -25,7 +25,7 @@ class WidgetClockReceiver : BroadcastReceiver() {
     companion object {
         private const val MIDNIGHT = "com.volkoweb.qdone.widget.MIDNIGHT"
         private val allowedActions = setOf(
-            MIDNIGHT, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            MIDNIGHT, Intent.ACTION_DATE_CHANGED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
         )
 
@@ -37,17 +37,12 @@ class WidgetClockReceiver : BroadcastReceiver() {
             )
 
         fun scheduleMidnight(context: Context) {
-            val calendar = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 1)
-                set(Calendar.MILLISECOND, 0)
-            }
+            val now = ZonedDateTime.now()
+            val nextDay = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
             val alarm = context.getSystemService(AlarmManager::class.java)
             val target = pending(context, PendingIntent.FLAG_UPDATE_CURRENT)
             if (alarm != null && target != null) {
-                alarm.set(AlarmManager.RTC, calendar.timeInMillis, target)
+                alarm.set(AlarmManager.RTC, nextDay.toInstant().toEpochMilli(), target)
             }
         }
 
