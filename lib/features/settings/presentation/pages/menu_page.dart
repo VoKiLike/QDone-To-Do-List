@@ -58,14 +58,14 @@ class MenuPage extends ConsumerWidget {
           _MenuLink(
             Icons.tune_rounded,
             'Кастомизация',
-            'Интерфейс, фон, иконка и нижняя панель',
+            'Интерфейс, фон, иконка и навигация',
             () => context.push('/menu/customization'),
           ),
           _MenuLink(
             Icons.chat_bubble_outline_rounded,
             'Локальный помощник',
-            'Черновик задачи по фразе',
-            () => context.push('/menu/assistant'),
+            'Диалоги и черновики задач на устройстве',
+            () => context.go('/assistant'),
           ),
           for (final section in _MenuArea.values)
             _MenuLink(section.icon, section.title, section.subtitle, () {
@@ -109,14 +109,14 @@ class _ClassicMenu extends ConsumerWidget {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.tune_rounded),
             title: const Text('Кастомизация'),
-            subtitle: const Text('Интерфейс, фон, иконка и нижняя панель'),
+            subtitle: const Text('Интерфейс, фон, иконка и навигация'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => c.push('/menu/customization'),
           ),
         ],
       ),
       (c) => GlassPanel(
-        onTap: () => c.push('/menu/assistant'),
+        onTap: () => c.go('/assistant'),
         child: const _SectionTitle(
           icon: Icons.chat_bubble_outline_rounded,
           title: 'Локальный помощник',
@@ -378,7 +378,7 @@ class CustomizationPage extends ConsumerWidget {
           const Divider(height: 36),
           const _SectionTitle(
             icon: Icons.view_week_outlined,
-            title: 'Нижняя панель',
+            title: 'Навигация',
           ),
           const SizedBox(height: 6),
           Wrap(

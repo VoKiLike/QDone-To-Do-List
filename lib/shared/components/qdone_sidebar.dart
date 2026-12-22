@@ -1,0 +1,522 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/app_colors.dart';
+import 'package:qdone/core/theme/app_fonts.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/widgets/qdone_brand_text.dart';
+import 'package:qdone/shared/components/qdone_destinations.dart';
+
+/// The child stays mounted between all five navigation styles. Only the small
+/// translation layer listens to drawer motion; the routed page is not rebuilt.
+class QDoneSidebarHost extends StatefulWidget {
+  const QDoneSidebarHost({
+    super.key,
+    required this.enabled,
+    required this.currentIndex,
+    required this.onSelect,
+    required this.onNewChat,
+    required this.child,
+  });
+
+  final bool enabled;
+  final int currentIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onNewChat;
+  final Widget child;
+
+  @override
+  State<QDoneSidebarHost> createState() => _QDoneSidebarHostState();
+}
+
+class _QDoneSidebarHostState extends State<QDoneSidebarHost> {
+  _SidePanelRoute? _route;
+
+  Future<void> _open() async {
+    if (!widget.enabled || _route != null) return;
+    final nav = Navigator.of(context, rootNavigator: true);
+    final route = _SidePanelRoute(
+      index: widget.currentIndex,
+      reduced: MediaQuery.disableAnimationsOf(context),
+      capturedThemes: InheritedTheme.capture(from: context, to: nav.context),
+      scrim: Colors.black.withValues(
+        alpha: Theme.of(context).brightness == Brightness.dark ? .32 : .18,
+      ),
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
+    _route = route;
+    final result = nav.push<int>(route);
+    setState(() {});
+    final index = await result;
+    if (mounted && widget.enabled && index != null) {
+      if (index == _newChat) {
+        widget.onNewChat();
+      } else {
+        widget.onSelect(index);
+      }
+    }
+    await route.completed;
+    if (mounted && identical(_route, route)) {
+      setState(() => _route = null);
+    }
+  }
+
+  /// In case an external settings update removes the drawer while it is open,
+  /// remove only our route, never a dialog that might be above it.
+  void _removeRoute(_SidePanelRoute? route) {
+    if (route == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    _route?.updateMotion(reduce);
+  }
+
+  @override
+  void didUpdateWidget(QDoneSidebarHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && oldWidget.enabled) _removeRoute(_route);
+  }
+
+  @override
+  void dispose() {
+    _removeRoute(_route);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+    return _DrawerScope(
+      open: widget.enabled ? _open : null,
+      child: AnimatedBuilder(
+        animation: _route?.animation ?? kAlwaysDismissedAnimation,
+        child: Column(
+          children: [
+            if (widget.enabled)
+              _PinnedNavigationHeader(index: widget.currentIndex),
+            Expanded(
+              key: const ValueKey('stable-sidebar-page'),
+              // The header consumes the status inset once; every branch
+              // otherwise receives its original insets and navigation tree.
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: widget.enabled,
+                child: widget.child,
+              ),
+            ),
+          ],
+        ),
+        builder: (_, child) => Transform.translate(
+          offset: Offset(
+            noMotion ? 0 : 20 * (_route?.animation?.value ?? 0),
+            0,
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawerScope extends InheritedWidget {
+  const _DrawerScope({required this.open, required super.child});
+  final VoidCallback? open;
+  @override
+  bool updateShouldNotify(_DrawerScope oldWidget) =>
+      (open == null) != (oldWidget.open == null);
+}
+
+/// Opening is explicit (no full-height edge listener stealing Android Back
+/// or swipes in Calendar). Once presented the panel follows a closing swipe.
+class _QDoneSidebarHostButton extends StatelessWidget {
+  const _QDoneSidebarHostButton();
+  @override
+  Widget build(BuildContext context) {
+    final open = context
+        .dependOnInheritedWidgetOfExactType<_DrawerScope>()
+        ?.open;
+    if (open == null) return const SizedBox.shrink();
+    return IconButton(
+      key: const ValueKey('qdone-sidebar-open'),
+      tooltip: 'Открыть боковую панель',
+      onPressed: open,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        foregroundColor: AppColors.foreground(context),
+        shape: QDoneShape.of(context, radius: 14, cut: 9),
+      ),
+      icon: const Icon(Icons.menu_rounded),
+    );
+  }
+}
+
+const _newChat = -1;
+const _motionTime = Duration(milliseconds: 280);
+
+class _PinnedNavigationHeader extends StatelessWidget {
+  const _PinnedNavigationHeader({required this.index});
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    return Material(
+      color: t.surface.withValues(
+        alpha: MediaQuery.highContrastOf(context) ? 1 : .84,
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: [
+              const _QDoneSidebarHostButton(),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  QDoneDestination.values[index].label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppFonts.text,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    color: t.subdued,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A real modal route means system Back closes navigation before a nested
+/// page, accessibility focus is trapped inside it, and outside taps cannot
+/// accidentally activate content underneath.
+class _SidePanelRoute extends PopupRoute<int> {
+  _SidePanelRoute({
+    required this.index,
+    required this.reduced,
+    required this.capturedThemes,
+    required this.scrim,
+  });
+
+  final int index;
+  bool reduced;
+  final CapturedThemes capturedThemes;
+  final Color scrim;
+  bool _dragging = false;
+
+  @override
+  Color get barrierColor => scrim;
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String get barrierLabel => 'Закрыть боковую панель';
+  @override
+  Duration get transitionDuration => reduced ? Duration.zero : _motionTime;
+  @override
+  Duration get reverseTransitionDuration =>
+      reduced ? Duration.zero : const Duration(milliseconds: 210);
+
+  void updateMotion(bool value) {
+    if (reduced == value) return;
+    reduced = value;
+    final a = controller;
+    if (a == null) return;
+    a.duration = transitionDuration;
+    a.reverseDuration = reverseTransitionDuration;
+    if (!value) return;
+    // Do not notify the overlay while inherited widgets are being rebuilt.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isCurrent || controller == null || !reduced) return;
+      if (!_dragging && controller!.status == AnimationStatus.forward) {
+        controller!.value = 1;
+      }
+    });
+  }
+
+  void _close([int? choice]) {
+    if (isCurrent) navigator!.pop<int>(choice);
+  }
+
+  void _beginDrag() {
+    if (!isCurrent) return;
+    _dragging = true;
+    controller!.stop();
+  }
+
+  void _drag(double delta, double width) {
+    if (!_dragging || !isCurrent) return;
+    final animation = controller!;
+    animation.value = (animation.value + delta / width).clamp(.001, 1.0);
+  }
+
+  void _endDrag(double velocity) {
+    if (!_dragging || !isCurrent) return;
+    _dragging = false;
+    final animation = controller!;
+    if (velocity < -440 || (velocity <= 440 && animation.value < .55)) {
+      _close();
+    } else {
+      animation.forward();
+    }
+  }
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => capturedThemes.wrap(
+    LayoutBuilder(
+      builder: (context, constraints) {
+        final insets = MediaQuery.viewPaddingOf(context);
+        // Keep a real tappable strip outside, including on compact phones.
+        final panelWidth = math.min(
+          constraints.maxWidth - math.min(56, constraints.maxWidth * .16),
+          352.0 + insets.left,
+        );
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: AnimatedBuilder(
+            animation: animation,
+            child: GestureDetector(
+              key: const ValueKey('qdone-sidebar-panel'),
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (_) => _beginDrag(),
+              onHorizontalDragUpdate: (event) =>
+                  _drag(event.primaryDelta ?? 0, panelWidth),
+              onHorizontalDragEnd: (event) =>
+                  _endDrag(event.primaryVelocity ?? 0),
+              onHorizontalDragCancel: () => _endDrag(440.1),
+              child: SizedBox(
+                width: panelWidth,
+                height: double.infinity,
+                child: _SidePanel(index: index, onClose: _close),
+              ),
+            ),
+            builder: (context, child) {
+              final instant = MediaQuery.disableAnimationsOf(context);
+              final linear = animation.value;
+              final t = instant ? 1.0 : linear;
+              return Transform.translate(
+                offset: Offset((t - 1) * panelWidth, 0),
+                child: child,
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
+
+  // Ease the route controller itself, not the gesture's geometry: the panel
+  // always remains under the finger when a swipe interrupts the animation.
+  @override
+  TickerFuture didPush() {
+    super.didPush();
+    return controller!.animateTo(
+      1,
+      duration: transitionDuration,
+      curve: Curves.easeOutCubic,
+    );
+  }
+}
+
+class _SidePanel extends StatelessWidget {
+  const _SidePanel({required this.index, required this.onClose});
+  final int index;
+  final void Function([int?]) onClose;
+  static const _feather = 22.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    final safe = MediaQuery.viewPaddingOf(context);
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: 'Навигация QDone',
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            right: _feather,
+            child: ColoredBox(color: t.surface),
+          ),
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: _feather,
+            child: IgnorePointer(
+              child: ClipRect(
+                child: BackdropFilter(
+                  enabled: !MediaQuery.highContrastOf(context),
+                  filter: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          t.surface,
+                          t.surface.withValues(alpha: .88),
+                          t.surface.withValues(alpha: .40),
+                          t.surface.withValues(alpha: 0),
+                        ],
+                        stops: const [0, .23, .62, 1],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            right: _feather,
+            child: Material(
+              color: Colors.transparent,
+              child: ListView(
+                primary: false,
+                padding: EdgeInsets.fromLTRB(
+                  safe.left + 16,
+                  safe.top + 16,
+                  10,
+                  safe.bottom + 16,
+                ),
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: QDoneBrandText(fontSize: 23, letterSpacing: 2),
+                      ),
+                      IconButton(
+                        key: const ValueKey('qdone-sidebar-close'),
+                        tooltip: 'Закрыть боковую панель',
+                        onPressed: () => onClose(),
+                        constraints: const BoxConstraints(
+                          minHeight: 48,
+                          minWidth: 48,
+                        ),
+                        icon: Icon(
+                          Icons.keyboard_double_arrow_left_rounded,
+                          color: t.subdued,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  _PanelKey(
+                    label: 'Новый чат',
+                    icon: Icons.edit_note_rounded,
+                    primary: true,
+                    onTap: () => onClose(_newChat),
+                  ),
+                  const SizedBox(height: 25),
+                  for (var i = 0; i < QDoneDestination.values.length; i++) ...[
+                    _PanelKey(
+                      label: QDoneDestination.values[i].label,
+                      icon: QDoneDestination.values[i].icon,
+                      selected: i == index,
+                      onTap: () => onClose(i),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PanelKey extends StatelessWidget {
+  const _PanelKey({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.selected = false,
+    this.primary = false,
+  });
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final bool primary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    final ink = primary
+        ? (ThemeData.estimateBrightnessForColor(t.primary) == Brightness.dark
+              ? Colors.white
+              : Colors.black)
+        : t.foreground;
+    final shape = QDoneShape.of(context, radius: 18, cut: 12);
+    return Semantics(
+      button: true,
+      selected: primary ? null : selected,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: primary
+            ? t.primary
+            : (selected ? t.mutedSurface : Colors.transparent),
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: shape,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 23,
+                    color: primary || selected ? ink : t.subdued,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontFamily: AppFonts.text,
+                        fontSize: 16,
+                        height: 1.22,
+                        color: ink,
+                        fontWeight: (selected || primary)
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  if (selected) ...[
+                    const SizedBox(width: 6),
+                    Icon(Icons.check_rounded, size: 17, color: t.primary),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

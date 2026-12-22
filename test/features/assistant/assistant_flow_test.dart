@@ -76,11 +76,13 @@ void main() {
         ),
       );
       await tester.pumpRouteFrames();
-      await _tap(tester, find.text('Вставить пример'));
+      await _capture(tester, capture, 'QDone-assistant-empty');
+      await _tap(tester, find.text('Подготовить урок'));
+      await _tap(tester, find.byKey(const ValueKey('assistant-send')));
       final review = find.byKey(const ValueKey('assistant-review'));
       await tester.ensureVisible(find.text('Локальный помощник'));
       await tester.pumpRouteFrames();
-      await _capture(tester, capture);
+      await _capture(tester, capture, 'QDone-assistant');
       await _tap(tester, review);
       expect(find.byType(TaskFormSheet), findsOneWidget);
       expect(await repo.readAll(), isEmpty);
@@ -105,6 +107,8 @@ void main() {
         'Собрать материалы',
       ]);
       expect(tasks.single.dueTime, const TimeOfDay(hour: 9, minute: 30));
+      expect(find.text('Добавлено в план'), findsOneWidget);
+      expect(review, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -117,7 +121,7 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
   await tester.pumpRouteFrames();
 }
 
-Future<void> _capture(WidgetTester tester, GlobalKey key) async {
+Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
   final dir = Platform.environment['QDONE_ASSISTANT_SCREENSHOT_DIR'];
   if (dir == null || dir.isEmpty) return;
   await tester.pumpRouteFrames();
@@ -128,7 +132,7 @@ Future<void> _capture(WidgetTester tester, GlobalKey key) async {
     try {
       final bytes = (await img.toByteData(format: ui.ImageByteFormat.png))!;
       await Directory(dir).create(recursive: true);
-      await File('$dir/QDone-assistant.png').writeAsBytes(
+      await File('$dir/$name.png').writeAsBytes(
         bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
       );
     } finally {

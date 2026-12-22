@@ -1,7 +1,7 @@
 name: qdone
 description: "QDone, an offline task planner by QBiX."
 publish_to: 'none'
-version: 0.6.0-preview.3+2059
+version: 0.6.0-preview.4+2060
 
 environment:
   sdk: ^3.10.3
