@@ -68,6 +68,11 @@ void main() {
           reduced: true,
           summary: summary,
         );
+        // Both styles fill the same 380dp host, minus its two 12dp gutters.
+        expect(
+          tester.getSize(find.byKey(const ValueKey('day-plan-hero'))).width,
+          closeTo(356, .01),
+        );
         expect(find.text('100%'), findsOneWidget);
         expect(find.text('+1 вне плана · 133% всего'), findsOneWidget);
         expect(
