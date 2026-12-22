@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,16 @@ import 'package:qdone/features/calendar/presentation/pages/calendar_page.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:table_calendar/table_calendar.dart';
+import 'package:qdone/core/theme/qdone_theme_tokens.dart';
+import 'package:qdone/features/calendar/presentation/controllers/calendar_mark_index.dart';
+
+double _contrast(Color text, Color background) {
+  final textLuminance = text.computeLuminance();
+  final backgroundLuminance = background.computeLuminance();
+  return (math.max(textLuminance, backgroundLuminance) + .05) /
+      (math.min(textLuminance, backgroundLuminance) + .05);
+}
 
 void main() {
   setUpAll(() => initializeDateFormatting('ru_RU'));
@@ -62,6 +73,82 @@ void main() {
       );
       expect(find.byType(QDoneActionKey), findsNothing);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'weekday headers, weekends and today remain legible across all themes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      for (final theme in [
+        AppTheme.light(),
+        AppTheme.dark(),
+        AppTheme.indigo(),
+        AppTheme.turquoise(),
+      ]) {
+        final tokens = theme.extension<QDoneThemeTokens>()!;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              tasksForRangeProvider.overrideWith((ref, range) => []),
+            ],
+            child: MaterialApp(
+              themeAnimationDuration: Duration.zero,
+              theme: theme,
+              home: const CalendarPage(),
+            ),
+          ),
+        );
+        await tester.pump();
+        final calendar = tester.widget<TableCalendar<CalendarMark>>(
+          find.byType(TableCalendar<CalendarMark>),
+        );
+        final headers = calendar.daysOfWeekStyle;
+        final dates = calendar.calendarStyle;
+        final panels = [tokens.canvas, ...tokens.backgroundGradient.colors].map(
+          (background) => Color.alphaBlend(
+            tokens.surface.withValues(alpha: tokens.isLight ? .98 : .93),
+            background,
+          ),
+        );
+        for (final panel in panels) {
+          for (final style in [
+            headers.weekdayStyle,
+            headers.weekendStyle,
+            dates.defaultTextStyle,
+            dates.weekendTextStyle,
+            dates.outsideTextStyle,
+          ]) {
+            expect(
+              _contrast(style.color!, panel),
+              greaterThanOrEqualTo(4.5),
+              reason: tokens.id,
+            );
+          }
+          final todayFill = (dates.todayDecoration as BoxDecoration).color!;
+          expect(
+            _contrast(
+              dates.todayTextStyle.color!,
+              Color.alphaBlend(todayFill, panel),
+            ),
+            greaterThanOrEqualTo(4.5),
+          );
+          final disabled = _contrast(dates.disabledTextStyle.color!, panel);
+          expect(
+            disabled,
+            lessThan(_contrast(dates.defaultTextStyle.color!, panel)),
+          );
+        }
+        final selected = (dates.selectedDecoration as BoxDecoration).gradient!;
+        for (final stop in selected.colors) {
+          expect(
+            _contrast(dates.selectedTextStyle.color!, stop),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+      }
     },
   );
 

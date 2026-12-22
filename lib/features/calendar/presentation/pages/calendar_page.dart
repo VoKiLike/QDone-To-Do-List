@@ -83,6 +83,14 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final first = now.subtract(const Duration(days: 365));
     final last = now.add(const Duration(days: 365 * 3));
     final classic = context.isClassicQDone;
+    final palette = AppColors.tokens(context);
+    // TableCalendar ships fixed grey weekday/weekend text, even in dark mode.
+    final dayInk = TextStyle(color: palette.foreground);
+    final mutedInk = TextStyle(color: palette.subdued);
+    final weekendInk = TextStyle(
+      color: Color.lerp(palette.subdued, palette.primary, .22),
+      fontWeight: FontWeight.w600,
+    );
     final minute = now.millisecondsSinceEpoch ~/ 60000;
     if (!identical(tasks, _indexedSource) || _indexedMinute != minute) {
       _index = CalendarMarkIndex(tasks, now);
@@ -163,7 +171,28 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                       leftChevronIcon: const Icon(Icons.chevron_left_rounded),
                       rightChevronIcon: const Icon(Icons.chevron_right_rounded),
                     ),
+                    daysOfWeekStyle: DaysOfWeekStyle(
+                      weekdayStyle: mutedInk,
+                      weekendStyle: weekendInk,
+                    ),
                     calendarStyle: CalendarStyle(
+                      defaultTextStyle: dayInk,
+                      weekendTextStyle: weekendInk,
+                      outsideTextStyle: mutedInk,
+                      disabledTextStyle: TextStyle(
+                        color: Color.lerp(
+                          palette.surface,
+                          palette.subdued,
+                          .66,
+                        ),
+                      ),
+                      todayTextStyle: dayInk.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                      selectedTextStyle: TextStyle(
+                        color: palette.accentForeground,
+                        fontWeight: FontWeight.w700,
+                      ),
                       todayDecoration: BoxDecoration(
                         color: AppColors.primaryFor(
                           context,
