@@ -72,6 +72,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump();
     expect(title(DateTime(away.year, away.month + 1)), findsOneWidget);
+    await tester.tap(find.byTooltip('Предыдущий месяц'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(title(away), findsOneWidget);
     await tester.tap(find.text('Сегодня'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

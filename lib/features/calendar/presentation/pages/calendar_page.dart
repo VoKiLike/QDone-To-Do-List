@@ -32,6 +32,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
 
   List<Task>? _indexedSource;
   CalendarMarkIndex? _index;
+  PageController? _months; // Owned and disposed by TableCalendar.
   (int, int)? _selectedKey;
   List<Task> _selected = const [];
   int? _indexedMinute;
@@ -41,6 +42,26 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     ref.read(selectedCalendarDayProvider.notifier).state = DateUtils.dateOnly(
       selectedDay,
     );
+  }
+
+  void _stepMonth(int by) {
+    final months = _months;
+    if (months == null ||
+        !months.hasClients ||
+        months.position.isScrollingNotifier.value)
+      return;
+    final page = months.page;
+    if (page == null) return;
+    final target = page.round() + by;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      months.jumpToPage(target);
+    } else {
+      months.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -58,6 +79,9 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         ref.watch(settingsControllerProvider).valueOrNull ??
         const UserSettings();
     final now = DateTime.now();
+    final first = now.subtract(const Duration(days: 365));
+    final last = now.add(const Duration(days: 365 * 3));
+    final classic = context.isClassicQDone;
     final minute = now.millisecondsSinceEpoch ~/ 60000;
     if (!identical(tasks, _indexedSource) || _indexedMinute != minute) {
       _index = CalendarMarkIndex(tasks, now);
@@ -107,10 +131,9 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                         .scale(16)
                         .clamp(16, double.infinity),
                     focusedDay: _focusedMonth,
-                    firstDay: DateTime.now().subtract(
-                      const Duration(days: 365),
-                    ),
-                    lastDay: DateTime.now().add(const Duration(days: 365 * 3)),
+                    firstDay: first,
+                    lastDay: last,
+                    onCalendarCreated: (controller) => _months = controller,
                     selectedDayPredicate: (day) => isSameDay(day, selectedDay),
                     eventLoader: (day) => _index!
                         .marks(day)
@@ -131,6 +154,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                       setState(() => _focusedMonth = focused);
                     },
                     headerStyle: HeaderStyle(
+                      leftChevronVisible: classic,
+                      rightChevronVisible: classic,
                       titleCentered: true,
                       formatButtonVisible: false,
                       titleTextFormatter: _calendarTitle,
@@ -155,6 +180,52 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                       outsideDaysVisible: false,
                     ),
                     calendarBuilders: CalendarBuilders<CalendarMark>(
+                      headerTitleBuilder: classic
+                          ? null
+                          : (context, month) {
+                              final monthIndex = month.year * 12 + month.month;
+                              return Row(
+                                children: [
+                                  QDoneActionKey(
+                                    label: 'Предыдущий месяц',
+                                    icon: Icons.chevron_left_rounded,
+                                    iconOnly: true,
+                                    onPressed:
+                                        monthIndex <=
+                                            first.year * 12 + first.month
+                                        ? null
+                                        : () => _stepMonth(-1),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Semantics(
+                                      header: true,
+                                      child: Text(
+                                        _calendarTitle(month, 'ru_RU'),
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  QDoneActionKey(
+                                    label: 'Следующий месяц',
+                                    icon: Icons.chevron_right_rounded,
+                                    iconOnly: true,
+                                    onPressed:
+                                        monthIndex >=
+                                            last.year * 12 + last.month
+                                        ? null
+                                        : () => _stepMonth(1),
+                                  ),
+                                ],
+                              );
+                            },
                       markerBuilder: (context, day, events) {
                         final markers = events;
                         if (markers.isEmpty) {
@@ -480,8 +551,9 @@ class _CalendarTaskTile extends StatelessWidget {
     );
   }
 
-  Future<void> _tapTask(VoidCallback action) async {
-    await TaskHaptics.tap();
+  void _tapTask(VoidCallback action) {
+    // Animate/toggle immediately; do not await an OEM vibration service.
+    TaskHaptics.tap();
     action();
   }
 
