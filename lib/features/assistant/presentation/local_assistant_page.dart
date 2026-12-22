@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
@@ -250,20 +251,17 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
                       alignment: AlignmentDirectional.centerStart,
                       child: TextButton.icon(
                         onPressed: _example,
-                        icon: const Icon(Icons.short_text_rounded),
+                        icon: const Icon(Icons.text_snippet_outlined),
                         label: const Text('Вставить пример'),
                       ),
                     ),
                   const SizedBox(height: 12),
-                  FilledButton.icon(
+                  QDoneActionKey(
                     key: const ValueKey('assistant-review'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 52),
-                      shape: QDoneShape.of(context, radius: 17, cut: 18),
-                    ),
+                    label: 'Открыть черновик',
+                    icon: Icons.edit_note_rounded,
+                    primary: true,
                     onPressed: !_hasInput || _busy ? null : _review,
-                    icon: const Icon(Icons.edit_note_rounded),
-                    label: const Text('Открыть черновик'),
                   ),
                 ],
               ),
@@ -271,8 +269,8 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Без срока в первой строке форму откроем с обычным временем по умолчанию. Задача появится в списке только после сохранения.',
-            style: type.bodySmall?.copyWith(color: t.subdued),
+            'Если срок не указан, его предложит форма. В план задача попадёт после нажатия «Создать задачу».',
+            style: type.bodyMedium?.copyWith(color: t.subdued, height: 1.4),
           ),
         ],
       ),
