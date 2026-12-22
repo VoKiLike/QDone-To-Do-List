@@ -14,7 +14,7 @@ if (-not $signer -or -not (Test-Path -LiteralPath $signer -PathType Leaf)) { thr
 $py = Get-Command python -ErrorAction SilentlyContinue
 if (-not $py) { $py = Get-Command python3 -ErrorAction Stop }
 $inspect = Join-Path $PSScriptRoot 'inspect-apk.py'
-$prefix = 'QDone-0.6-Preview.8'
+$prefix = 'QDone-0.6-Preview.9'
 $abiSets = [ordered]@{'universal'='armeabi-v7a,arm64-v8a,x86_64'; 'arm64-v8a'='arm64-v8a'; 'armeabi-v7a'='armeabi-v7a'; 'x86_64'='x86_64'}
 $referenceFingerprint = $null
 foreach ($label in $abiSets.Keys) {
@@ -27,7 +27,7 @@ foreach ($label in $abiSets.Keys) {
     $fingerprint = $match.Groups[1].Value.ToLowerInvariant()
     if ($referenceFingerprint -and ($referenceFingerprint -ne $fingerprint)) { throw 'APK signatures differ.' }
     $referenceFingerprint = $fingerprint
-    & $py.Source $inspect $file --expect-id com.volkoweb.qdone.preview.v3 --expect-name 0.6.0-preview.8 --expect-code 2064 --expect-abis $abiSets[$label] --require-aot
+    & $py.Source $inspect $file --expect-id com.volkoweb.qdone.preview.v3 --expect-name 0.6.0-preview.9 --expect-code 2065 --expect-abis $abiSets[$label] --require-aot
     if ($LASTEXITCODE -ne 0) { throw "ID, version, native libraries or ABI check failed: $label." }
 }
 Write-Output "Verified four Preview APKs. Signing certificate SHA-256: $referenceFingerprint"
