@@ -1,44 +1,43 @@
-# Как получать Preview без архивов
+# Рабочая ветка, сборка и подпись Preview
 
-Рабочая ветка и отдельная папка. Не публикуйте локальные резервные копии, файлы задач, APK, фото, настройки среды или ключи. Для общего публичного репозитория содержимое Preview-ветки тоже публично: если это нежелательно, создайте отдельный приватный репозиторий команды.
+**Ветка:** `preview/qdone-0.6`. **Пакет Android:** `com.volkoweb.qdone.preview.v3`. Эти параметры независимы: выбор Git-ветки сам по себе не меняет Android applicationId. Для сборки используйте штатный скрипт, а не произвольный `flutter build apk` с настройками по умолчанию.
 
-## Один раз на Windows
+## Получить изменения без архива
 
-После того как ветка `preview/qdone-0.6` появится на GitHub, выполните из папки существующего QDone:
+Если папка Preview уже есть, перейдите в неё. Если нет, из локального клона сделайте `git fetch origin`; для первого создания — `git worktree add --track -b preview/qdone-0.6 ../QDone-preview origin/preview/qdone-0.6`. Если локальная ветка уже существует, используйте `git worktree list`, откройте нужную папку, не создавайте дубликат.
+
+Перед обновлением:
+```powershell
+git branch --show-current
+git status --short --branch
+```
+Ожидается **preview/qdone-0.6**, без локальных изменений. Иначе остановитесь и сохраните свою работу отдельно; не применяйте reset/force-push. Если коммит уже на GitHub, достаточно `git pull --ff-only origin preview/qdone-0.6`. Если получен новый **git bundle**, выполните в папке Preview (PowerShell):
 
 ```powershell
-git fetch origin
-git worktree add ../QDone-preview --track -b preview/qdone-0.6 origin/preview/qdone-0.6
-cd ../QDone-preview
+$bundle = "$HOME\Downloads\QDone-0.6-preview8.bundle" # укажите реальное расположение
+git bundle verify $bundle
+git ls-remote $bundle refs/heads/preview/qdone-0.6
+git fetch $bundle refs/heads/preview/qdone-0.6
+git rev-parse FETCH_HEAD
 ```
 
-Команда не переключает исходную папку с `main`. Для следующих версий:
+Сверьте полный commit SHA с сообщением передачи. `git bundle verify` проверяет формат и базовые коммиты, а не авторство. Только если SHA совпал и рабочая копия чиста: `git merge --ff-only FETCH_HEAD`. При расхождении истории сохранить обе ветви и сравнить изменения; не перезаписывать remote. В Windows PowerShell проверяйте код возврата каждой Git-команды при запуске последовательности. После проверок отправлять **только** `git push origin HEAD:refs/heads/preview/qdone-0.6`. Не использовать автоматический merge в main, force-push, теги и публикацию релиза.
 
+## Подготовить среду и подписать
+
+Нужны Flutter с Dart, поддерживающим ограничение в [pubspec.yaml](../pubspec.yaml), JDK 17, Android SDK (platform 36, build-tools с apksigner, NDK 28.2.13676358) и Python для проверки APK. Укажите `ANDROID_SDK_ROOT` на корень SDK. Android Studio и эмулятор **не обязательны для сборки**; реальный телефон нужен для приёмки. Не обновляйте зависимости в той же правке без причины: сборщик использует lock-файл.
+
+Используйте **тот же сертификат**, которым подписан установленный Preview. Ключ, alias и секреты задаются локально через `QDONE_PREVIEW_KEYSTORE`, `QDONE_PREVIEW_KEY_ALIAS`, `QDONE_PREVIEW_STORE_PASSWORD`, `QDONE_PREVIEW_KEY_PASSWORD`. Храните keystore вне Git. Не присылайте пароль или файл ключа. Если ни одной переменной нет, текущий Gradle использует локальную debug-подпись. Новый debug keystore другого ПК не равен предыдущему.
+
+В Windows из корня Preview:
 ```powershell
-git pull --ff-only
 .\tooling\build_preview_v3.ps1
 ```
+В Linux: `bash tooling/build_preview_v3.sh`. Скрипт проверяет окружение, запускает анализ и Flutter-тесты и собирает полный APK плюс три отдельных APK (**arm64-v8a**, **armeabi-v7a**, **x86_64**). Не устанавливайте их по очереди: нужен **один** APK. Для одного файла без выбора процессора берите Universal. Скрипты лежат в [tooling](../tooling); [проверки APK](android-qa) читают реальные манифесты, ABI и сертификаты.
 
-Если есть свои незакоммиченные правки, не сбрасывайте их. Сохраните изменения отдельным коммитом в другой ветке. Черновой PR нужен для просмотра различий, а не для получения APK. Не объединяйте с `main` до подтверждения.
+## Проверить, прежде чем установить
 
-## Сохраните подпись Preview
-
-Берите один и тот же приватный тестовый keystore на каждой своей машине; храните его и резервную копию **вне Git**. Например, на компьютере с JDK:
-
-```powershell
-New-Item -ItemType Directory -Force "$HOME\.qdone-signing" | Out-Null
-keytool -genkeypair -keystore "$HOME\.qdone-signing\preview.p12" -storetype PKCS12 -alias qdone-preview -keyalg RSA -keysize 3072 -validity 10000
-```
-
-Создавайте файл только если у вас ещё нет ключа, которым подписан установленный Preview. Перед сборкой в PowerShell 7:
-
-```powershell
-$env:QDONE_PREVIEW_KEYSTORE = "$HOME\.qdone-signing\preview.p12"
-$env:QDONE_PREVIEW_KEY_ALIAS = 'qdone-preview'
-$env:QDONE_PREVIEW_STORE_PASSWORD = Read-Host 'Пароль контейнера' -MaskInput
-$env:QDONE_PREVIEW_KEY_PASSWORD = $env:QDONE_PREVIEW_STORE_PASSWORD
-.\tooling\build_preview_v3.ps1
-Remove-Item Env:QDONE_PREVIEW_STORE_PASSWORD, Env:QDONE_PREVIEW_KEY_PASSWORD
-```
-
-Без переменных используется локальная debug-подпись. Нельзя считать, что она совпадает с debug-ключом другого ПК или прежней среды. Для установленного V3 Preview сначала сверяйте публичные отпечатки сертификатов. Если текущий APK подписан другим недоступным ключом, сначала сохраните и проверьте экспорт его данных. Рабочий QDone не удаляйте. Ветки не двигают данные на телефоне; совместимость обновления определяют идентификатор пакета, подпись и номер версии.
+1. Убедитесь, что получены четыре файла и SHA256SUMS. Сверьте package ID, versionName и versionCode из APK с текущей версией. Для Preview 8 это `com.volkoweb.qdone.preview.v3`, `0.6.0-preview.8`, `2064`.
+2. Выполните `apksigner verify --verbose --print-certs <файл.apk>` для выбранного нового и ранее установленного Preview APK. Совпадение отпечатков *между четырьмя новыми APK* ещё не означает, что отпечаток равен старому. Публичный отпечаток не является секретным ключом.
+3. Проверьте обновление поверх Preview с синтетическими задачами, затем вручную на телефоне. Несовместимая подпись, иной пакет или попытка понизить номер версии — стоп, не повод удалять рабочий QDone. По необходимости используйте [перенос через JSON](PHONE_0_5_12_TRANSFER_RU.md).
+4. **Для production отдельный процесс.** Не выдавайте Preview/debug-подпись за подпись обычного QDone: production-конфигурация релиза в этой ветке требует отдельной проверки/настройки. Не выпускать v1.0.0 и не менять main без команды владельца.
