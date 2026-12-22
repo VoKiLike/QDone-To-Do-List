@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/core/theme/qdone_theme_tokens.dart';
 import 'package:qdone/core/widgets/ambient_phase.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
@@ -26,6 +29,7 @@ class DailyPulseCard extends StatelessWidget {
         : 'Сегодня ничего не запланировано';
     final visibleTotal = summary.totalPercent;
     final hasExtra = summary.extraCompleted != 0;
+    final classic = context.isClassicQDone;
     final next = summary.nextTask;
     final showNext = next != null && !summary.planClosed;
     final nextTime = showNext
@@ -57,7 +61,7 @@ class DailyPulseCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'План дня',
+                    classic ? 'Прогресс на сегодня' : 'План дня',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontSize: 21,
@@ -70,6 +74,10 @@ class DailyPulseCard extends StatelessWidget {
                     child: _DayDial(
                       key: ValueKey(summary.dayKey),
                       side: side,
+                      width: classic
+                          ? side
+                          : math.min(constraints.maxWidth, 450),
+                      classic: classic,
                       summary: summary,
                       extraColor: extraColor,
                     ),
@@ -175,10 +183,13 @@ class _DayDial extends StatefulWidget {
     required this.summary,
     required this.extraColor,
     required this.side,
+    required this.width,
+    required this.classic,
   });
   final TaskDailySummary summary;
   final Color extraColor;
-  final double side;
+  final double side, width;
+  final bool classic;
 
   @override
   State<_DayDial> createState() => _DayDialState();
@@ -251,46 +262,76 @@ class _DayDialState extends State<_DayDial>
     final theme = Theme.of(context);
     final tokens = AppColors.tokens(context);
     final text = widget.summary.planPercent;
-    return SizedBox.square(
+    return SizedBox(
       key: const ValueKey('day-plan-dial'),
-      dimension: widget.side,
+      width: widget.width,
+      height: widget.side,
       child: Stack(
+        alignment: Alignment.center,
         fit: StackFit.expand,
         children: [
-          RepaintBoundary(
-            child: AmbientLayer(
-              builder: (_, phase) =>
-                  CustomPaint(painter: _DialPilot(phase, tokens.subdued)),
-            ),
-          ),
-          CustomPaint(
-            painter: _DialPainter(
-              motion: _movement,
-              from: _from,
-              goal: _goal,
-              sweep: _sweep,
-              plan: tokens.primary,
-              track: tokens.line.withValues(alpha: tokens.isLight ? .53 : .80),
-              gauge: tokens.subdued.withValues(
-                alpha: tokens.isLight ? .42 : .60,
+          if (widget.classic)
+            RepaintBoundary(
+              child: AmbientLayer(
+                trackViewport: true,
+                period: const Duration(milliseconds: 6500),
+                builder: (_, phase) => CustomPaint(
+                  key: const ValueKey('day-classic-ring'),
+                  painter: _ClassicRing(
+                    phase,
+                    _movement,
+                    _from,
+                    _goal,
+                    _sweep,
+                    tokens,
+                  ),
+                ),
               ),
-              extra: widget.extraColor,
-              sheen: tokens.isLight ? Colors.white : const Color(0xFFF9F7FF),
-              mayAccent: _mayAccent && !_reduceMotion,
-              accentExtra: _accentExtra,
+            )
+          else ...[
+            // Relief breaths and completion ink are separate layers. A quiet
+            // animation never forces a re-layout/repaint of the number or text.
+            RepaintBoundary(
+              child: AmbientLayer(
+                trackViewport: true,
+                period: const Duration(seconds: 9),
+                builder: (_, phase) => CustomPaint(
+                  key: const ValueKey('day-route-relief'),
+                  painter: _ReliefLight(phase, tokens),
+                ),
+              ),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(35),
+            RepaintBoundary(
+              child: CustomPaint(
+                key: const ValueKey('day-route-ink'),
+                painter: _ItineraryInk(
+                  _movement,
+                  _from,
+                  _goal,
+                  _sweep,
+                  widget.summary.planned,
+                  tokens,
+                  widget.extraColor,
+                  _mayAccent && !_reduceMotion,
+                  _accentExtra,
+                ),
+              ),
+            ),
+          ],
+          Center(
+            child: SizedBox(
+              width: widget.classic ? widget.width * .53 : widget.width * .43,
+              height: widget.side * .45,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
                   text == null ? '—' : '$text%',
                   style: theme.textTheme.headlineMedium?.copyWith(
                     color: text == null ? tokens.subdued : tokens.foreground,
-                    fontSize: 34,
-                    height: 1.10,
+                    fontSize: widget.classic ? 34 : 43,
+                    height: 1,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -1.3,
+                    letterSpacing: -1.5,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -303,146 +344,332 @@ class _DayDialState extends State<_DayDial>
   }
 }
 
-class _DialPainter extends CustomPainter {
-  _DialPainter({
-    required this.motion,
-    required this.from,
-    required this.goal,
-    required this.sweep,
-    required this.plan,
-    required this.track,
-    required this.gauge,
-    required this.extra,
-    required this.sheen,
-    required this.mayAccent,
-    required this.accentExtra,
-  }) : super(repaint: motion);
+// The new dashboard uses one open contour with a departure and arrival gate:
+// milestones represent actual scheduled tasks, not elapsed clock time. A
+// parallel, narrower inner lane represents completed work from other days.
+// Geometry, samples and contour metrics are retained in a shared 320×148
+// coordinate system. Painting scales *uniformly* even on narrow devices.
+class _RouteMap {
+  _RouteMap._();
+  static const center = Offset(160, 74);
+  static final route = Path()
+    ..moveTo(109, 120)
+    ..cubicTo(80, 128, 45, 122, 34, 109)
+    ..cubicTo(13, 85, 32, 63, 54, 53)
+    ..cubicTo(96, 35, 108, 11, 155, 12)
+    ..cubicTo(194, 12, 208, 29, 248, 32)
+    ..cubicTo(292, 35, 310, 59, 286, 83)
+    ..cubicTo(272, 98, 248, 95, 231, 106)
+    ..cubicTo(200, 125, 185, 143, 143, 129)
+    ..quadraticBezierTo(134, 126, 128, 125);
+  static final metric = route.computeMetrics().first;
+  static Path scaled(double f) => route.transform(
+    Matrix4.diagonal3Values(f, f, 1).storage
+      ..[12] = center.dx * (1 - f)
+      ..[13] = center.dy * (1 - f),
+  );
+  static final flank = <Path>[scaled(1.055), scaled(1.107), scaled(1.16)];
+  static final flankMetrics = flank
+      .map((p) => p.computeMetrics().first)
+      .toList();
+  static final inner = scaled(.79);
+  static final innerMetric = inner.computeMetrics().first;
+  static const dashCount = 30;
+  static final dashLength = innerMetric.length / dashCount;
+  static final dashes = List<Path>.generate(
+    dashCount,
+    (i) => innerMetric.extractPath(dashLength * i, dashLength * (i + .58)),
+    growable: false,
+  );
+
+  static void begin(Canvas canvas, Size size) {
+    final s = math.min(size.width / 320, size.height / 148);
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(s);
+    canvas.translate(-center.dx, -center.dy);
+  }
+}
+
+// The slow mineral-like highlight is a reflection in three contour lines,
+// not a progress marker. It changes no values or accessibility announcements.
+class _ReliefLight extends CustomPainter {
+  _ReliefLight(this.phase, this.tokens) : super(repaint: phase);
+  final ValueNotifier<double> phase;
+  final QDoneThemeTokens tokens;
+  final _ink = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _RouteMap.begin(canvas, size);
+    for (var i = 0; i < _RouteMap.flank.length; i++) {
+      final metric = _RouteMap.flankMetrics[i];
+      final t = (phase.value + .013 * i) % 1;
+      _ink
+        ..strokeWidth = i == 0 ? 1.15 : .85
+        ..color = tokens.subdued.withValues(alpha: .18 - .045 * i);
+      canvas.drawPath(_RouteMap.flank[i], _ink);
+      // A soft pass comes and goes without ever reversing or snapping at
+      // the ends of the open route. Finite path extraction count (3).
+      final end = math.min(1.0, t * 1.24);
+      final start = math.max(0.0, t * 1.24 - .24);
+      if (end > start) {
+        _ink.color = tokens.secondary.withValues(
+          alpha: (.50 - .095 * i) * math.sin(t * math.pi),
+        );
+        canvas.drawPath(
+          metric.extractPath(start * metric.length, end * metric.length),
+          _ink,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ReliefLight old) =>
+      phase != old.phase || tokens != old.tokens;
+}
+
+class _ItineraryInk extends CustomPainter {
+  _ItineraryInk(
+    this.motion,
+    this.from,
+    this.goal,
+    this.sweep,
+    this.stops,
+    this.tokens,
+    this.extraColor,
+    this.accent,
+    this.accentExtra,
+  ) : super(repaint: motion);
   final Animation<double> motion;
   final _Fractions from, goal;
   final Curve sweep;
-  final Color plan, track, gauge, extra, sheen;
-  final bool mayAccent, accentExtra;
-  static const _top = -math.pi / 2;
-  static const _turn = 2 * math.pi;
+  final int stops;
+  final QDoneThemeTokens tokens;
+  final Color extraColor;
+  final bool accent, accentExtra;
+  final _pen = Paint()..isAntiAlias = true;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide / 2 - 13;
-    final innerRadius = radius - 14;
+    _RouteMap.begin(canvas, size);
+    final m = _RouteMap.metric;
     final t = motion.value;
     final amount = from.toward(goal, sweep.transform(t));
-    final primaryRect = Rect.fromCircle(center: center, radius: radius);
-    final bonusRect = Rect.fromCircle(center: center, radius: innerRadius);
-    final strokeWidth = size.shortestSide * .065;
-    final paint = Paint()
+    final progress = amount.plan.clamp(0.0, 1.0);
+    final length = m.length * progress;
+    _pen
+      ..shader = null
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    // Four stable calibration marks reinforce the wheel without decorative
-    // particles, and occupy only the few pixels outside the active arc.
-    paint
-      ..color = gauge
-      ..strokeWidth = 1.15;
-    for (var i = 0; i < 4; i++) {
-      final a = _top + i * math.pi / 2;
-      final axis = Offset(math.cos(a), math.sin(a));
-      canvas.drawLine(
-        center + axis * (radius + strokeWidth / 2 + 2.8),
-        center + axis * (radius + strokeWidth / 2 + 5.8),
-        paint,
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 6.5
+      ..color = tokens.line.withValues(alpha: tokens.isLight ? .48 : .78);
+    canvas.drawPath(_RouteMap.route, _pen);
+    if (length > .001) {
+      _pen
+        ..color = Colors.white
+        ..shader = LinearGradient(
+          begin: Alignment.bottomLeft,
+          end: Alignment.topRight,
+          colors: [tokens.primary, tokens.secondary, tokens.primary],
+        ).createShader(const Rect.fromLTWH(20, 10, 280, 125));
+      canvas.drawPath(
+        progress >= 1 ? _RouteMap.route : m.extractPath(0, length),
+        _pen,
       );
+      _pen.shader = null;
     }
-
-    paint
-      ..color = track
-      ..strokeWidth = strokeWidth;
-    canvas.drawCircle(center, radius, paint);
-    if (amount.plan > 0) {
-      paint.color = plan;
-      if (amount.plan >= 1) {
-        canvas.drawCircle(center, radius, paint);
-      } else {
-        canvas.drawArc(primaryRect, _top, _turn * amount.plan, false, paint);
+    // Draw selected task milestones. At large counts, retain representative
+    // real task boundaries; avoid 100 overlapping dots on a short rail.
+    final count = stops.clamp(0, 12);
+    final finished = progress * stops;
+    for (var i = 1; i <= count; i++) {
+      final actual = (i * stops / count).ceil();
+      final pos = m.getTangentForOffset(m.length * actual / stops)?.position;
+      if (pos == null) continue;
+      _pen
+        ..style = PaintingStyle.fill
+        ..color = actual <= finished + 1e-6 ? tokens.primary : tokens.line;
+      canvas.drawCircle(pos, 4.2, _pen);
+      _pen.color = tokens.surface;
+      canvas.drawCircle(pos, 1.9, _pen);
+    }
+    // With no plan, this is a quiet outline. No artificial progress or
+    // active location is presented.
+    if (stops > 0) {
+      final pos = m.getTangentForOffset(length)?.position;
+      if (pos != null) {
+        final pulse = accent && !accentExtra ? math.sin(t * math.pi) : 0.0;
+        _pen
+          ..style = PaintingStyle.fill
+          ..color = tokens.primary.withValues(alpha: .13 + .18 * pulse);
+        canvas.drawCircle(pos, 8.5 + 2.5 * pulse, _pen);
+        _pen.color = tokens.primary;
+        canvas.drawCircle(pos, 5.2, _pen);
+        _pen.color = tokens.surface;
+        canvas.drawCircle(pos, 2.2, _pen);
       }
     }
-
     if (amount.extra > .001) {
-      // A thinner dashed sweep means additional work, even without color.
-      paint
-        ..color = track.withValues(alpha: .28)
-        ..strokeWidth = 3.0
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawCircle(center, innerRadius, paint);
-      paint
-        ..color = extra
-        ..strokeWidth = 4.5;
-      const spacing = _turn / 24;
-      for (var start = 0.0; start < _turn * amount.extra; start += spacing) {
-        final sweep = math.min(spacing * .68, _turn * amount.extra - start);
-        canvas.drawArc(bonusRect, _top + start, sweep, false, paint);
+      final bonus = _RouteMap.innerMetric;
+      final end = bonus.length * amount.extra.clamp(0.0, 1.0);
+      _pen
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..color = extraColor.withValues(alpha: .22);
+      canvas.drawPath(_RouteMap.inner, _pen);
+      _pen
+        ..color = extraColor
+        ..strokeWidth = 3.2;
+      // The solid main and dotted secondary rail stay distinct without color.
+      final step = _RouteMap.dashLength;
+      for (var i = 0; i < _RouteMap.dashCount; i++) {
+        final d = i * step;
+        if (d >= end) break;
+        // Only the leading, partially filled dash needs a new path.
+        canvas.drawPath(
+          d + .58 * step <= end
+              ? _RouteMap.dashes[i]
+              : bonus.extractPath(d, end),
+          _pen,
+        );
+      }
+      final pos = bonus.getTangentForOffset(end)?.position;
+      if (pos != null) {
+        final pulse = accent && accentExtra ? math.sin(t * math.pi) : 0;
+        final r = 3.3 + pulse * 1.6;
+        _pen.style = PaintingStyle.fill;
+        canvas.drawPath(
+          Path()
+            ..moveTo(pos.dx - r, pos.dy)
+            ..lineTo(pos.dx, pos.dy - r)
+            ..lineTo(pos.dx + r, pos.dy)
+            ..lineTo(pos.dx, pos.dy + r)
+            ..close(),
+          _pen,
+        );
       }
     }
-
-    if (!mayAccent || t <= 0 || t >= 1) return;
-    // A soft pen-like reflection follows the newest leading edge. It fades
-    // as the arc comes to rest; there is no ambient or perpetual movement.
-    final head = (accentExtra ? amount.extra : amount.plan) * _turn;
-    final glint = math.min(head, accentExtra ? .24 : .42);
-    if (glint <= .002) return;
-    paint
-      ..color = sheen.withValues(alpha: .50 * math.sin(math.pi * t))
-      ..strokeWidth = accentExtra ? 2 : 3.2
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      accentExtra ? bonusRect : primaryRect,
-      _top + head - glint,
-      glint,
-      false,
-      paint,
-    );
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_DialPainter old) =>
+  bool shouldRepaint(_ItineraryInk old) =>
       motion != old.motion ||
       from != old.from ||
       goal != old.goal ||
-      plan != old.plan ||
-      track != old.track ||
-      gauge != old.gauge ||
-      extra != old.extra ||
-      sheen != old.sheen ||
-      mayAccent != old.mayAccent ||
+      stops != old.stops ||
+      tokens != old.tokens ||
+      old.extraColor != extraColor ||
+      accent != old.accent ||
       accentExtra != old.accentExtra;
 }
 
-/// A single pilot light on its own outer track, never a fake progress value.
-class _DialPilot extends CustomPainter {
-  _DialPilot(this.phase, this.color) : super(repaint: phase);
+// The classic 0.5.12 radial dial, with a rotating reflected light and the
+// optional outer bonus ring. One painter, cached static sweep shaders and
+// repaint-only listeners replace the old per-frame widget/tween construction.
+class _ClassicRing extends CustomPainter {
+  _ClassicRing(
+    this.phase,
+    this.motion,
+    this.from,
+    this.goal,
+    this.sweep,
+    this.tokens,
+  ) : super(repaint: Listenable.merge([phase, motion]));
   final ValueNotifier<double> phase;
-  final Color color;
+  final Animation<double> motion;
+  final _Fractions from, goal;
+  final Curve sweep;
+  final QDoneThemeTokens tokens;
+  Size? _size;
+  ui.Shader? _planShader, _bonusShader, _lightShader;
+  final _ink = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final a = 2 * math.pi * phase.value - math.pi / 2;
-    final ring = Rect.fromCircle(
-      center: size.center(Offset.zero),
-      radius: size.shortestSide / 2 - 2,
-    );
-    canvas.drawArc(
-      ring,
-      a,
-      .19,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 1.6
-        ..color = color.withValues(alpha: .64),
-    );
+    const start = -math.pi / 2;
+    const turn = 2 * math.pi;
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2 - 16;
+    final rect = Rect.fromCircle(center: c, radius: r);
+    final extra = Rect.fromCircle(center: c, radius: r + 8);
+    final pilot = Rect.fromCircle(center: Offset.zero, radius: r - 10);
+    if (_size != size) {
+      _size = size;
+      _planShader = SweepGradient(
+        colors: [
+          tokens.secondary,
+          tokens.primary,
+          tokens.tertiary,
+          tokens.secondary,
+        ],
+        transform: const GradientRotation(start),
+      ).createShader(rect);
+      _bonusShader = SweepGradient(
+        colors: [
+          tokens.warning,
+          tokens.tertiary,
+          tokens.success,
+          tokens.warning,
+        ],
+        transform: const GradientRotation(start),
+      ).createShader(extra);
+      _lightShader = SweepGradient(
+        colors: [
+          tokens.primary.withValues(alpha: 0),
+          tokens.primary,
+          tokens.secondary.withValues(alpha: 0),
+        ],
+        endAngle: math.pi * .76,
+      ).createShader(pilot);
+    }
+    final amount = from.toward(goal, sweep.transform(motion.value));
+    _ink
+      ..shader = null
+      ..strokeWidth = 10
+      ..color = tokens.line.withValues(alpha: .55);
+    canvas.drawCircle(c, r, _ink);
+    if (amount.plan > 0) {
+      _ink
+        ..color = tokens.primary.withValues(alpha: .16)
+        ..strokeWidth = 15;
+      canvas.drawArc(rect, start, turn * amount.plan, false, _ink);
+      _ink
+        ..color = Colors.white
+        ..shader = _planShader
+        ..strokeWidth = 9.5;
+      canvas.drawArc(rect, start, turn * amount.plan, false, _ink);
+    }
+    if (amount.extra > 0) {
+      _ink
+        ..color = Colors.white
+        ..shader = _bonusShader
+        ..strokeWidth = 4.5;
+      canvas.drawArc(extra, start, turn * amount.extra, false, _ink);
+    }
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(start + turn * phase.value);
+    _ink
+      ..color = Colors.white
+      ..shader = _lightShader
+      ..strokeWidth = 2.7;
+    canvas.drawArc(pilot, 0, math.pi * .76, false, _ink);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_DialPilot old) =>
-      phase != old.phase || color != old.color;
+  bool shouldRepaint(_ClassicRing old) =>
+      phase != old.phase ||
+      motion != old.motion ||
+      from != old.from ||
+      goal != old.goal ||
+      tokens != old.tokens;
 }
