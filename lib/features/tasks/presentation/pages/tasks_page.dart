@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:flutter/rendering.dart' show HitTestResult;
@@ -71,6 +72,7 @@ class TasksPage extends ConsumerWidget {
                   padding: EdgeInsets.fromLTRB(18, 8, 18, tail),
                   sliver: SliverMainAxisGroup(
                     slivers: <Widget>[
+                      const SliverToBoxAdapter(child: QDoneTourInvitation()),
                       SliverToBoxAdapter(
                         child: DailyPulseCard(summary: feed.dailySummary),
                       ),

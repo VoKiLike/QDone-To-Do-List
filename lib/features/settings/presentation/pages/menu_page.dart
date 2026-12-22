@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'package:qdone/core/widgets/qdone_route_masthead.dart';
@@ -66,6 +67,12 @@ class MenuPage extends ConsumerWidget {
               'Диалоги и черновики задач на устройстве',
               () => context.go('/assistant'),
             ),
+            _MenuLink(
+              Icons.explore_outlined,
+              'Экскурсия по QDone',
+              'Задачи, уведомления и оформление',
+              () => openQDoneTour(context, ref),
+            ),
             for (final section in _MenuArea.values)
               _MenuLink(section.icon, section.title, section.subtitle, () {
                 if (section == _MenuArea.widget) {
@@ -112,6 +119,15 @@ class _ClassicMenu extends ConsumerWidget {
         child: const _SectionTitle(
           icon: Icons.chat_bubble_outline_rounded,
           title: 'Локальный помощник',
+        ),
+      ),
+      (c) => GlassPanel(
+        child: QDoneSettingsEntry(
+          leading: const Icon(Icons.explore_outlined),
+          title: 'Экскурсия по QDone',
+          subtitle: 'Пройти ещё раз',
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => openQDoneTour(c, ref),
         ),
       ),
       (c) => _StartupScreenSettings(settings: settings),
@@ -303,6 +319,12 @@ void _pushMenuSection(BuildContext context, Widget page) {
           : page,
     ),
   );
+}
+
+class ReminderPreferencesPage extends StatelessWidget {
+  const ReminderPreferencesPage({super.key});
+  @override
+  Widget build(BuildContext context) => const _AreaPage(_MenuArea.alarms);
 }
 
 class AndroidWidgetPreferencesPage extends StatelessWidget {
