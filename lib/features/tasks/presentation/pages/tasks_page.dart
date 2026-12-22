@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:flutter/rendering.dart' show HitTestResult;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
@@ -28,29 +30,45 @@ class TasksPage extends ConsumerWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: tasksState.when(
-        loading: () => const _TasksLoadingState(),
+        loading: () =>
+            const SafeArea(bottom: false, child: _TasksLoadingState()),
         error: (error, stackTrace) => _ErrorState(
           error: error,
           onRetry: () => ref.read(tasksControllerProvider.notifier).load(),
         ),
         data: (feed) {
           final controller = ref.read(tasksControllerProvider.notifier);
+          final topInset = MediaQuery.paddingOf(context).top;
+          final headerHeight =
+              topInset +
+              math.max(
+                74.0,
+                MediaQuery.textScalerOf(context).scale(28) * 1.25 + 12,
+              );
+          // Scaffold.extendBody exposes the *actual* dock and gesture-strip
+          // height via MediaQuery. Paint behind the wave but never lose a row.
+          final tail = MediaQuery.paddingOf(context).bottom + 16;
           return RefreshIndicator(
+            edgeOffset: headerHeight,
             onRefresh: controller.load,
             child: CustomScrollView(
               key: const PageStorageKey<String>('tasks-scroll'),
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _HomeMasthead(
+                    height: headerHeight,
+                    topInset: topInset,
+                    child: _Header(
+                      onAdd: () => TaskFormModal.show(context, ref),
+                    ),
+                  ),
+                ),
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 112),
+                  padding: EdgeInsets.fromLTRB(18, 8, 18, tail),
                   sliver: SliverMainAxisGroup(
                     slivers: <Widget>[
-                      SliverToBoxAdapter(
-                        child: _Header(
-                          onAdd: () => TaskFormModal.show(context, ref),
-                        ),
-                      ),
-                      _gap(16),
                       SliverToBoxAdapter(
                         child: DailyPulseCard(summary: feed.dailySummary),
                       ),
@@ -153,6 +171,72 @@ SliverToBoxAdapter _gap(double height) {
   return SliverToBoxAdapter(child: SizedBox(height: height));
 }
 
+/// Pin the controls, not the list. Only this narrow strip samples the
+/// backdrop, and only after content actually passes beneath the masthead.
+class _HomeMasthead extends SliverPersistentHeaderDelegate {
+  const _HomeMasthead({
+    required this.height,
+    required this.topInset,
+    required this.child,
+  });
+  final double height, topInset;
+  final Widget child;
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+  @override
+  bool shouldRebuild(_HomeMasthead old) =>
+      height != old.height || topInset != old.topInset || child != old.child;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final frosted = overlapsContent || shrinkOffset > .5;
+    final canvas = AppColors.tokens(context).canvas;
+    final flat =
+        MediaQuery.highContrastOf(context) ||
+        MediaQuery.disableAnimationsOf(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (frosted)
+          IgnorePointer(
+            child: ClipRect(
+              child: BackdropFilter(
+                enabled: !flat,
+                filter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
+                child: DecoratedBox(
+                  key: const ValueKey('home-masthead-frost'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        canvas.withValues(alpha: flat ? 1 : .86),
+                        canvas.withValues(alpha: flat ? 1 : .72),
+                        canvas.withValues(alpha: flat ? .98 : .56),
+                      ],
+                      stops: const [0, .66, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Padding(
+          key: const ValueKey('home-pinned-header'),
+          padding: EdgeInsets.fromLTRB(18, topInset + 4, 18, 4),
+          child: Align(alignment: Alignment.center, child: child),
+        ),
+      ],
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
   const _Header({this.onAdd});
 
@@ -167,6 +251,7 @@ class _Header extends StatelessWidget {
         _AddTaskButton(
           onAdd: onAdd,
           showLabel:
+              !context.isClassicQDone &&
               constraints.maxWidth >= 282 &&
               MediaQuery.textScalerOf(context).scale(14) <= 18,
         ),
@@ -175,14 +260,14 @@ class _Header extends StatelessWidget {
   );
 }
 
-// Riverpod's container lasts for this app run even when the lazy header unmounts.
+// Persist the quiet interval across tab changes or reconstruction of the home
+// list. A press never disables future invitations for the rest of the session.
 final _addInvitationSession = Provider<_AddInvitationSession>(
   (_) => _AddInvitationSession(),
 );
 
 class _AddInvitationSession {
-  bool consumed = false;
-  int invitations = 0;
+  bool hasPlayedOrInteracted = false;
 }
 
 class _AddTaskButton extends ConsumerStatefulWidget {
@@ -206,6 +291,7 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
   );
   Timer? _cueTimer;
   bool _sheetOpen = false;
+  bool _pointerDown = false;
   bool _routeActive = false;
   bool _mediaDisablesMotion = false;
 
@@ -223,6 +309,7 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
         _routeActive &&
         widget.onAdd != null &&
         !_sheetOpen &&
+        !_pointerDown &&
         !_reduceMotion &&
         (lifecycle == null || lifecycle == AppLifecycleState.resumed);
   }
@@ -231,6 +318,7 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _cue.addStatusListener(_onCueStatus);
   }
 
   @override
@@ -262,6 +350,7 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cueTimer?.cancel();
+    _cue.removeStatusListener(_onCueStatus);
     _cue.dispose();
     super.dispose();
   }
@@ -271,47 +360,37 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
       _stopCue();
       return;
     }
+    if (_cueTimer != null || _cue.isAnimating) return;
     final session = ref.read(_addInvitationSession);
-    if (_cueTimer == null &&
-        !_cue.isAnimating &&
-        !session.consumed &&
-        session.invitations < 3) {
-      _waitForVisible(probesLeft: 40);
-    }
+    _schedule(
+      session.hasPlayedOrInteracted
+          ? const Duration(seconds: 6)
+          : const Duration(milliseconds: 220),
+      warmedUp: session.hasPlayedOrInteracted,
+    );
   }
 
-  void _waitForVisible({
-    required int probesLeft,
-    bool observedVisible = false,
-  }) {
-    _cueTimer = Timer(
-      observedVisible
-          ? const Duration(seconds: 1)
-          : const Duration(milliseconds: 200),
-      () {
-        _cueTimer = null;
-        if (!_canInvite || ref.read(_addInvitationSession).consumed) return;
-        final visible = _isHittable();
-        if (visible && observedVisible) {
-          final session = ref.read(_addInvitationSession);
-          if (session.invitations >= 3) return;
-          session.invitations++;
-          _cue.forward(from: 0);
-          // No ticker in the long rest. Wait for a genuinely visible button;
-          // permanently stop inviting when the user has interacted with it.
-          if (session.invitations < 3) {
-            _cueTimer = Timer(const Duration(seconds: 9), () {
-              _cueTimer = null;
-              _syncCue();
-            });
-          }
-        } else if (probesLeft > 0) {
-          // Bounded probes let the startup photo/other overlay release the
-          // real button before the one second of visible waiting starts.
-          _waitForVisible(probesLeft: probesLeft - 1, observedVisible: visible);
-        }
-      },
-    );
+  void _onCueStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _syncCue();
+  }
+
+  void _schedule(Duration delay, {required bool warmedUp}) {
+    _cueTimer = Timer(delay, () {
+      _cueTimer = null;
+      if (!_canInvite) return;
+      if (!_isHittable()) {
+        // The first-run splash and transient barriers may cover the button
+        // without changing the branch's route. No animation under a barrier.
+        _schedule(const Duration(milliseconds: 650), warmedUp: false);
+        return;
+      }
+      if (!warmedUp) {
+        _schedule(const Duration(seconds: 1), warmedUp: true);
+        return;
+      }
+      ref.read(_addInvitationSession).hasPlayedOrInteracted = true;
+      _cue.forward(from: 0);
+    });
   }
 
   bool _isHittable() {
@@ -334,9 +413,15 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
     if (_cue.isAnimating) _cue.reset();
   }
 
-  void _consumeCue() {
-    ref.read(_addInvitationSession).consumed = true;
+  void _suspendForPress() {
+    _pointerDown = true;
+    ref.read(_addInvitationSession).hasPlayedOrInteracted = true;
     _stopCue();
+  }
+
+  void _releasePress() {
+    _pointerDown = false;
+    _syncCue();
   }
 
   Future<void> _addTask() async {
@@ -344,11 +429,13 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
     if (open == null || _sheetOpen) return;
     // Guard even taps in the same frame, before the sheet's barrier can hit-test.
     _sheetOpen = true;
-    _consumeCue();
+    ref.read(_addInvitationSession).hasPlayedOrInteracted = true;
+    _stopCue();
     try {
       await open();
     } finally {
       _sheetOpen = false;
+      if (mounted) _syncCue();
     }
   }
 
@@ -361,14 +448,21 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
     final caption = enabled
         ? (tokens.isLight ? const Color(0xFFFBFAF7) : tokens.foreground)
         : tokens.subdued;
-    final shape = widget.showLabel ? const Size(148, 62) : const Size(66, 58);
+    final classic = context.isClassicQDone;
+    final shape = classic
+        ? const Size(78, 50)
+        : widget.showLabel
+        ? const Size(148, 62)
+        : const Size(66, 58);
     final cue = reduceMotion || !enabled ? kAlwaysDismissedAnimation : _cue;
     final well = enabled
         ? (tokens.isLight ? const Color(0xFFF4F1EA) : tokens.primary)
         : tokens.mutedSurface;
     return Listener(
       key: _hitTarget,
-      onPointerDown: enabled ? (_) => _consumeCue() : null,
+      onPointerDown: enabled ? (_) => _suspendForPress() : null,
+      onPointerUp: enabled ? (_) => _releasePress() : null,
+      onPointerCancel: enabled ? (_) => _releasePress() : null,
       child: Tooltip(
         message: _label,
         excludeFromSemantics: true,
@@ -421,6 +515,7 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
                     painter: _AddKeyPlate(
                       cue,
                       hasCaption: widget.showLabel,
+                      classic: classic,
                       useSharedShape: !tokens.isLight,
                       top: disabled
                           ? tokens.mutedSurface
@@ -533,6 +628,7 @@ class _AddKeyPlate extends CustomPainter {
     this.progress, {
     required this.hasCaption,
     required this.useSharedShape,
+    required this.classic,
     required this.top,
     required this.bottom,
     required this.rim,
@@ -543,6 +639,7 @@ class _AddKeyPlate extends CustomPainter {
   final Animation<double> progress;
   final bool hasCaption;
   final bool useSharedShape;
+  final bool classic;
   final Color top, bottom, rim, well;
   final Color? focus;
 
@@ -567,7 +664,14 @@ class _AddKeyPlate extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final outline = useSharedShape
+    final outline = classic
+        ? (Path()..addRRect(
+            RRect.fromRectAndRadius(
+              rect.deflate(1.2),
+              const Radius.circular(17),
+            ),
+          ))
+        : useSharedShape
         ? QDoneShape.path(rect.deflate(1.2), radius: 17, cut: 20)
         : _plate(size);
     final paint = Paint();
@@ -667,6 +771,7 @@ class _AddKeyPlate extends CustomPainter {
       old.progress != progress ||
       old.hasCaption != hasCaption ||
       old.useSharedShape != useSharedShape ||
+      old.classic != classic ||
       old.top != top ||
       old.bottom != bottom ||
       old.rim != rim ||

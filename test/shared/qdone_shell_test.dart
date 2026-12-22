@@ -58,9 +58,34 @@ void main() {
         if (style == DockStyle.frost) {
           expect(find.text('Календарь'), findsNothing);
           expect(find.byTooltip('Календарь'), findsOneWidget);
+          expect(
+            tester.getSize(find.byKey(const ValueKey('frost-active-lens'))),
+            const Size(42, 32),
+          );
+          expect(rect.width, greaterThan(42));
+          final activeCentre = tester.getCenter(
+            find.byKey(const ValueKey('frost-active-lens')),
+          );
+          expect(
+            activeCentre.dx,
+            closeTo(tester.getCenter(find.bySemanticsLabel('Задачи')).dx, 1),
+          );
         }
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(
+          scaffold.extendBody,
+          style == DockStyle.liquid || style == DockStyle.frost,
+        );
         await tester.tap(target);
         await tester.pumpRouteFrames();
+        if (style == DockStyle.frost) {
+          expect(
+            tester
+                .getCenter(find.byKey(const ValueKey('frost-active-lens')))
+                .dx,
+            closeTo(tester.getCenter(target).dx, 1),
+          );
+        }
         expect(router.state.uri.path, '/calendar');
         expect(tester.takeException(), isNull);
       },
