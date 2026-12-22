@@ -1,5 +1,7 @@
 # QDone Preview V3 — Android verification and release
 
+> **Архив конкретной версии.** Цифры, ограничения среды и названия файлов ниже относятся к этой итерации. Для новой ветки применяйте [текущую предрелизную проверку](../RELEASE_READINESS_RU.md).
+
 Only a Preview is built here. Do not write to the public repository, uninstall the user's app, replace its package or publish a release. The preserved V2 source is revision `51ab5e25033e8818ad5fe268407c63a226e1a331`; its distributed Android APK is `com.volkoweb.qdone.preview`, version `0.5.4-preview` / 2054, ARM64, debug-signed. Production `com.volkoweb.qdone` is intentionally separate. The V2 debug signing key was not in the restarted cloud workspace; if unrecoverable, give a newly signed test build a third, separate application ID (`com.volkoweb.qdone.preview.v3` or the integration team's equivalent) rather than asking the user to uninstall Preview V2. Keep the new key durable and private if testing subsequent updates. Never ship a keystore in the source or download pack.
 
 ## Release identity and signing contract
