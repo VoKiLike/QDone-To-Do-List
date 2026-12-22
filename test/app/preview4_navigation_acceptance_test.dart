@@ -113,6 +113,7 @@ void main() {
         await tester.pumpRouteFrames();
         await tester.enterText(compose, 'Завтра в 10:00 — Проверить смету');
         await tester.pumpRouteFrames();
+        await _capture(tester, frame, '01b-chat-active');
         await press(find.byKey(const ValueKey('assistant-send')));
         final review = find.byKey(const ValueKey('assistant-review'));
         expect(review, findsOneWidget);

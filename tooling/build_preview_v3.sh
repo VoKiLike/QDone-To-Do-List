@@ -14,26 +14,26 @@ unset ORG_GRADLE_PROJECT_qdonePreview || true
 flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
-out="${1:-$PWD/dist/qdone-0.6-preview.4}"
+out="${1:-$PWD/dist/qdone-0.6-preview.5}"
 mkdir -p "$out"
 abis='android-arm,android-arm64,android-x64'
-opts=(--release --build-name=0.6.0-preview.4 --build-number=2060 "--target-platform=$abis")
+opts=(--release --build-name=0.6.0-preview.5 --build-number=2061 "--target-platform=$abis")
 flutter build apk "${opts[@]}"
-cp build/app/outputs/flutter-apk/app-release.apk "$out/QDone-0.6-Preview.4-universal.apk"
+cp build/app/outputs/flutter-apk/app-release.apk "$out/QDone-0.6-Preview.5-universal.apk"
 flutter build apk --split-per-abi "${opts[@]}"
 for abi in armeabi-v7a arm64-v8a x86_64; do
-  cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "$out/QDone-0.6-Preview.4-$abi.apk"
+  cp "build/app/outputs/flutter-apk/app-$abi-release.apk" "$out/QDone-0.6-Preview.5-$abi.apk"
 done
 if [[ -z "${APKSIGNER:-}" ]]; then
   APKSIGNER="$(find "$sdk/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
   export APKSIGNER
 fi
-docs/android-qa/verify-apk.sh "$out/QDone-0.6-Preview.4-universal.apk" armeabi-v7a,arm64-v8a,x86_64
+docs/android-qa/verify-apk.sh "$out/QDone-0.6-Preview.5-universal.apk" armeabi-v7a,arm64-v8a,x86_64
 for abi in armeabi-v7a arm64-v8a x86_64; do
-  docs/android-qa/verify-apk.sh "$out/QDone-0.6-Preview.4-$abi.apk" "$abi"
+  docs/android-qa/verify-apk.sh "$out/QDone-0.6-Preview.5-$abi.apk" "$abi"
 done
 (
   cd "$out"
-  sha256sum QDone-0.6-Preview.4-*.apk > SHA256SUMS.txt
+  sha256sum QDone-0.6-Preview.5-*.apk > SHA256SUMS.txt
 )
 printf 'APK output: %s\n' "$out"

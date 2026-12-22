@@ -1,6 +1,7 @@
-import 'dart:ui' as ui show Tristate;
+import 'dart:ui' as ui show ImageByteFormat, Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
@@ -17,6 +18,7 @@ Widget _subject({
   int current = 1,
   Widget child = const SizedBox.expand(),
   bool enabled = true,
+  bool highContrast = false,
   ValueNotifier<bool>? reduced,
   double scale = 1,
   QDoneThemeTokens palette = QDoneThemeTokens.light,
@@ -34,6 +36,7 @@ Widget _subject({
     Widget media(bool r) => MediaQuery(
       data: mq.copyWith(
         disableAnimations: r,
+        highContrast: highContrast,
         textScaler: TextScaler.linear(scale),
       ),
       child: navigator!,
@@ -55,6 +58,129 @@ Widget _subject({
 );
 
 void main() {
+  for (final palette in [QDoneThemeTokens.indigo, QDoneThemeTokens.light]) {
+    testWidgets(
+      'open ${palette.id} drawer transmits and blurs the actual page',
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 650);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final frame = GlobalKey();
+        final glass = find.byKey(const ValueKey('qdone-sidebar-glass'));
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: frame,
+            child: _subject(
+              onSelect: (_) {},
+              onNew: () {},
+              palette: palette,
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(height: 392, child: ColoredBox(color: Colors.white)),
+                  Expanded(
+                    child: Row(
+                      key: ValueKey('probe-lower-half'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: ColoredBox(color: Colors.white)),
+                        Expanded(
+                          flex: 3,
+                          child: ColoredBox(color: Colors.black),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(glass, findsNothing);
+        await tester.tap(find.byKey(opener));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(glass), tester.getRect(find.byKey(panel)));
+        final boundary =
+            frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        // The unfiltered white-to-black hard edge at x=100 shifts 20dp with the
+        // page when the drawer opens. Sample well inside the glass, below rows.
+        final rim = tester.getRect(glass).right.round();
+        final band = tester
+            .getTopLeft(
+              find.byKey(
+                const ValueKey('probe-lower-half'),
+                skipOffstage: false,
+              ),
+            )
+            .dy
+            .round();
+        final red = (await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final data = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            return [
+              for (final (x, y) in [
+                (65, 520),
+                (117, 520),
+                (123, 520),
+                (175, 520),
+                (rim - 1, band - 2),
+                (rim + 1, band - 2),
+                (rim - 1, band + 2),
+                (rim + 1, band + 2),
+              ])
+                data.getUint8(4 * (y * image.width + x)),
+            ];
+          } finally {
+            image.dispose();
+          }
+        }))!;
+        final farStep = red[0] - red[3];
+        expect(farStep, greaterThan(35), reason: 'page visible through tint');
+        expect(
+          red[1] - red[2],
+          inInclusiveRange(1, farStep * .60),
+          reason: 'the page edge is softened in the body, not just at the rim',
+        );
+        expect(
+          (red[4] - red[5]).abs(),
+          lessThan(9),
+          reason: 'feather ends without a visible seam over light detail',
+        );
+        expect(
+          (red[6] - red[7]).abs(),
+          lessThan(9),
+          reason: 'feather ends without a visible seam over dark detail',
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(glass, findsNothing);
+      },
+    );
+  }
+
+  testWidgets('high-contrast drawer chooses a solid surface with no blur', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _subject(onSelect: (_) {}, onNew: () {}, highContrast: true),
+    );
+    await tester.tap(find.byKey(opener));
+    await tester.pumpAndSettle();
+    expect(find.byKey(panel), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(panel),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
+    expect(find.text('Новый чат'), findsOneWidget);
+  });
+
   testWidgets('four distinct accessible destinations and separate new chat', (
     tester,
   ) async {

@@ -352,36 +352,8 @@ class _SidePanel extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Positioned.fill(
-            right: _feather,
-            child: ColoredBox(color: t.surface),
-          ),
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: 0,
-            width: _feather,
-            child: IgnorePointer(
-              child: ClipRect(
-                child: BackdropFilter(
-                  enabled: !MediaQuery.highContrastOf(context),
-                  filter: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          t.surface,
-                          t.surface.withValues(alpha: .88),
-                          t.surface.withValues(alpha: .40),
-                          t.surface.withValues(alpha: 0),
-                        ],
-                        stops: const [0, .23, .62, 1],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          const Positioned.fill(
+            child: IgnorePointer(child: _SidebarGlass(feather: _feather)),
           ),
           Positioned.fill(
             right: _feather,
@@ -411,7 +383,7 @@ class _SidePanel extends StatelessWidget {
                         ),
                         icon: Icon(
                           Icons.keyboard_double_arrow_left_rounded,
-                          color: t.subdued,
+                          color: t.foreground,
                         ),
                       ),
                     ],
@@ -441,6 +413,69 @@ class _SidePanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Sample the routed page (not the menu text) once, strictly inside the open
+/// drawer. The tint fades in the same layer as the body; there is no border
+/// or adjacent, separately painted edge strip. No filter exists when closed.
+class _SidebarGlass extends StatelessWidget {
+  const _SidebarGlass({required this.feather});
+  final double feather;
+
+  static final _blur = ImageFilter.blur(sigmaX: 9, sigmaY: 9);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    if (MediaQuery.highContrastOf(context)) {
+      return ColoredBox(color: t.surface);
+    }
+    // Leave the page visible without allowing its glyphs to compete with the
+    // controls. Light surfaces need more tint over dark, high-contrast ink.
+    final tint = t.surface.withValues(alpha: t.isLight ? .68 : .56);
+    return ClipRect(
+      child: BackdropFilter(
+        key: const ValueKey('qdone-sidebar-glass'),
+        filter: _blur,
+        child: CustomPaint(painter: _GlassCoat(tint, feather)),
+      ),
+    );
+  }
+}
+
+/// BackdropFilter already isolates the sampled pixels in its own layer. Draw
+/// the mask directly into that layer: both the tint *and* the blur dissolve
+/// into the untouched page. ShaderMask/Opacity would allocate an extra layer.
+class _GlassCoat extends CustomPainter {
+  const _GlassCoat(this.tint, this.feather);
+  final Color tint;
+  final double feather;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.drawRect(Offset.zero & size, Paint()..color = tint);
+    final edge = Rect.fromLTRB(
+      math.max(0, size.width - feather),
+      0,
+      size.width,
+      size.height,
+    );
+    const mask = LinearGradient(
+      colors: [Colors.white, Color(0x88FFFFFF), Color(0x00FFFFFF)],
+      stops: [0, .48, 1],
+    );
+    canvas.drawRect(
+      edge,
+      Paint()
+        ..shader = mask.createShader(edge)
+        ..blendMode = BlendMode.dstIn,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GlassCoat old) =>
+      old.tint != tint || old.feather != feather;
 }
 
 class _PanelKey extends StatelessWidget {
@@ -490,7 +525,9 @@ class _PanelKey extends StatelessWidget {
                   Icon(
                     icon,
                     size: 23,
-                    color: primary || selected ? ink : t.subdued,
+                    color: primary || selected
+                        ? ink
+                        : Color.lerp(t.subdued, ink, .25),
                   ),
                   const SizedBox(width: 11),
                   Expanded(
