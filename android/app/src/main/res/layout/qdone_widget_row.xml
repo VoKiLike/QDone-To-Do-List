@@ -12,11 +12,11 @@
                     <TextView android:id="@+id/widget_task_meta" android:singleLine="true" android:ellipsize="end" android:includeFontPadding="false" android:textSize="10sp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="3dp" android:paddingEnd="3dp" />
                 </FrameLayout>
             </LinearLayout>
-            <ImageView android:id="@+id/widget_state_mark" android:layout_width="2dp" android:layout_height="16dp" android:layout_marginStart="3dp" android:layout_gravity="start|center_vertical" android:importantForAccessibility="no" />
+            <ImageView android:src="@drawable/qdone_widget_status_stem" android:scaleType="fitXY" android:id="@+id/widget_state_mark" android:layout_width="2dp" android:layout_height="16dp" android:layout_marginStart="3dp" android:layout_gravity="start|center_vertical" android:importantForAccessibility="no" />
         </FrameLayout>
         <FrameLayout android:id="@+id/widget_toggle_area" android:layout_width="48dp" android:layout_height="48dp">
-            <ImageView android:id="@+id/widget_toggle_disc" android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:src="@drawable/qdone_widget_toggle_disc" android:scaleType="fitXY" android:importantForAccessibility="no" />
-            <ImageView android:id="@+id/widget_task_done" android:layout_width="48dp" android:layout_height="48dp" android:clickable="true" android:focusable="true" android:src="@drawable/qdone_material_check" android:scaleType="fitCenter" android:padding="15dp" />
+            <ImageView android:id="@+id/widget_toggle_disc" android:layout_width="24dp" android:layout_height="24dp" android:layout_gravity="center" android:src="@drawable/qdone_widget_toggle_disc" android:scaleType="fitXY" android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/widget_task_done" android:layout_width="48dp" android:layout_height="48dp" android:clickable="true" android:focusable="true" android:src="@drawable/qdone_material_check_box_outline_blank" android:scaleType="fitCenter" android:padding="12dp" />
         </FrameLayout>
     </LinearLayout>
     <ImageView android:id="@+id/widget_rule" android:layout_width="match_parent" android:layout_height="1dp" android:layout_gravity="bottom" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:importantForAccessibility="no" />

@@ -68,6 +68,21 @@ for p,node in documents.items():
 for theme in ("light","graphite","turquoise","indigo"):
     action=documents[res/"drawable"/f"qdone_widget_{theme}_action.xml"]
     check(action.tag == "ripple" and any(n.get(a+"state_pressed") == "true" for n in action.iter()),f"{theme}: missing press feedback")
+    key = documents[res/"drawable"/f"qdone_widget_{theme}_key.xml"]
+    check(key.tag == "selector" and any(n.get(a+"state_focused") == "true" for n in key),
+          f"{theme}: keyboard focus is not distinct on the corner key")
+    curves = [n.get(a+"pathData", "") for n in key.iter("path")]
+    check(len(curves) == 3 and len(set(curves)) == 1 and curves[0].count("Q") >= 4,
+          f"{theme}: idle, pressed and focused keys must share the smooth shoulder")
+    checker = documents[res/"drawable"/f"qdone_widget_{theme}_check_feedback.xml"]
+    check(checker.tag == "inset" and checker.get(a+"insetTop") == "8dp",
+          f"{theme}: checkbox feedback should not flash a full row")
+    check(f"R.drawable.qdone_widget_{theme}_key" in kt, f"{theme}: unused key")
+for mark in ("inverse", "accent", "winter", "cube_black", "cube_white"):
+    check(("drawable","qdone_widget_mark_"+mark) in all_res,
+          f"{mark}: visible widget identity missing")
+check("R.drawable.qdone_material_check_box_outline_blank" in kt and
+      "R.drawable.qdone_material_check_box " in kt, "both visible checkbox states required")
 aliases=manifest.findall("./application/activity-alias")
 check(len(aliases)==6, "six advertised icon aliases expected")
 check(sum(n.get(a+"enabled")=="true" for n in aliases)==1,"one default enabled launcher expected")

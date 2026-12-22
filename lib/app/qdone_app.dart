@@ -101,6 +101,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
         final v = s.valueOrNull;
         return (
           v?.themeMode,
+          v?.widgetColorStyle,
           v?.widgetTaskLimit,
           v?.widgetShowsCompleted,
           v?.widgetShowsOverdue,

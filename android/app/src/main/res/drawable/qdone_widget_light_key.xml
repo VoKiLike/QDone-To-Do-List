@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixed-size QDone action key; only its 48dp hit target is rectangular. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <vector android:width="32dp" android:height="32dp" android:viewportWidth="32" android:viewportHeight="32" android:autoMirrored="true">
+            <path android:fillColor="#DAD8D3" android:strokeColor="#242426" android:strokeWidth="1.1" android:pathData="M4.3,0.7 H21.3 Q23.3,0.7 24.8,2.1 L29.55,6.8 Q31.3,8.6 31.3,10.6 V27.7 Q31.3,31.3 27.7,31.3 H4.3 Q0.7,31.3 0.7,27.7 V4.3 Q0.7,0.7 4.3,0.7 Z" />
+        </vector>
+    </item>
+    <item android:state_focused="true">
+        <vector android:width="32dp" android:height="32dp" android:viewportWidth="32" android:viewportHeight="32" android:autoMirrored="true">
+            <path android:fillColor="#F5F4F1" android:strokeColor="#242426" android:strokeWidth="1.1" android:pathData="M4.3,0.7 H21.3 Q23.3,0.7 24.8,2.1 L29.55,6.8 Q31.3,8.6 31.3,10.6 V27.7 Q31.3,31.3 27.7,31.3 H4.3 Q0.7,31.3 0.7,27.7 V4.3 Q0.7,0.7 4.3,0.7 Z" />
+        </vector>
+    </item>
+    <item>
+        <vector android:width="32dp" android:height="32dp" android:viewportWidth="32" android:viewportHeight="32" android:autoMirrored="true">
+            <path android:fillColor="#F5F4F1" android:strokeColor="#6C6966" android:strokeWidth="1.1" android:pathData="M4.3,0.7 H21.3 Q23.3,0.7 24.8,2.1 L29.55,6.8 Q31.3,8.6 31.3,10.6 V27.7 Q31.3,31.3 27.7,31.3 H4.3 Q0.7,31.3 0.7,27.7 V4.3 Q0.7,0.7 4.3,0.7 Z" />
+        </vector>
+    </item>
+</selector>

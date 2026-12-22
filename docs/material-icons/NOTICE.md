@@ -3,3 +3,7 @@ Google Material Icons, Google LLC. Apache License 2.0. Original filled 24dp path
 https://github.com/google/material-design-icons/blob/master/src/navigation/check/materialicons/24px.svg
 https://github.com/google/material-design-icons/blob/master/src/action/settings/materialicons/24px.svg
 https://github.com/google/material-design-icons/blob/master/src/content/undo/materialicons/24px.svg
+
+Material Icons Round, original 24dp checkbox paths:
+https://github.com/google/material-design-icons/blob/master/src/toggle/check_box_outline_blank/materialiconsround/24px.svg
+https://github.com/google/material-design-icons/blob/master/src/toggle/check_box/materialiconsround/24px.svg

@@ -19,6 +19,18 @@ enum AmbientBackgroundStyle {
   final String label;
 }
 
+/// Independent widget colour selection. Following QDone remains the migration default.
+enum WidgetColorStyle {
+  follow('Как в приложении'),
+  light('QBiX'),
+  dark('Графит'),
+  indigo('Индиго'),
+  turquoise('Бирюза');
+
+  const WidgetColorStyle(this.label);
+  final String label;
+}
+
 enum DockStyle {
   liquid('Волна'),
   rail('Линия'),
@@ -43,6 +55,7 @@ class UserSettings {
     this.calendarShowCompleted = true,
     this.calendarShowOverdue = true,
     this.calendarShowRecurring = true,
+    this.widgetColorStyle = WidgetColorStyle.follow,
     this.widgetTransparency = 0.62,
     this.widgetShowsCompleted = false,
     this.widgetShowsOverdue = true,
@@ -65,6 +78,10 @@ class UserSettings {
   final bool calendarShowCompleted;
   final bool calendarShowOverdue;
   final bool calendarShowRecurring;
+  final WidgetColorStyle widgetColorStyle;
+  String get widgetThemeName => widgetColorStyle == WidgetColorStyle.follow
+      ? themeMode.name
+      : widgetColorStyle.name;
   final double widgetTransparency;
   final bool widgetShowsCompleted;
   final bool widgetShowsOverdue;
@@ -89,6 +106,7 @@ class UserSettings {
     bool? calendarShowCompleted,
     bool? calendarShowOverdue,
     bool? calendarShowRecurring,
+    WidgetColorStyle? widgetColorStyle,
     double? widgetTransparency,
     bool? widgetShowsCompleted,
     bool? widgetShowsOverdue,
@@ -116,6 +134,7 @@ class UserSettings {
       calendarShowOverdue: calendarShowOverdue ?? this.calendarShowOverdue,
       calendarShowRecurring:
           calendarShowRecurring ?? this.calendarShowRecurring,
+      widgetColorStyle: widgetColorStyle ?? this.widgetColorStyle,
       widgetTransparency: widgetTransparency ?? this.widgetTransparency,
       widgetShowsCompleted: widgetShowsCompleted ?? this.widgetShowsCompleted,
       widgetShowsOverdue: widgetShowsOverdue ?? this.widgetShowsOverdue,
@@ -144,6 +163,7 @@ class UserSettings {
     'calendarShowCompleted': calendarShowCompleted,
     'calendarShowOverdue': calendarShowOverdue,
     'calendarShowRecurring': calendarShowRecurring,
+    'widgetColorStyle': widgetColorStyle.name,
     'widgetTransparency': widgetTransparency,
     'widgetShowsCompleted': widgetShowsCompleted,
     'widgetShowsOverdue': widgetShowsOverdue,
@@ -186,6 +206,11 @@ class UserSettings {
       calendarShowCompleted: json['calendarShowCompleted'] as bool? ?? true,
       calendarShowOverdue: json['calendarShowOverdue'] as bool? ?? true,
       calendarShowRecurring: json['calendarShowRecurring'] as bool? ?? true,
+      widgetColorStyle: _enumByName(
+        WidgetColorStyle.values,
+        json['widgetColorStyle'],
+        WidgetColorStyle.follow,
+      ),
       widgetTransparency:
           (json['widgetTransparency'] as num?)?.toDouble() ?? 0.62,
       widgetShowsCompleted: json['widgetShowsCompleted'] as bool? ?? false,

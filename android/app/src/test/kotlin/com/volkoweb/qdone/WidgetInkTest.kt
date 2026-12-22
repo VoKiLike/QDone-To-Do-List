@@ -14,6 +14,16 @@ class WidgetInkTest {
         assertEquals(WidgetDisplayPrefs(0.1, false), WidgetDisplayPrefs.read(
             """{"widgetShowsOverdue":false}""", snapshot))
     }
+    @Test fun paletteOverrideHonorsTheSettingsEvenBeforeSnapshotRefresh() {
+        assertEquals("light", WidgetDisplayPrefs.read(
+            """{"themeMode":"indigo","widgetColorStyle":"light"}""", """{"theme":"dark"}""").theme)
+        for (setting in listOf("follow", "unrecognised")) {
+            assertEquals("system", WidgetDisplayPrefs.read(
+                """{"themeMode":"system","widgetColorStyle":"$setting"}""", null).theme)
+        }
+        assertNull(WidgetDisplayPrefs.read(null, """{"theme":"turquoise"}""").theme)
+    }
+
     @Test fun emptySpaceFollowsTheSliderButInkKeepsADifferentCurve() {
         val alphas = (0..100).map { WidgetInk.from(it / 100.0) }
         assertEquals(WidgetInk(255,255), alphas.first())
@@ -39,8 +49,11 @@ class WidgetInkTest {
                 val ink = WidgetInk.from(i / 100.0)
                 val wallWeight = (1-ink.frameAlpha/255.0) * (1-ink.backingAlpha/255.0)
                 val back = lum(rgb(palette.first()).map { it * (1-wallWeight) + wallpaper * wallWeight })
-                for (foreground in if(ink.backingAlpha < 215) palette.drop(1).take(1) else palette.drop(1)) {
-                    val fg = lum(rgb(foreground))
+                for (foreground in palette.drop(1)) {
+                    fun packed(hex: String) = (0xff000000L or hex.toLong(16)).toInt()
+                    val corrected = ink.readable(packed(foreground), packed(palette[1]), packed(palette[0]))
+                    if (i == 0) assertEquals(packed(foreground), corrected)
+                    val fg = lum(rgb("%06x".format(corrected and 0xffffff)))
                     assertTrue("$scheme @ $i $foreground", (max(fg,back)+.05)/(min(fg,back)+.05) >= 4.5)
                 }
             }

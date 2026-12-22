@@ -96,6 +96,11 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
     await update(current.copyWith(calendarShowRecurring: value));
   }
 
+  Future<void> setWidgetColorStyle(WidgetColorStyle value) async {
+    final current = state.valueOrNull ?? await _currentSettings();
+    await update(current.copyWith(widgetColorStyle: value));
+  }
+
   Future<void> setWidgetTransparency(double value) async {
     final current = state.valueOrNull ?? const UserSettings();
     await update(current.copyWith(widgetTransparency: value));

@@ -92,7 +92,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             }.getOrNull()
             val display = WidgetDisplayPrefs.read(settings, raw)
             val ink = WidgetInk.from(display.transparency)
-            val selected = snapshot?.theme ?: WidgetDaySnapshot.lastTheme(raw)
+            val selected = display.theme ?: snapshot?.theme ?: WidgetDaySnapshot.lastTheme(raw)
             val systemLight = (context.resources.configuration.uiMode and
                 Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
             val palette = WidgetPalette.forTheme(if (selected == "system" && systemLight) "light" else selected)
@@ -145,13 +145,12 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.qdone_widget)
             // On a very bright or dark wallpaper every label keeps contrast.
             // Empty space is not backed a second time (including empty/focus).
-            val inkPalette = if (ink.backingAlpha < 215) palette.copy(
-                muted = palette.text, warning = palette.text, success = palette.text, accent = palette.text
-            ) else palette
+            fun label(color: Int) = ink.readable(color, palette.text, palette.fill)
+            val inkPalette = palette.copy(muted = label(palette.muted), warning = label(palette.warning),
+                success = label(palette.success), accent = label(palette.accent))
             background(views, R.id.widget_back, palette.frame, ink.frameAlpha)
             for (id in intArrayOf(R.id.widget_headline_back, R.id.widget_day_label_back,
-                R.id.widget_status_back, R.id.widget_more_back, R.id.widget_launch_back,
-                R.id.widget_open_menu_back, R.id.widget_col_time_back, R.id.widget_col_title_back,
+                R.id.widget_status_back, R.id.widget_more_back, R.id.widget_col_time_back, R.id.widget_col_title_back,
                 R.id.widget_col_category_back)) {
                 contrastPlate(views, id, palette.fill, ink.backingAlpha)
             }
@@ -161,16 +160,28 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 for (id in intArrayOf(R.id.widget_col_time, R.id.widget_col_category, R.id.widget_col_title))
                     views.setTextColor(id, palette.text)
             }
-            for (id in intArrayOf(R.id.widget_open_app, R.id.widget_open_menu, R.id.widget_launch,
+            for (id in intArrayOf(R.id.widget_open_app,
                 R.id.widget_status, R.id.widget_more)) {
                 views.setInt(id, "setBackgroundResource", palette.action)
             }
-            views.setInt(R.id.widget_launch_ink, "setColorFilter", palette.text)
+            for (id in intArrayOf(R.id.widget_launch_back, R.id.widget_open_menu_back)) {
+                views.setImageViewResource(id, palette.key)
+                views.setInt(id, "setImageAlpha", ink.backingAlpha)
+            }
+            views.setInt(R.id.widget_launch_ink, "setColorFilter", inkPalette.accent)
             views.setTextColor(R.id.widget_headline, palette.text)
             views.setTextColor(R.id.widget_day_label, inkPalette.muted)
             views.setTextColor(R.id.widget_status_ink, palette.text)
             views.setTextColor(R.id.widget_more_ink, inkPalette.accent)
-            views.setViewVisibility(R.id.widget_title, if (wide && !largeText) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_identity, if (wide && !largeText) View.VISIBLE else View.GONE)
+            val markInset = if (identity == null) (3 * context.resources.displayMetrics.density + 0.5f).toInt() else 0
+            views.setViewPadding(R.id.widget_title, markInset, markInset, markInset, markInset)
+            views.setViewVisibility(R.id.widget_title_back, if (identity == null) View.VISIBLE else View.GONE)
+            if (identity == null) {
+                views.setImageViewResource(R.id.widget_title_back, R.drawable.qdone_widget_mark_back)
+                views.setInt(R.id.widget_title_back, "setColorFilter", palette.fill)
+                views.setInt(R.id.widget_title_back, "setImageAlpha", ink.backingAlpha)
+            }
             views.setImageViewResource(R.id.widget_title,
                 identity ?: if (palette.isLight) R.drawable.qdone_widget_q_mark_light else R.drawable.qdone_widget_q_mark)
             views.setImageViewResource(R.id.widget_open_menu_ink, R.drawable.qdone_material_settings)
@@ -277,9 +288,9 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 item.overdue -> trim.warning
                 else -> trim.accent
             }
-            row.setInt(R.id.widget_state_mark, "setBackgroundColor", trimInk)
-            row.setInt(R.id.widget_toggle_disc, "setColorFilter", if (ink.backingAlpha < 215) palette.fill else trimInk)
-            row.setInt(R.id.widget_toggle_disc, "setImageAlpha", if (ink.backingAlpha < 215) ink.backingAlpha else 58)
+            row.setInt(R.id.widget_state_mark, "setColorFilter", trimInk)
+            row.setInt(R.id.widget_toggle_disc, "setColorFilter", palette.fill)
+            row.setInt(R.id.widget_toggle_disc, "setImageAlpha", ink.backingAlpha)
             row.setTextViewText(R.id.widget_task_meta, visibleMeta)
             if (table) {
                 row.setTextViewText(R.id.widget_task_time, item.time)
@@ -306,9 +317,9 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             )
             row.setViewVisibility(R.id.widget_toggle_area, if (item.canToggle) View.VISIBLE else if (table) View.INVISIBLE else View.GONE)
             if (item.canToggle) {
-                row.setInt(R.id.widget_task_done, "setBackgroundResource", palette.action)
+                row.setInt(R.id.widget_task_done, "setBackgroundResource", palette.toggleFeedback)
                 row.setImageViewResource(R.id.widget_task_done,
-                    if (item.done) R.drawable.qdone_material_undo else R.drawable.qdone_material_check)
+                    if (item.done) R.drawable.qdone_material_check_box else R.drawable.qdone_material_check_box_outline_blank)
                 row.setInt(R.id.widget_task_done, "setColorFilter", if (item.done) palette.success else palette.accent)
                 row.setContentDescription(R.id.widget_task_done, context.getString(
                     if (item.done) R.string.widget_restore_task else R.string.widget_complete_task,
@@ -374,6 +385,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val frame: Int,
         val fill: Int,
         val action: Int,
+        val key: Int,
+        val toggleFeedback: Int,
         val text: Int,
         val muted: Int,
         val accent: Int,
@@ -386,15 +399,19 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             fun forTheme(theme: String) = when (theme) {
                 "light" -> WidgetPalette(true,
                     R.drawable.qdone_widget_light_frame, c("F5F4F1"), R.drawable.qdone_widget_light_action,
+                    R.drawable.qdone_widget_light_key, R.drawable.qdone_widget_light_check_feedback,
                     c("1B1B1D"), c("515151"), c("242426"), c("873C19"), c("17664B"))
                 "indigo" -> WidgetPalette(false,
                     R.drawable.qdone_widget_indigo_frame, c("171128"), R.drawable.qdone_widget_indigo_action,
+                    R.drawable.qdone_widget_indigo_key, R.drawable.qdone_widget_indigo_check_feedback,
                     c("F7F3FC"), c("C3B9D8"), c("C8B3FF"), c("F3A66B"), c("67D7B2"))
                 "turquoise" -> WidgetPalette(false,
                     R.drawable.qdone_widget_turquoise_frame, c("0B2026"), R.drawable.qdone_widget_turquoise_action,
+                    R.drawable.qdone_widget_turquoise_key, R.drawable.qdone_widget_turquoise_check_feedback,
                     c("F0F9FA"), c("B0CBD0"), c("7CE6E0"), c("F1A261"), c("61D5A9"))
                 else -> WidgetPalette(false,
                     R.drawable.qdone_widget_graphite_frame, c("111828"), R.drawable.qdone_widget_graphite_action,
+                    R.drawable.qdone_widget_graphite_key, R.drawable.qdone_widget_graphite_check_feedback,
                     c("F3F6FC"), c("ADB8D0"), c("80D9F6"), c("F2A05B"), c("5DD6AC"))
             }
         }

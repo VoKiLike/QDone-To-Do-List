@@ -11,6 +11,7 @@ void main() {
     () {
       const current = UserSettings(
         interfaceStyle: InterfaceStyle.classic,
+        widgetColorStyle: WidgetColorStyle.turquoise,
         ambientBackgroundStyle: AmbientBackgroundStyle.aurora,
       );
       final old = QDoneBackup.decode(
@@ -19,10 +20,12 @@ void main() {
       expect(old.interfaceStyle, InterfaceStyle.classic);
       expect(old.ambientBackgroundStyle, AmbientBackgroundStyle.aurora);
       expect(old.calendarShowCompleted, false);
+      expect(old.widgetColorStyle, WidgetColorStyle.turquoise);
       final roundTrip = QDoneBackup.decode(
         QDoneBackup.encode(tasks: [], settings: current),
       ).settingsFor(const UserSettings());
       expect(roundTrip.interfaceStyle, InterfaceStyle.classic);
+      expect(roundTrip.widgetColorStyle, WidgetColorStyle.turquoise);
       expect(roundTrip.ambientBackgroundStyle, AmbientBackgroundStyle.aurora);
       final corrupt = UserSettings.fromJson({
         'interfaceStyle': 17,
