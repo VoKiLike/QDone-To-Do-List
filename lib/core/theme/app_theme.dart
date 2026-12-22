@@ -205,12 +205,15 @@ class AppTheme {
       overlayColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) return Colors.transparent;
         final ink = foregroundColor ?? tokens.primary;
-        if (states.contains(WidgetState.pressed))
+        if (states.contains(WidgetState.pressed)) {
           return ink.withValues(alpha: .18);
-        if (states.contains(WidgetState.focused))
+        }
+        if (states.contains(WidgetState.focused)) {
           return ink.withValues(alpha: .15);
-        if (states.contains(WidgetState.hovered))
+        }
+        if (states.contains(WidgetState.hovered)) {
           return ink.withValues(alpha: .09);
+        }
         return null;
       }),
       foregroundColor: foregroundColor == null
