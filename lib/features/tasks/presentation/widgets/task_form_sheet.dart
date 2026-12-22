@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:qdone/core/widgets/qdone_close_button.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_actions.dart';
 import 'dart:async';
@@ -29,6 +30,7 @@ class TaskFormSheet extends StatefulWidget {
     this.initialSubtasks = const [],
     this.initialDate,
     this.initialTime,
+    this.guideTitle = false,
     this.defaultReminderMinutes = 15,
     this.notificationsEnabled = true,
     this.notificationService,
@@ -42,6 +44,7 @@ class TaskFormSheet extends StatefulWidget {
   final List<TaskSubtask> initialSubtasks;
   final DateTime? initialDate;
   final TimeOfDay? initialTime;
+  final bool guideTitle;
   final int defaultReminderMinutes;
   final bool notificationsEnabled;
   final NotificationService? notificationService;
@@ -320,6 +323,9 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             TextField(
+                              key: widget.guideTitle
+                                  ? TourTarget.name.key
+                                  : null,
                               controller: _titleController,
                               focusNode: _titleFocus,
                               textCapitalization: TextCapitalization.sentences,

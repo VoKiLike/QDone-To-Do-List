@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
@@ -56,11 +57,14 @@ class MenuPage extends ConsumerWidget {
             MediaQuery.paddingOf(context).bottom + 16,
           ),
           children: [
-            _MenuLink(
-              Icons.tune_rounded,
-              'Кастомизация',
-              'Интерфейс, фон, иконка и навигация',
-              () => context.push('/menu/customization'),
+            KeyedSubtree(
+              key: TourTarget.settingsLink.key,
+              child: _MenuLink(
+                Icons.tune_rounded,
+                'Кастомизация',
+                'Интерфейс, фон, иконка и навигация',
+                () => context.push('/menu/customization'),
+              ),
             ),
             _MenuLink(
               Icons.chat_bubble_outline_rounded,
@@ -106,6 +110,7 @@ class _ClassicMenu extends ConsumerWidget {
           _ThemeSelector(settings: settings),
           const Divider(height: 24),
           QDoneSettingsEntry(
+            key: TourTarget.settingsLink.key,
             padding: EdgeInsets.zero,
             leading: const Icon(Icons.tune_rounded),
             title: 'Кастомизация',
@@ -346,9 +351,12 @@ class _AreaPage extends ConsumerWidget {
         const UserSettings();
     if (area == _MenuArea.knowledge) return const _KnowledgeBasePage();
     final body = switch (area) {
-      _MenuArea.alarms => _NotificationSettings(settings: settings),
+      _MenuArea.alarms => _NotificationSettings(
+        settings: settings,
+        guide: true,
+      ),
       _MenuArea.calendar => _CalendarSettings(settings: settings),
-      _MenuArea.widget => WidgetSettings(settings: settings),
+      _MenuArea.widget => WidgetSettings(settings: settings, guide: true),
       _MenuArea.history => _HistorySettings(
         completed:
             ref.watch(completedTasksPageProvider).valueOrNull ?? const <Task>[],
@@ -402,7 +410,7 @@ class CustomizationPage extends ConsumerWidget {
             MediaQuery.paddingOf(context).bottom + 24,
           ),
           children: [
-            _ThemeSelector(settings: settings),
+            _ThemeSelector(settings: settings, guide: true),
             const Divider(height: 36),
             const _SectionTitle(
               icon: Icons.view_week_outlined,
@@ -410,6 +418,7 @@ class CustomizationPage extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Wrap(
+              key: TourTarget.navStyle.key,
               spacing: 8,
               runSpacing: 4,
               children: [
@@ -545,7 +554,8 @@ class _LauncherOptionsState extends State<_LauncherOptions> {
 }
 
 class _ThemeSelector extends ConsumerWidget {
-  const _ThemeSelector({required this.settings});
+  const _ThemeSelector({required this.settings, this.guide = false});
+  final bool guide;
 
   final UserSettings settings;
 
@@ -571,6 +581,7 @@ class _ThemeSelector extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
         LayoutBuilder(
+          key: guide ? TourTarget.palette.key : null,
           builder: (context, constraints) {
             final scaledLabel = MediaQuery.textScalerOf(context).scale(14);
             final twoColumns = constraints.maxWidth < 336 || scaledLabel > 18;
@@ -1069,7 +1080,8 @@ class _StartupScreenSettings extends ConsumerWidget {
 final _notificationChecksRevision = StateProvider.autoDispose<int>((ref) => 0);
 
 class _NotificationSettings extends ConsumerWidget {
-  const _NotificationSettings({required this.settings});
+  const _NotificationSettings({required this.settings, this.guide = false});
+  final bool guide;
 
   final UserSettings settings;
 
@@ -1114,6 +1126,7 @@ class _NotificationSettings extends ConsumerWidget {
         ),
         const SizedBox(height: 10),
         NeonActionButton(
+          key: guide ? TourTarget.permission.key : null,
           onPressed: () => _requestPermission(context, ref),
           icon: const Icon(Icons.verified_user_rounded),
           label: const Text('Запросить разрешение'),
@@ -1480,21 +1493,39 @@ class _DiagnosticLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Icon(icon, size: 18, color: AppColors.primaryFor(context)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
-        ),
-        Text(
-          value,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: AppColors.subdued(context),
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ],
+    final caption = Text(label, style: Theme.of(context).textTheme.labelLarge);
+    final reading = Text(
+      value,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: AppColors.subdued(context),
+        fontWeight: FontWeight.w800,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final stacked =
+            bounds.maxWidth < 270 ||
+            MediaQuery.textScalerOf(context).scale(14) > 20;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: AppColors.primaryFor(context)),
+            const SizedBox(width: 8),
+            if (stacked)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [caption, reading],
+                ),
+              )
+            else ...[
+              Expanded(child: caption),
+              const SizedBox(width: 6),
+              Flexible(child: reading),
+            ],
+          ],
+        );
+      },
     );
   }
 }

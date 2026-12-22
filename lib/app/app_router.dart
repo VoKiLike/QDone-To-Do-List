@@ -1,9 +1,9 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:go_router/go_router.dart';
-import 'package:qdone/features/onboarding/presentation/qdone_tour.dart';
 import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/calendar/presentation/pages/calendar_page.dart';
 import 'package:qdone/features/settings/presentation/pages/menu_page.dart';
@@ -37,13 +37,15 @@ final appRouter = GoRouter(
   routes: <RouteBase>[
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) => Consumer(
-        builder: (_, ref, _) => QDoneShell(
-          navigationShell: navigationShell,
-          onNewChat: () =>
-              ref.read(assistantNewChatSignalProvider.notifier).state++,
-          dockStyle: ref.watch(
-            settingsControllerProvider.select(
-              (s) => s.valueOrNull?.dockStyle ?? DockStyle.liquid,
+        builder: (_, ref, _) => TourBackScope(
+          child: QDoneShell(
+            navigationShell: navigationShell,
+            onNewChat: () =>
+                ref.read(assistantNewChatSignalProvider.notifier).state++,
+            dockStyle: ref.watch(
+              settingsControllerProvider.select(
+                (s) => s.valueOrNull?.dockStyle ?? DockStyle.liquid,
+              ),
             ),
           ),
         ),
@@ -85,6 +87,10 @@ final appRouter = GoRouter(
                   redirect: (_, _) => QDoneDestination.assistant.location,
                 ),
                 GoRoute(
+                  path: 'reminders',
+                  builder: (_, _) => const ReminderPreferencesPage(),
+                ),
+                GoRoute(
                   path: 'widget',
                   builder: (_, _) => const AndroidWidgetPreferencesPage(),
                 ),
@@ -98,14 +104,7 @@ final appRouter = GoRouter(
         ),
       ],
     ),
-    GoRoute(
-      path: '/tour',
-      builder: (_, _) => QDoneTour(
-        customization: (_) => const CustomizationPage(),
-        widgetSettings: (_) => const AndroidWidgetPreferencesPage(),
-        reminderSettings: (_) => const ReminderPreferencesPage(),
-      ),
-    ),
+    GoRoute(path: '/tour', redirect: (_, _) => '/tasks'),
     GoRoute(
       path: '/focus/:taskId',
       pageBuilder: (context, state) {

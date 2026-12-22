@@ -1,6 +1,6 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
@@ -35,7 +35,7 @@ class TourInvitation extends StateNotifier<bool> {
 
 void openQDoneTour(BuildContext context, WidgetRef ref) {
   ref.read(tourInvitationProvider.notifier).acknowledge();
-  context.push('/tour');
+  ref.read(liveTourProvider.notifier).state = TourStop.add;
 }
 
 /// Non-blocking, so a first launch from a widget or an urgent task is never

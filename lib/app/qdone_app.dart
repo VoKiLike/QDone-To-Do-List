@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/qdone_tour.dart';
 import 'dart:async';
 import 'dart:developer' as developer;
 
@@ -143,7 +144,10 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
             child: QDoneStartupGate(
               onReleased: _handleStartupReleased,
               child: TaskCompletionBannerHost(
-                child: child ?? const SizedBox.shrink(),
+                child: QDoneTourHost(
+                  router: appRouter,
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             ),
           ),

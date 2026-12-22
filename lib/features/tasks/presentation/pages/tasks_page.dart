@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -74,7 +75,10 @@ class TasksPage extends ConsumerWidget {
                     slivers: <Widget>[
                       const SliverToBoxAdapter(child: QDoneTourInvitation()),
                       SliverToBoxAdapter(
-                        child: DailyPulseCard(summary: feed.dailySummary),
+                        child: KeyedSubtree(
+                          key: TourTarget.plan.key,
+                          child: DailyPulseCard(summary: feed.dailySummary),
+                        ),
                       ),
                       _gap(14),
                       _section(
@@ -242,7 +246,10 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      const QDoneSidebarButton(),
+      KeyedSubtree(
+        key: TourTarget.burger.key,
+        child: const QDoneSidebarButton(),
+      ),
       Expanded(
         // Measure the actual free width after the optional menu control.
         // Narrow screens keep the complete wordmark and an accessible CTA.
@@ -257,15 +264,17 @@ class _Header extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              if (context.isClassicQDone)
-                _ClassicAddTaskButton(onAdd: onAdd)
-              else
-                _AddTaskButton(
-                  onAdd: onAdd,
-                  showLabel:
-                      constraints.maxWidth >= 282 &&
-                      MediaQuery.textScalerOf(context).scale(14) <= 18,
-                ),
+              KeyedSubtree(
+                key: TourTarget.add.key,
+                child: context.isClassicQDone
+                    ? _ClassicAddTaskButton(onAdd: onAdd)
+                    : _AddTaskButton(
+                        onAdd: onAdd,
+                        showLabel:
+                            constraints.maxWidth >= 282 &&
+                            MediaQuery.textScalerOf(context).scale(14) <= 18,
+                      ),
+              ),
             ],
           ),
         ),

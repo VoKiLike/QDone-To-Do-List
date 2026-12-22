@@ -1,3 +1,4 @@
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
@@ -62,6 +63,7 @@ class QDoneShell extends StatelessWidget {
           bottomNavigationBar: sidebar || composing
               ? null
               : RepaintBoundary(
+                  key: TourTarget.dock.key,
                   child: _DockLift(
                     style: dockStyle,
                     navigationShell: navigationShell,
