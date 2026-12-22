@@ -7,7 +7,7 @@
 | Раздел | Содержание |
 |---|---|
 | [Архитектура](ARCHITECTURE_RU.md) · [Дизайн-код](DESIGN_SYSTEM_RU.md) | Карта данных, Flutter/Kotlin, жизненный цикл, интерфейс, шрифты и ресурсы |
-| [Сборка](PREVIEW_GIT_WORKFLOW_RU.md) · [Приёмка перед выпуском](RELEASE_READINESS_RU.md) · [Проверки Preview 8](android-qa/PREVIEW_8_RU.md) | Preview-ветка, подпись, контрольные сценарии, условия остановки |
+| [Сборка](PREVIEW_GIT_WORKFLOW_RU.md) · [Приёмка перед выпуском](RELEASE_READINESS_RU.md) · [Экскурсия и виджет Preview 9](android-qa/SPOTLIGHT_AND_WIDGET_RU.md) | Preview-ветка, подпись, контрольные сценарии, условия остановки |
 | [Перенос из 0.5.12](PHONE_0_5_12_TRANSFER_RU.md) · [Испытания миграции](android-qa/ACCEPTANCE_62_RU.md) | Что попадает в JSON, что останется на старом телефоне и как сравнить две копии |
 | [Напоминания](android-reminders-v3.md) · [Права Android](android-qa/REMINDER_PERMISSION_RU.md) · [Проверка виджетов и иконок](android-qa/WIDGET_IDENTITY_062_RU.md) | Разрешения, доставка, внешние действия и ограничения лаунчера |
 | [План дня](day-plan.md) · [Повторы](recurrence-policy.md) · [Подзадачи](subtasks.md) | Просрочка, история, календарные слоты и модель чек-листа |
@@ -23,5 +23,5 @@
 
 * [Релиз 0.5.3](releases/v0.5.3.md) и [исторические кадры](screenshots).
 * [Preview V3](PREVIEW_V3_RU.md), [его оптимизации](PERFORMANCE_V3.md), [старый протокол Android QA](android-qa/ANDROID_QA.md).
-* [0.6 Preview 1](RELEASE_06_PREVIEW_RU.md), [Preview 2](RELEASE_06_PREVIEW2_RU.md) и [приёмка Preview 7](android-qa/PREVIEW_7_RU.md).
+* [0.6 Preview 1](RELEASE_06_PREVIEW_RU.md), [Preview 2](RELEASE_06_PREVIEW2_RU.md), [приёмка Preview 7](android-qa/PREVIEW_7_RU.md) и [результаты Preview 8](android-qa/PREVIEW_8_RU.md).
 * [Хронология последующих изменений](../CHANGELOG.md). PNG и JSON в [preview](preview) — артефакты соответствующих итераций, а не доказательство новой проверки на телефоне.

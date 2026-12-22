@@ -14,7 +14,7 @@ git status --short --branch
 Ожидается **preview/qdone-0.6**, без локальных изменений. Иначе остановитесь и сохраните свою работу отдельно; не применяйте reset/force-push. Если коммит уже на GitHub, достаточно `git pull --ff-only origin preview/qdone-0.6`. Если получен новый **git bundle**, выполните в папке Preview (PowerShell):
 
 ```powershell
-$bundle = "$HOME\Downloads\QDone-0.6-preview8.bundle" # укажите реальное расположение
+$bundle = "$HOME\Downloads\QDone-0.6-preview9.bundle" # укажите реальное расположение
 git bundle verify $bundle
 git ls-remote $bundle refs/heads/preview/qdone-0.6
 git fetch $bundle refs/heads/preview/qdone-0.6
@@ -37,7 +37,7 @@ git rev-parse FETCH_HEAD
 
 ## Проверить, прежде чем установить
 
-1. Убедитесь, что получены четыре файла и SHA256SUMS. Сверьте package ID, versionName и versionCode из APK с текущей версией. Для Preview 8 это `com.volkoweb.qdone.preview.v3`, `0.6.0-preview.8`, `2064`.
+1. Убедитесь, что получены четыре файла и SHA256SUMS. Сверьте package ID, versionName и versionCode из APK с текущей версией. Для Preview 9 это `com.volkoweb.qdone.preview.v3`, `0.6.0-preview.9`, `2065`.
 2. Выполните `apksigner verify --verbose --print-certs <файл.apk>` для выбранного нового и ранее установленного Preview APK. Совпадение отпечатков *между четырьмя новыми APK* ещё не означает, что отпечаток равен старому. Публичный отпечаток не является секретным ключом.
 3. Проверьте обновление поверх Preview с синтетическими задачами, затем вручную на телефоне. Несовместимая подпись, иной пакет или попытка понизить номер версии — стоп, не повод удалять рабочий QDone. По необходимости используйте [перенос через JSON](PHONE_0_5_12_TRANSFER_RU.md).
 4. **Для production отдельный процесс.** Не выдавайте Preview/debug-подпись за подпись обычного QDone: production-конфигурация релиза в этой ветке требует отдельной проверки/настройки. Не выпускать v1.0.0 и не менять main без команды владельца.
