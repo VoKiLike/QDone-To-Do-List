@@ -20,6 +20,17 @@ import '../../support/painted_transition.dart';
 import '../tasks/subtask_storage_test.dart' show QuietScheduler;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    for (final (name, path) in [
+      ('QDoneBrand', 'assets/fonts/Orbitron-VariableFont_wght.ttf'),
+      ('QDoneText', 'assets/fonts/Onest-400.ttf'),
+      ('QDoneText', 'assets/fonts/Onest-600.ttf'),
+      ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
+    ]) {
+      await (FontLoader(name)..addFont(rootBundle.load(path))).load();
+    }
+  });
   testWidgets(
     'assistant route to real task form: cancel writes nothing; confirm creates one reviewed row',
     (tester) async {
@@ -51,6 +62,7 @@ void main() {
           child: RepaintBoundary(
             key: capture,
             child: MaterialApp.router(
+              debugShowCheckedModeBanner: false,
               theme: AppTheme.indigo(),
               routerConfig: appRouter,
               locale: const Locale('ru'),
@@ -66,6 +78,8 @@ void main() {
       await tester.pumpRouteFrames();
       await _tap(tester, find.text('Вставить пример'));
       final review = find.byKey(const ValueKey('assistant-review'));
+      await tester.ensureVisible(find.text('Локальный помощник'));
+      await tester.pumpRouteFrames();
       await _capture(tester, capture);
       await _tap(tester, review);
       expect(find.byType(TaskFormSheet), findsOneWidget);
@@ -106,14 +120,6 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
 Future<void> _capture(WidgetTester tester, GlobalKey key) async {
   final dir = Platform.environment['QDONE_ASSISTANT_SCREENSHOT_DIR'];
   if (dir == null || dir.isEmpty) return;
-  for (final (name, path) in [
-    ('QDoneBrand', 'assets/fonts/Orbitron-VariableFont_wght.ttf'),
-    ('QDoneText', 'assets/fonts/Onest-400.ttf'),
-    ('QDoneText', 'assets/fonts/Onest-600.ttf'),
-    ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
-  ]) {
-    await (FontLoader(name)..addFont(rootBundle.load(path))).load();
-  }
   await tester.pumpRouteFrames();
   final boundary =
       key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
