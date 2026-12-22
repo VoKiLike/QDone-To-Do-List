@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/calendar/presentation/pages/calendar_page.dart';
 import 'package:qdone/features/settings/presentation/pages/menu_page.dart';
 import 'package:qdone/features/tasks/presentation/pages/task_detail_page.dart';
@@ -65,6 +66,10 @@ final appRouter = GoRouter(
               path: '/menu',
               builder: (context, state) => const MenuPage(),
               routes: [
+                GoRoute(
+                  path: 'assistant',
+                  builder: (_, _) => const LocalAssistantPage(),
+                ),
                 GoRoute(
                   path: 'widget',
                   builder: (_, _) => const AndroidWidgetPreferencesPage(),

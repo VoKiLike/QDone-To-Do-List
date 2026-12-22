@@ -5,6 +5,7 @@ import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_sheet.dart';
 
@@ -15,6 +16,10 @@ class TaskFormModal {
     BuildContext context,
     WidgetRef ref, {
     Task? task,
+    String? initialTitle,
+    String? initialDescription,
+    List<TaskSubtask> initialSubtasks = const [],
+    VoidCallback? onSaved,
     DateTime? initialDate,
     TimeOfDay? initialTime,
   }) {
@@ -27,6 +32,9 @@ class TaskFormModal {
       builder: (_) {
         return TaskFormSheet(
           initialTask: task,
+          initialTitle: initialTitle,
+          initialDescription: initialDescription,
+          initialSubtasks: initialSubtasks,
           notificationService: service,
           initialDate: initialDate,
           initialTime: initialTime,
@@ -64,6 +72,7 @@ class TaskFormModal {
                 keepSecondaryReminders: value.keepSecondaryReminders,
               );
             }
+            onSaved?.call();
           },
         );
       },
