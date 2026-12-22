@@ -121,11 +121,19 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         modalBackgroundColor: Colors.transparent,
       ),
-      chipTheme: classic || tokens.isLight
-          ? base.chipTheme
-          : base.chipTheme.copyWith(
-              shape: const QDoneShape(radius: 13, cut: 15),
-            ),
+      chipTheme: base.chipTheme.copyWith(
+        // Do not leak the unthemed Material 3 lavender surface into QBiX.
+        backgroundColor: tokens.surface,
+        selectedColor: tokens.mutedSurface,
+        disabledColor: tokens.mutedSurface.withValues(alpha: .55),
+        labelStyle: TextStyle(color: tokens.foreground),
+        secondaryLabelStyle: TextStyle(color: tokens.foreground),
+        checkmarkColor: tokens.primary,
+        side: BorderSide(color: tokens.line),
+        shape: classic
+            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))
+            : QDoneShape(radius: 13, cut: 15, angular: tokens.isLight),
+      ),
       timePickerTheme: classic || tokens.isLight
           ? base.timePickerTheme
           : const TimePickerThemeData(
