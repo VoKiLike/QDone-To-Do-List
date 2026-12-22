@@ -1,5 +1,6 @@
 import 'package:qdone/features/tasks/presentation/widgets/task_form_actions.dart';
 import 'package:flutter/material.dart';
+import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 import 'package:flutter/services.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_surface.dart';
 import 'package:qdone/core/theme/app_colors.dart';
@@ -34,32 +35,42 @@ class TaskFormPickerButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: hint,
-      child: Material(
-        color: t.mutedSurface,
-        shape: shape,
-        child: InkWell(
-          customBorder: shape,
-          onTap: () {
-            TaskHaptics.tap();
-            onTap();
-          },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(icon, size: 18, color: t.primary),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                  ),
-                ],
+      child: QDoneTapFeedback(
+        customBorder: shape,
+        onTap: () {
+          TaskHaptics.tap();
+          onTap();
+        },
+        builder: (context, pressed) => AnimatedContainer(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 110),
+          decoration: ShapeDecoration(
+            color: pressed
+                ? Color.alphaBlend(
+                    t.primary.withValues(alpha: .18),
+                    t.mutedSurface,
+                  )
+                : t.mutedSurface,
+            shape: shape.copyWith(
+              side: BorderSide(
+                color: pressed ? t.primary : t.line.withValues(alpha: .55),
               ),
             ),
+          ),
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: t.primary),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+            ],
           ),
         ),
       ),

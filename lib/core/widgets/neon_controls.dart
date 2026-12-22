@@ -32,7 +32,7 @@ class NeonActionButton extends StatefulWidget {
 }
 
 class _NeonActionButtonState extends State<NeonActionButton>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   AnimationController? _attentionController;
 
   bool get _enabled => widget.onPressed != null && !widget.isLoading;
@@ -40,34 +40,48 @@ class _NeonActionButtonState extends State<NeonActionButton>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _syncAttentionAnimation();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _syncAttentionAnimation();
+
+  @override
   void didUpdateWidget(covariant NeonActionButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.attentionGlow != widget.attentionGlow) {
-      _syncAttentionAnimation();
-    }
+    _syncAttentionAnimation();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _attentionController?.dispose();
     super.dispose();
   }
 
   void _syncAttentionAnimation() {
-    if (!widget.attentionGlow) {
-      _attentionController?.dispose();
-      _attentionController = null;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!widget.attentionGlow ||
+        !_enabled ||
+        !TickerMode.of(context) ||
+        MediaQuery.disableAnimationsOf(context) ||
+        !(ModalRoute.isCurrentOf(context) ?? true) ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      _attentionController?.stop();
       return;
     }
-
-    _attentionController ??= AnimationController(
+    final controller = _attentionController ??= AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2400),
-    )..repeat();
+    );
+    if (!controller.isAnimating) controller.repeat();
   }
 
   @override
@@ -86,7 +100,10 @@ class _NeonActionButtonState extends State<NeonActionButton>
         onTap: _enabled ? widget.onPressed : null,
         borderRadius: radius,
         builder: (context, tapped) {
-          final attentionActive = widget.attentionGlow && _enabled && !tapped;
+          final attentionActive =
+              (attentionController?.isAnimating ?? false) &&
+              _enabled &&
+              !tapped;
           final textStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
             color: tappedTheme.foreground,
             fontWeight: FontWeight.w900,
@@ -94,7 +111,9 @@ class _NeonActionButtonState extends State<NeonActionButton>
           );
           final buttonSurface = AnimatedScale(
             scale: tapped && _enabled ? 0.98 : 1,
-            duration: const Duration(milliseconds: 140),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
             child: AnimatedBuilder(
               animation: attentionController ?? kAlwaysDismissedAnimation,
@@ -249,7 +268,9 @@ class NeonIconButton extends StatelessWidget {
             final currentTheme = tapped && enabled ? tappedTheme : theme;
             return AnimatedScale(
               scale: tapped && enabled ? 0.94 : 1,
-              duration: const Duration(milliseconds: 130),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 130),
               curve: Curves.easeOutCubic,
               child: DecoratedBox(
                 decoration: QDoneShape.surface(
@@ -311,7 +332,9 @@ class NeonSwitchTile extends StatelessWidget {
       builder: (context, tapped) {
         final activeBorder = tapped ? primary : border;
         return AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
           curve: Curves.easeOutCubic,
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),

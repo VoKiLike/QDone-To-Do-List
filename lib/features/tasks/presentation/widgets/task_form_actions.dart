@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
@@ -19,6 +21,16 @@ class TaskFormAddAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
+    if (!context.isClassicQDone) {
+      return QDoneActionKey(
+        label: label,
+        icon: icon,
+        onPressed: () {
+          TaskHaptics.tap();
+          onPressed();
+        },
+      );
+    }
     return OutlinedButton.icon(
       onPressed: () {
         TaskHaptics.tap();

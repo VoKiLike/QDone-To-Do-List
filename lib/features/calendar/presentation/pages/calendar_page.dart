@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:qdone/features/calendar/presentation/controllers/calendar_mark_index.dart';
@@ -201,7 +203,12 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 118),
+            padding: EdgeInsets.fromLTRB(
+              18,
+              14,
+              18,
+              MediaQuery.paddingOf(context).bottom + 16,
+            ),
             sliver: SliverList.builder(
               itemCount: selectedTasks.length,
               itemBuilder: (context, i) {
@@ -235,7 +242,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   }
 }
 
-/// Deliberately matte in QBiX light, sculpted in the colour themes.
+// Classic keeps the rounded 0.5.12 control. Both presentations issue the
+// very same calendar actions; no duplicate query or eager task projection.
 class _CalendarButton extends StatelessWidget {
   const _CalendarButton({
     required this.onPressed,
@@ -244,30 +252,23 @@ class _CalendarButton extends StatelessWidget {
     this.primary = false,
   });
   final VoidCallback onPressed;
-  final Widget icon;
-  final Widget label;
+  final IconData icon;
+  final String label;
   final bool primary;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return FilledButton.icon(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor: primary ? colors.primary : colors.surface,
-        foregroundColor: primary ? colors.onPrimary : colors.onSurface,
-        shape: QDoneShape.of(context, radius: 16, cut: 10),
-        side: primary ? BorderSide.none : BorderSide(color: colors.outline),
-        minimumSize: const Size(48, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        textStyle: Theme.of(
-          context,
-        ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-      ),
-      icon: icon,
-      label: label,
-    );
-  }
+  Widget build(BuildContext context) => context.isClassicQDone
+      ? NeonActionButton(
+          onPressed: onPressed,
+          icon: Icon(icon),
+          label: Text(label),
+        )
+      : QDoneActionKey(
+          onPressed: onPressed,
+          icon: icon,
+          label: label,
+          primary: primary,
+        );
 }
 
 class _CalendarHeader extends StatelessWidget {
@@ -287,8 +288,8 @@ class _CalendarHeader extends StatelessWidget {
       ),
       action: _CalendarButton(
         onPressed: onToday,
-        icon: const Icon(Icons.today_rounded),
-        label: Text(strings.text('today')),
+        icon: Icons.today_rounded,
+        label: strings.text('today'),
       ),
     );
   }
@@ -342,8 +343,8 @@ class _SelectedDayPanel extends StatelessWidget {
                 : _CalendarButton(
                     primary: true,
                     onPressed: onAdd,
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Добавить'),
+                    icon: Icons.add_rounded,
+                    label: 'Добавить',
                   ),
           ),
           const SizedBox(height: 12),
@@ -374,8 +375,8 @@ class _EmptyDay extends StatelessWidget {
         _CalendarButton(
           primary: true,
           onPressed: onAdd,
-          icon: const Icon(Icons.add_task_rounded),
-          label: const Text('Запланировать задачу'),
+          icon: Icons.add_task_rounded,
+          label: 'Запланировать задачу',
         ),
       ],
     );
@@ -444,40 +445,32 @@ class _CalendarTaskTile extends StatelessWidget {
           const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 6,
+            spacing: 10,
+            runSpacing: 8,
             children: <Widget>[
-              NeonIconButton(
+              _CalendarGlyph(
                 tooltip: task.isCompleted ? 'Отменить выполнение' : 'Выполнено',
                 onPressed: () => _tapTask(onDone),
-                icon: Icon(
-                  task.isCompleted ? Icons.undo_rounded : Icons.done_rounded,
-                ),
-                size: 48,
-                radius: 16,
+                icon: task.isCompleted
+                    ? Icons.undo_rounded
+                    : Icons.done_rounded,
               ),
               if (!task.isCompletedOccurrenceProjection) ...[
-                NeonIconButton(
+                _CalendarGlyph(
                   tooltip: 'Отложить на 15 минут',
                   onPressed: () => _tapTask(onSnooze),
-                  icon: const Icon(Icons.snooze_rounded),
-                  size: 48,
-                  radius: 16,
+                  icon: Icons.snooze_rounded,
                 ),
-                NeonIconButton(
+                _CalendarGlyph(
                   tooltip: 'Изменить',
                   onPressed: () => _tapTask(onEdit),
-                  icon: const Icon(Icons.edit_rounded),
-                  size: 48,
-                  radius: 16,
+                  icon: Icons.edit_rounded,
                 ),
-                NeonIconButton(
+                _CalendarGlyph(
                   tooltip: 'Удалить',
                   onPressed: () => _tapTask(onDelete),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  style: NeonControlStyle.danger,
-                  size: 48,
-                  radius: 16,
+                  icon: Icons.delete_outline_rounded,
+                  danger: true,
                 ),
               ],
             ],
@@ -517,6 +510,37 @@ class _CalendarTaskTile extends StatelessWidget {
     }
     return AppColors.primaryFor(context);
   }
+}
+
+class _CalendarGlyph extends StatelessWidget {
+  const _CalendarGlyph({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+    this.danger = false,
+  });
+  final String tooltip;
+  final VoidCallback onPressed;
+  final IconData icon;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) => context.isClassicQDone
+      ? NeonIconButton(
+          tooltip: tooltip,
+          icon: Icon(icon),
+          onPressed: onPressed,
+          style: danger ? NeonControlStyle.danger : NeonControlStyle.secondary,
+          size: 48,
+          radius: 16,
+        )
+      : QDoneActionKey(
+          label: tooltip,
+          icon: icon,
+          onPressed: onPressed,
+          iconOnly: true,
+          danger: danger,
+        );
 }
 
 extension on CalendarMark {
