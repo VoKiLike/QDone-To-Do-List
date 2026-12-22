@@ -123,6 +123,46 @@ void main() {
     );
   }
 
+  testWidgets('home header stays reachable and frosts only after scrolling', (
+    tester,
+  ) async {
+    tester.view.padding = const FakeViewPadding(top: 31, bottom: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 31, bottom: 24);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await _openTasks(tester, size: const Size(360, 600), demoTasks: true);
+    final start = tester.getRect(_add);
+    expect(start.top, greaterThanOrEqualTo(31));
+    expect(find.byKey(const ValueKey('home-masthead-frost')), findsNothing);
+    final list = find.byKey(const PageStorageKey<String>('tasks-scroll'));
+    await tester.drag(list, const Offset(0, -460));
+    await tester.pumpRouteFrames();
+    expect(tester.getRect(_add), start);
+    expect(_add.hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-masthead-frost')), findsOneWidget);
+    await _screen(tester, 'wave-home-pinned');
+    await tester.tap(_add);
+    await tester.pumpRouteFrames();
+    expect(find.byType(TaskFormSheet), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a press pauses but does not permanently consume later invitations',
+    (tester) async {
+      await _openTasks(tester);
+      final pointer = await tester.startGesture(tester.getCenter(_add));
+      await _hold(tester);
+      await pointer.cancel();
+      await tester.pumpRouteFrames();
+      final rest = await _frame(tester);
+      await tester.pump(const Duration(seconds: 5));
+      expect(listEquals((await _frame(tester)).pixels, rest.pixels), isTrue);
+      await _waitForCue(tester, rest);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('a blocked launch surface waits until the button can be tapped', (
     tester,
   ) async {

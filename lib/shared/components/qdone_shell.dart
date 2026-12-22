@@ -7,6 +7,7 @@ import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/app_fonts.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
+import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 
 const double _navCurveSpan = 0.2;
 const double _navBarHeight = 72;
@@ -29,8 +30,15 @@ class QDoneShell extends StatelessWidget {
     return LiquidBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        extendBody: dockStyle == DockStyle.frost,
-        body: SafeArea(bottom: false, child: navigationShell),
+        // The wave's rectangular layout bounds include a clear strip and a
+        // notch. Drawing the body *under* them restores the 0.5.12 behaviour.
+        extendBody:
+            dockStyle == DockStyle.liquid || dockStyle == DockStyle.frost,
+        body: SafeArea(
+          top: navigationShell.currentIndex != 1,
+          bottom: false,
+          child: navigationShell,
+        ),
         bottomNavigationBar: RepaintBoundary(
           child: _DockLift(style: dockStyle, navigationShell: navigationShell),
         ),
@@ -313,16 +321,25 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                     ignoring:
                         (_pos - widget.index / _length).abs() >
                         _positionTolerance,
-                    child: GestureDetector(
-                      excludeFromSemantics:
-                          true, // represented by the labelled tab below
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.onTap(widget.index),
-                      child: Opacity(
-                        opacity: (1 - _buttonHide).clamp(0.0, 1.0),
-                        child: _FloatingLiquidButton(
-                          icon: widget.items[_visibleButtonIndex].icon,
-                          isLight: widget.isLight,
+                    child: ExcludeSemantics(
+                      // represented by the labelled tab below
+                      child: ExcludeFocus(
+                        child: QDoneTapFeedback(
+                          onTap: () => widget.onTap(widget.index),
+                          customBorder: const CircleBorder(),
+                          builder: (context, pressed) => AnimatedScale(
+                            scale: pressed && !_reduceMotion ? .94 : 1,
+                            duration: _reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 110),
+                            child: Opacity(
+                              opacity: (1 - _buttonHide).clamp(0.0, 1.0),
+                              child: _FloatingLiquidButton(
+                                icon: widget.items[_visibleButtonIndex].icon,
+                                isLight: widget.isLight,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -426,34 +443,43 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: selected,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: () => onTap(index),
-          child: Column(
-            children: <Widget>[
-              Expanded(
-                child: _CurvedLiquidNavIcon(
-                  position: position,
-                  length: length,
-                  index: index,
-                  icon: icon,
-                  color: iconColor,
-                ),
-              ),
-              SizedBox(
-                height: labelHeight,
-                child: Align(
-                  alignment: Alignment.center,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: labelStyle,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkResponse(
+            onTap: () => onTap(index),
+            containedInkWell: true,
+            radius: 25,
+            highlightColor: AppColors.primaryFor(
+              context,
+            ).withValues(alpha: .13),
+            splashColor: AppColors.primaryFor(context).withValues(alpha: .22),
+            splashFactory: InkRipple.splashFactory,
+            child: Column(
+              children: <Widget>[
+                Expanded(
+                  child: _CurvedLiquidNavIcon(
+                    position: position,
+                    length: length,
+                    index: index,
+                    icon: icon,
+                    color: iconColor,
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
-            ],
+                SizedBox(
+                  height: labelHeight,
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelStyle,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
           ),
         ),
       ),
@@ -745,8 +771,16 @@ class _BenchDock extends StatelessWidget {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
-    final row = Material(
-      color: glass ? t.navBar.withValues(alpha: .82) : t.navBar,
+    if (glass) {
+      return _FrostDock(
+        items: items,
+        index: index,
+        duration: duration,
+        onTap: onTap,
+      );
+    }
+    return Material(
+      color: t.navBar,
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: t.navBorder)),
@@ -770,27 +804,19 @@ class _BenchDock extends StatelessWidget {
                           excludeFromSemantics: true,
                           child: InkWell(
                             onTap: () => onTap(i),
-                            borderRadius: BorderRadius.circular(
-                              glass ? 28 : 10,
-                            ),
+                            borderRadius: BorderRadius.circular(10),
                             child: AnimatedContainer(
                               duration: duration,
                               curve: Curves.easeOutCubic,
-                              constraints: BoxConstraints(
-                                minHeight: glass ? 50 : 60,
-                              ),
+                              constraints: const BoxConstraints(minHeight: 60),
                               padding: const EdgeInsets.symmetric(vertical: 4),
                               decoration: BoxDecoration(
-                                color: (keys || glass) && i == index
-                                    ? t.primary.withValues(
-                                        alpha: glass ? .20 : .15,
-                                      )
+                                color: keys && i == index
+                                    ? t.primary.withValues(alpha: .15)
                                     : keys
                                     ? t.elevatedSurface
                                     : Colors.transparent,
-                                borderRadius: BorderRadius.circular(
-                                  glass ? 28 : 10,
-                                ),
+                                borderRadius: BorderRadius.circular(10),
                                 border: keys
                                     ? Border(
                                         top: BorderSide(
@@ -822,22 +848,20 @@ class _BenchDock extends StatelessWidget {
                                       color: i == index ? t.primary : t.subdued,
                                     ),
                                   ),
-                                  if (!glass) ...[
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      items[i].label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: AppFonts.text,
-                                        fontSize: 11,
-                                        height: 1,
-                                        fontWeight: FontWeight.w800,
-                                        color: t.foreground,
-                                      ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    items[i].label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: AppFonts.text,
+                                      fontSize: 11,
+                                      height: 1,
+                                      fontWeight: FontWeight.w800,
+                                      color: t.foreground,
                                     ),
-                                  ],
-                                  if (!keys && !glass)
+                                  ),
+                                  if (!keys)
                                     AnimatedContainer(
                                       duration: duration,
                                       curve: Curves.easeOutCubic,
@@ -863,13 +887,149 @@ class _BenchDock extends StatelessWidget {
         ),
       ),
     );
-    // Bound the glass filter to the short dock. Disable its GPU pass when
-    // accessible navigation is requested; the translucent fill still reads.
-    if (!glass || MediaQuery.disableAnimationsOf(context)) return row;
-    return ClipRect(
+  }
+}
+
+/// One compact lens travels between tab centres; the whole 50dp-high cell
+/// remains an accessible tap target. Two small filter bands feather the top
+/// instead of drawing a hard border. Neither blur includes the system bars.
+class _FrostDock extends StatelessWidget {
+  const _FrostDock({
+    required this.items,
+    required this.index,
+    required this.duration,
+    required this.onTap,
+  });
+  final List<_QDoneNavItem> items;
+  final int index;
+  final Duration duration;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    final flat =
+        MediaQuery.highContrastOf(context) ||
+        MediaQuery.disableAnimationsOf(context);
+    final edge = t.navBar.withValues(alpha: flat ? .96 : .27);
+    Widget band(double sigma, Color top, Color bottom) => ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-        child: row,
+        enabled: !flat,
+        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [top, bottom],
+            ),
+          ),
+        ),
+      ),
+    );
+    return SizedBox(
+      height: 60,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 8,
+                  child: band(2.5, t.navBar.withValues(alpha: 0), edge),
+                ),
+                Expanded(
+                  child: band(
+                    10,
+                    edge,
+                    t.navBar.withValues(alpha: flat ? 1 : .82),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IgnorePointer(
+                  child: AnimatedAlign(
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    alignment: AlignmentDirectional(
+                      -1.0 + 2.0 * index / (items.length - 1),
+                      0,
+                    ),
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / items.length,
+                      child: Center(
+                        heightFactor: 1,
+                        child: Container(
+                          key: const ValueKey('frost-active-lens'),
+                          width: 42,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: t.primary.withValues(
+                              alpha: t.isLight ? .11 : .18,
+                            ),
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < items.length; i++)
+                        Expanded(
+                          child: Semantics(
+                            button: true,
+                            selected: i == index,
+                            label: items[i].label,
+                            onTap: () => onTap(i),
+                            child: ExcludeSemantics(
+                              child: Tooltip(
+                                message: items[i].label,
+                                excludeFromSemantics: true,
+                                child: InkResponse(
+                                  containedInkWell: false,
+                                  radius: 22,
+                                  highlightShape: BoxShape.circle,
+                                  highlightColor: t.primary.withValues(
+                                    alpha: .14,
+                                  ),
+                                  splashColor: t.primary.withValues(alpha: .22),
+                                  splashFactory: InkRipple.splashFactory,
+                                  onTap: () => onTap(i),
+                                  child: SizedBox.expand(
+                                    child: Center(
+                                      child: Icon(
+                                        items[i].icon,
+                                        size: 23,
+                                        color: i == index
+                                            ? t.primary
+                                            : t.subdued,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

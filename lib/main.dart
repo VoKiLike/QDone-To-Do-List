@@ -90,6 +90,11 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Explicit on older Android/EMUI; Android 15+ already enforces this for
+  // modern targets. Keep the system clock and gesture controls visible.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const <String>[
       'Orbitron',

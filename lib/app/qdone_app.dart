@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
 import 'package:qdone/core/widgets/palette_ripple.dart';
+import 'package:qdone/core/widgets/qdone_system_bars.dart';
 import 'package:qdone/core/constants/app_constants.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_theme.dart';
@@ -134,11 +135,13 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
       ],
       routerConfig: appRouter,
       builder: (context, child) {
-        return PaletteRipple(
-          child: QDoneStartupGate(
-            onReleased: _handleStartupReleased,
-            child: TaskCompletionBannerHost(
-              child: child ?? const SizedBox.shrink(),
+        return QDoneSystemBars(
+          child: PaletteRipple(
+            child: QDoneStartupGate(
+              onReleased: _handleStartupReleased,
+              child: TaskCompletionBannerHost(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
         );
