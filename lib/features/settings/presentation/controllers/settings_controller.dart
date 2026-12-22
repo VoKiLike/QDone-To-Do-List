@@ -118,7 +118,11 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
 
   Future<void> setWidgetTaskLimit(int value) async {
     final current = state.valueOrNull ?? const UserSettings();
-    await update(current.copyWith(widgetTaskLimit: value.clamp(1, 10)));
+    await update(
+      current.copyWith(
+        widgetTaskLimit: value.clamp(1, UserSettings.maxWidgetTasks),
+      ),
+    );
   }
 
   Future<void> setCompactWidget(bool value) async {

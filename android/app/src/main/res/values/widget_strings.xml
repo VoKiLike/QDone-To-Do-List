@@ -17,4 +17,6 @@
     <string name="widget_col_time">Время</string>
     <string name="widget_col_category">Раздел</string>
     <string name="widget_col_title">Задача</string>
+    <string name="widget_scroll_count">Задач в списке: %1$d. Прокручивайте список или нажмите, чтобы открыть весь план</string>
+    <string name="widget_scroll_tasks">Задачи. Прокручивайте список вверх и вниз</string>
 </resources>

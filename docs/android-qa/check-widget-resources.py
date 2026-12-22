@@ -40,8 +40,14 @@ for typ, name in re.findall(r"(?<!android\.)R\.(id|drawable|string|layout)\.(\w+
     check(name in all_ids if typ == "id" else (typ,name) in all_res, f"Kotlin: R.{typ}.{name} missing")
 for p,node in documents.items():
     if p.parent.name != "layout" or not p.name.startswith("qdone_widget"): continue
-    ids = {x.get(a+"id","")[5:]: x for x in node.iter()}
-    check(all(n.tag in {"FrameLayout","LinearLayout","ImageView","TextView"} for n in node.iter()),f"{p.name}: unsupported class")
+    tree = list(node.iter())
+    for inc in node.iter("include"):
+        layout = inc.get("layout", "").removeprefix("@layout/")
+        subtree = documents.get(res/"layout"/f"{layout}.xml")
+        check(subtree is not None, f"{p.name}: shared layout {layout} unavailable")
+        if subtree is not None: tree.extend(subtree.iter())
+    ids = {x.get(a+"id","")[5:]: x for x in tree}
+    check(all(n.tag in {"FrameLayout","LinearLayout","ImageView","TextView","ListView","include","merge"} for n in tree),f"{p.name}: unsupported class")
     row = p.stem.startswith("qdone_widget_row")
     required = ("widget_task_content", "widget_task_done", "widget_rule", "widget_task_title",
                 "widget_task_meta", "widget_task_title_back", "widget_task_meta_back") if row else (
@@ -53,6 +59,9 @@ for p,node in documents.items():
     if p.stem.endswith("_table"):
         for stem in ("widget_task_time", "widget_task_category"):
             check(stem in ids and stem+"_back" in ids, f"{p.name}: missing {stem} and backing")
+    if p.stem == "qdone_widget_scroll":
+        check(ids["widget_list"].tag == "ListView" and ids["widget_list"].get(a+"layout_weight") == "1",
+              "overflow viewport must be a real bounded vertical list")
     if not row:
         for i in ("widget_status","widget_more","widget_launch","widget_open_menu"):
             check(i+"_ink" in ids and ids[i+"_ink"].tag == (
@@ -83,6 +92,14 @@ for mark in ("inverse", "accent", "winter", "cube_black", "cube_white"):
           f"{mark}: visible widget identity missing")
 check("R.drawable.qdone_material_check_box_outline_blank" in kt and
       "R.drawable.qdone_material_check_box " in kt, "both visible checkbox states required")
+service = next((i for i in manifest.findall("./application/service")
+                if i.get(a+"name", "").endswith("QDoneWidgetRowsService")), None)
+check(service is not None and service.get(a+"permission") == "android.permission.BIND_REMOTEVIEWS"
+      and service.get(a+"exported") == "false", "private RemoteViewsService binding")
+router = next((i for i in manifest.findall("./application/activity")
+               if i.get(a+"name", "").endswith("WidgetRowActionActivity")), None)
+check(router is not None and router.get(a+"exported") == "false" and router.get(a+"noHistory") == "true",
+      "private no-history collection click dispatcher")
 aliases=manifest.findall("./application/activity-alias")
 check(len(aliases)==6, "six advertised icon aliases expected")
 check(sum(n.get(a+"enabled")=="true" for n in aliases)==1,"one default enabled launcher expected")
@@ -94,4 +111,4 @@ for n in aliases:
         check((res/f"mipmap-{density}"/(icon+".png")).is_file(),f"missing {density}/{icon}.png")
 for error in errors: print("FAIL:",error)
 if errors: raise SystemExit(1)
-print(f"PASS: {len(documents)} resource XML files parsed; 4 widget layouts, 4 press states, {len(aliases)} icon aliases; static checks only.")
+print(f"PASS: {len(documents)} resource XML files parsed; 5 widget layouts and shared chrome, 4 press states, {len(aliases)} icon aliases; static checks only.")

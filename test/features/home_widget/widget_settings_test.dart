@@ -102,6 +102,12 @@ void main() {
     expect(saved.themeMode.name, 'dark');
     expect(service.redrawn, 1);
     expect(service.published, isEmpty);
+    final all = find.widgetWithText(ChoiceChip, 'До 100');
+    await tester.ensureVisible(all);
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect((await container.read(settingsRepositoryProvider).read()).widgetTaskLimit, 100);
+    expect(jsonDecode(service.published.single)['taskLimit'], 100);
   });
 
   testWidgets('unsupported launcher has an honest installation fallback', (

@@ -59,7 +59,7 @@ class UserSettings {
     this.widgetTransparency = 0.62,
     this.widgetShowsCompleted = false,
     this.widgetShowsOverdue = true,
-    this.widgetTaskLimit = 5,
+    this.widgetTaskLimit = 20,
     this.compactWidget = false,
     this.startupBackgroundPaths = const <String>[],
     this.selectedStartupBackgroundPath,
@@ -85,6 +85,7 @@ class UserSettings {
   final double widgetTransparency;
   final bool widgetShowsCompleted;
   final bool widgetShowsOverdue;
+  static const maxWidgetTasks = 100;
   final int widgetTaskLimit;
   final bool compactWidget;
   final List<String> startupBackgroundPaths;
@@ -215,7 +216,10 @@ class UserSettings {
           (json['widgetTransparency'] as num?)?.toDouble() ?? 0.62,
       widgetShowsCompleted: json['widgetShowsCompleted'] as bool? ?? false,
       widgetShowsOverdue: json['widgetShowsOverdue'] as bool? ?? true,
-      widgetTaskLimit: json['widgetTaskLimit'] as int? ?? 5,
+      widgetTaskLimit: (json['widgetTaskLimit'] as int? ?? 5).clamp(
+        1,
+        maxWidgetTasks,
+      ),
       compactWidget: json['compactWidget'] as bool? ?? false,
       startupBackgroundPaths: _stringList(json['startupBackgroundPaths']),
       startupCompositions: {

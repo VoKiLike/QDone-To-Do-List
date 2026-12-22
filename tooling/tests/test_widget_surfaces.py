@@ -7,7 +7,17 @@ RES = Path(__file__).resolve().parents[2] / "android/app/src/main/res"
 A = "{http://schemas.android.com/apk/res/android}"
 def attr(e,k): return e.get(A+k)
 def by_id(t,name): return next(e for e in t.iter() if attr(e,"id")=="@+id/"+name)
-def layout(name): return ET.parse(RES/"layout"/(name+".xml")).getroot()
+def layout(name):
+    tree = ET.parse(RES/"layout"/(name+".xml")).getroot()
+    for parent in list(tree.iter()):
+        for child in list(parent):
+            if child.tag != "include": continue
+            more = layout(child.get("layout").removeprefix("@layout/"))
+            index = list(parent).index(child)
+            parent.remove(child)
+            for offset, item in enumerate(list(more) if more.tag == "merge" else [more]):
+                parent.insert(index + offset, item)
+    return tree
 
 class SurfaceContracts(TestCase):
     def test_single_surface_and_tight_ink_backings(self):
@@ -41,12 +51,22 @@ class SurfaceContracts(TestCase):
         self.assertIsNotNone(by_id(surface, "widget_back"))
         self.assertIsNone(attr(tree, "background"))
 
-    def test_pager_shares_header_instead_of_consuming_a_task_row(self):
+    def test_optional_scroll_count_shares_header_instead_of_consuming_a_task_row(self):
         header = by_id(layout("qdone_widget"), "widget_header")
         pager = by_id(header, "widget_more")
         self.assertEqual(attr(pager, "layout_width"), "48dp")
         self.assertEqual(attr(pager, "layout_height"), "48dp")
         self.assertEqual(attr(pager, "clickable"), "true")
+
+    def test_collection_remains_bounded_below_exact_same_fixed_chrome(self):
+        static, scroll = layout("qdone_widget"), layout("qdone_widget_scroll")
+        self.assertIsNone(static.find(".//ListView"))
+        viewport = by_id(scroll, "widget_list")
+        self.assertEqual(viewport.tag, "ListView")
+        self.assertEqual(attr(viewport, "layout_height"), "0dp")
+        self.assertEqual(attr(viewport, "layout_weight"), "1")
+        self.assertEqual(attr(viewport, "scrollbars"), "vertical")
+        self.assertEqual(ET.tostring(by_id(static, "widget_header")), ET.tostring(by_id(scroll, "widget_header")))
 
     def test_brand_variant_images_exist_for_notification_and_recents(self):
         project = RES.parents[4]

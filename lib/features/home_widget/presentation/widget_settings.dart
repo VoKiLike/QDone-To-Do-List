@@ -150,14 +150,14 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
               Text(
                 settings.compactWidget
                     ? 'Одна задача и её время. Для компактного виджета.'
-                    : 'На широком виджете задачи собраны в таблицу. Если все строки не помещаются, нажмите номер страницы в шапке.',
+                    : 'Проведите вверх по списку на домашнем экране, чтобы увидеть следующие задачи. Кнопка ↗ открывает весь план в QDone.',
                 style: TextStyle(color: colors.subdued),
               ),
               if (!settings.compactWidget) ...[
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    const Expanded(child: Text('Задач в списке')),
+                    const Expanded(child: Text('Максимум задач в списке')),
                     IconButton(
                       tooltip: 'Меньше задач',
                       onPressed: _busy || settings.widgetTaskLimit <= 1
@@ -172,7 +172,10 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
                     Text(settings.widgetTaskLimit.toString()),
                     IconButton(
                       tooltip: 'Больше задач',
-                      onPressed: _busy || settings.widgetTaskLimit >= 10
+                      onPressed:
+                          _busy ||
+                              settings.widgetTaskLimit >=
+                                  UserSettings.maxWidgetTasks
                           ? null
                           : () => _apply(
                               () => controller.setWidgetTaskLimit(
@@ -184,6 +187,27 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
                   ],
                 ),
               ],
+              if (!settings.compactWidget)
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final limit in const [5, 20, 50, 100])
+                      ChoiceChip(
+                        label: Text('До $limit'),
+                        selected: settings.widgetTaskLimit == limit,
+                        shape: QDoneShape.of(context, radius: 12, cut: 12),
+                        onSelected: _busy
+                            ? null
+                            : (selected) {
+                                if (selected) {
+                                  _apply(
+                                    () => controller.setWidgetTaskLimit(limit),
+                                  );
+                                }
+                              },
+                      ),
+                  ],
+                ),
               const SizedBox(height: 12),
               Text('Прозрачность фона: $percent%'),
               Slider(
