@@ -135,7 +135,8 @@ void main() {
         }
         final context = tester.element(panel);
         expect(QDoneShape.isAngular(context), angular);
-        expect(theme.chipTheme.shape is QDoneShape, !angular);
+        expect(theme.chipTheme.shape, isA<QDoneShape>());
+        expect((theme.chipTheme.shape as QDoneShape).angular, angular);
         await tester.tap(find.text('Подтвердить'));
         await tester.pump(const Duration(milliseconds: 200));
         expect(pressed, 1);
