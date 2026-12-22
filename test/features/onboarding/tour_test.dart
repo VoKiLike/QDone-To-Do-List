@@ -88,9 +88,9 @@ Future<_Harness> _open(
 }
 
 Future<void> _tap(WidgetTester t, Finder f) async {
-  await t.ensureVisible(f);
+  await Scrollable.ensureVisible(t.element(f), alignment: .5);
   await t.pumpRouteFrames();
-  await t.tap(f.hitTestable());
+  await t.tap(f);
   await t.pumpRouteFrames();
   expect(t.takeException(), isNull);
 }
