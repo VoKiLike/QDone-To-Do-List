@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 
 /// Available to widgets in the shell, nested navigators and modal routes alike.
@@ -13,6 +14,21 @@ class QDoneAppearance extends ThemeExtension<QDoneAppearance> {
 
   static QDoneAppearance from(ThemeData theme) =>
       theme.extension<QDoneAppearance>() ?? const QDoneAppearance();
+
+  static SystemUiOverlayStyle systemBarsFor(Brightness brightness) {
+    final icons = brightness == Brightness.dark
+        ? Brightness.light
+        : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: brightness,
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarIconBrightness: icons,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: true,
+    );
+  }
 
   @override
   QDoneAppearance copyWith({

@@ -107,7 +107,8 @@ class AppTheme {
       colorScheme: colorScheme,
       extensions: <ThemeExtension<dynamic>>[tokens, appearance],
       textTheme: _textTheme(base.textTheme, tokens.foreground),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
+        systemOverlayStyle: QDoneAppearance.systemBarsFor(brightness),
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
