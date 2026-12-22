@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <path android:strokeColor="#091C20" android:strokeWidth="1.8"
+                android:pathData="@string/widget_material_launch_path" />
+        </vector>
+    </item>
+    <item>
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+            android:tint="@color/qdone_widget_turquoise_glyph">
+            <path android:fillColor="#FFFFFFFF" android:pathData="@string/widget_material_launch_path" />
+        </vector>
+    </item>
+</layer-list>

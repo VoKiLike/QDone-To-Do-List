@@ -29,7 +29,7 @@ class SurfaceContracts(TestCase):
                 self.assertNotEqual(id_, "@+id/widget_body_back")
                 if id_.endswith("_back") and id_ != "@+id/widget_back":
                     box = parents[el]
-                    allowed = ("32dp",) if id_ in ("@+id/widget_launch_back", "@+id/widget_open_menu_back") else ("wrap_content", "30dp")
+                    allowed = ("wrap_content", "30dp")
                     self.assertIn(attr(box,"layout_width"), allowed)
                     self.assertIn(attr(box,"layout_height"), allowed)
                     self.assertEqual(attr(el,"importantForAccessibility"),"no")
@@ -44,6 +44,51 @@ class SurfaceContracts(TestCase):
             self.assertEqual(attr(by_id(tree,name),"importantForAccessibility"),"yes")
             self.assertEqual(by_id(tree,name+"_ink").tag,
                 "ImageView" if name in ("widget_open_menu","widget_launch") else "TextView")
+    def test_header_actions_paint_only_the_icon_and_inherit_native_press(self):
+        for style in ("qdone_widget", "qdone_widget_scroll"):
+            tree = layout(style)
+            for name in ("widget_launch", "widget_open_menu"):
+                target = by_id(tree, name)
+                self.assertEqual(attr(target, "layout_height"), "48dp")
+                self.assertEqual(attr(target, "layout_width"), "48dp")
+                self.assertEqual(attr(target, "focusable"), "true")
+                self.assertIsNone(attr(target, "background"))
+                self.assertIsNone(attr(target, "foreground"))
+                self.assertEqual(list(target), [by_id(target, name+"_ink")])
+                glyph = target[0]
+                self.assertEqual(attr(glyph, "duplicateParentState"), "true")
+                self.assertEqual(attr(glyph, "layout_gravity"), "center")
+                self.assertEqual(attr(glyph, "layout_width"), "24dp")
+                self.assertEqual(attr(glyph, "layout_height"), "24dp")
+
+    def test_each_theme_and_state_preserves_the_original_silhouette_and_contrast(self):
+        def luminance(rgb):
+            rgb = rgb.removeprefix("#")
+            def decode(x):
+                s = int(x, 16) / 255.0
+                return s / 12.92 if s <= .04045 else ((s + .055)/1.055)**2.4
+            return sum(k*decode(rgb[i:i+2]) for k,i in ((.2126,0),(.7152,2),(.0722,4)))
+
+        for theme in ("light","graphite","indigo","turquoise"):
+            colors = list(ET.parse(RES/"color"/f"qdone_widget_{theme}_glyph.xml").getroot())
+            self.assertEqual([(attr(c,"state_pressed"),attr(c,"state_focused")) for c in colors],
+                             [("true",None),(None,"true"),(None,None)])
+            self.assertEqual(len({attr(c, "color") for c in colors}), 3)
+            for name in ("launch","settings"):
+                glyph = ET.parse(RES/"drawable"/f"qdone_widget_{theme}_{name}.xml").getroot()
+                paths = glyph.findall(".//path")
+                self.assertEqual(len(paths), 2)
+                self.assertEqual({attr(path, "pathData") for path in paths},
+                                 {f"@string/widget_material_{name}_path"})
+                self.assertEqual(glyph.findall(".//vector")[1].get(A+"tint"),
+                                 f"@color/qdone_widget_{theme}_glyph")
+                edge = luminance(attr(paths[0], "strokeColor"))
+                for c in colors:
+                    ink = luminance(attr(c, "color"))
+                    ratio = (max(ink,edge)+.05) / (min(ink,edge)+.05)
+                    # For ANY resulting wallpaper+widget luminance at ANY slider
+                    # position, either the face or its edge reaches at least sqrt(9)=3:1.
+                    self.assertGreaterEqual(ratio, 9.0, (theme,name,c.attrib,ratio))
     def test_artwork_does_not_fill_empty_launcher_space(self):
         tree = layout("qdone_widget")
         surface = by_id(tree, "widget_surface")

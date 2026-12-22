@@ -25,16 +25,14 @@
                 </FrameLayout>
             </FrameLayout>
             <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:importantForAccessibility="yes" android:id="@+id/widget_launch" android:clickable="true" android:focusable="true" android:contentDescription="@string/widget_open_app">
-                <FrameLayout android:layout_width="32dp" android:layout_height="32dp" android:duplicateParentState="true" android:layout_gravity="center">
-                    <ImageView android:duplicateParentState="true" android:id="@+id/widget_launch_back" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
-                    <ImageView android:padding="7dp" android:scaleType="fitCenter" android:src="@drawable/qdone_material_launch" android:id="@+id/widget_launch_ink" android:importantForAccessibility="no" android:layout_width="match_parent" android:layout_height="match_parent" />
-                </FrameLayout>
+                <ImageView android:id="@+id/widget_launch_ink" android:layout_width="24dp" android:layout_height="24dp"
+                    android:layout_gravity="center" android:duplicateParentState="true" android:importantForAccessibility="no"
+                    android:scaleType="fitCenter" android:src="@drawable/qdone_widget_graphite_launch" />
             </FrameLayout>
-            <FrameLayout android:layout_width="48dp" android:layout_height="match_parent" android:importantForAccessibility="yes" android:id="@+id/widget_open_menu" android:clickable="true" android:focusable="true" android:contentDescription="@string/widget_menu">
-                <FrameLayout android:layout_width="32dp" android:layout_height="32dp" android:duplicateParentState="true" android:layout_gravity="center">
-                    <ImageView android:duplicateParentState="true" android:id="@+id/widget_open_menu_back" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitXY" />
-                    <ImageView android:padding="7dp" android:scaleType="fitCenter" android:src="@drawable/qdone_material_settings" android:id="@+id/widget_open_menu_ink" android:importantForAccessibility="no" android:layout_width="match_parent" android:layout_height="match_parent" />
-                </FrameLayout>
+            <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:importantForAccessibility="yes" android:id="@+id/widget_open_menu" android:clickable="true" android:focusable="true" android:contentDescription="@string/widget_menu">
+                <ImageView android:id="@+id/widget_open_menu_ink" android:layout_width="24dp" android:layout_height="24dp"
+                    android:layout_gravity="center" android:duplicateParentState="true" android:importantForAccessibility="no"
+                    android:scaleType="fitCenter" android:src="@drawable/qdone_widget_graphite_settings" />
             </FrameLayout>
         </LinearLayout>
         <ImageView android:id="@+id/widget_header_rule" android:layout_width="match_parent" android:layout_height="1dp" android:layout_gravity="bottom" android:layout_marginStart="9dp" android:layout_marginEnd="9dp" android:importantForAccessibility="no" />

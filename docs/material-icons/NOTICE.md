@@ -7,3 +7,6 @@ https://github.com/google/material-design-icons/blob/master/src/content/undo/mat
 Material Icons Round, original 24dp checkbox paths:
 https://github.com/google/material-design-icons/blob/master/src/toggle/check_box_outline_blank/materialiconsround/24px.svg
 https://github.com/google/material-design-icons/blob/master/src/toggle/check_box/materialiconsround/24px.svg
+
+Open-in-new header icon (original 24dp path):
+https://github.com/google/material-design-icons/blob/master/src/action/open_in_new/materialicons/24px.svg
