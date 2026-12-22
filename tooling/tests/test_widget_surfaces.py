@@ -19,8 +19,9 @@ class SurfaceContracts(TestCase):
                 self.assertNotEqual(id_, "@+id/widget_body_back")
                 if id_.endswith("_back") and id_ != "@+id/widget_back":
                     box = parents[el]
-                    self.assertIn(attr(box,"layout_width"), ("wrap_content","30dp"))
-                    self.assertIn(attr(box,"layout_height"), ("wrap_content","30dp"))
+                    allowed = ("32dp",) if id_ in ("@+id/widget_launch_back", "@+id/widget_open_menu_back") else ("wrap_content", "30dp")
+                    self.assertIn(attr(box,"layout_width"), allowed)
+                    self.assertIn(attr(box,"layout_height"), allowed)
                     self.assertEqual(attr(el,"importantForAccessibility"),"no")
                     self.assertTrue(any(x.tag in ("TextView","ImageView") and x != el for x in box))
         root = layout("qdone_widget")
