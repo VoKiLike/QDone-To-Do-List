@@ -10,6 +10,10 @@ import 'package:qdone/core/theme/app_fonts.dart';
 import 'package:qdone/core/widgets/liquid_background.dart';
 import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
 
+// Extend only the frosted surface into the page. The 60dp controls stay
+// anchored above the system inset, with the ramp finished by their hitboxes.
+const double _frostRise = 32;
+const double _frostFeather = _frostRise + 8;
 const double _navBarHeight = 72;
 const double _navTotalHeight = 116;
 const double _defaultLabelHeight = (_navBarHeight - 10) / 3;
@@ -111,8 +115,11 @@ class _LiquidQDoneNavigation extends StatelessWidget {
     // system insets, even with gesture navigation or a landscape side bar.
     final insets = MediaQuery.viewPaddingOf(context);
     if (style == DockStyle.frost) {
-      // Continue the same surface behind the Android gesture bar. Painting
-      // its inset separately would reintroduce a hard horizontal seam.
+      // One tightly clipped filter covers both the passive upper lip and
+      // gesture strip. Padding doesn't hit-test itself: through the lip the
+      // user can still tap/scroll the list. An opaque accessibility surface
+      // has no feather, so do not enlarge it.
+      final rise = MediaQuery.highContrastOf(context) ? 0.0 : _frostRise;
       return Stack(
         children: [
           Positioned.fill(
@@ -120,7 +127,7 @@ class _LiquidQDoneNavigation extends StatelessWidget {
               child: QDoneFeatheredGlass(
                 key: const ValueKey('frost-feathered-glass'),
                 edge: AxisDirection.up,
-                feather: 34,
+                feather: _frostFeather,
                 tint: AppColors.navBarFor(context).withValues(alpha: .82),
               ),
             ),
@@ -128,7 +135,7 @@ class _LiquidQDoneNavigation extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(
               insets.left,
-              0,
+              rise,
               insets.right,
               insets.bottom,
             ),

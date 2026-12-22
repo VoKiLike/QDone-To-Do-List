@@ -6,6 +6,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:qdone/shared/components/qdone_destinations.dart';
+import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/core/theme/qdone_theme_tokens.dart';
+import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/shared/components/qdone_shell.dart';
@@ -173,62 +176,180 @@ void main() {
     );
   }
 
-  testWidgets(
-    'Frost restores actual page contrast continuously over the entire 34dp feather',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      final frame = GlobalKey();
-      final router = _router(
-        DockStyle.frost,
-        null,
-        null,
-        const CustomPaint(painter: _StripeBackdrop()),
+  testWidgets('Frost finishes its continuous 40dp shoulder above the buttons', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.reset);
+    final frame = GlobalKey();
+    final router = _router(
+      DockStyle.frost,
+      null,
+      null,
+      const CustomPaint(painter: _StripeBackdrop()),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: frame,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpRouteFrames();
+    final rim = tester
+        .getRect(find.byKey(const ValueKey('frost-feathered-glass')))
+        .top
+        .round();
+    final target = tester.getRect(find.bySemanticsLabel('Задачи'));
+    expect(rim, 640 - 24 - 60 - 32); // actual top of painted glass.
+    expect(target.top, rim + 40);
+    expect(target.bottom, 640 - 24 - 2);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('frost-feathered-glass')),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
+    final contrasts = (await tester.runAsync(() async {
+      final image =
+          await (frame.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary)
+              .toImage();
+      try {
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        int red(int x, int y) => bytes.getUint8(4 * (image.width * y + x));
+        return [
+          for (var y = rim - 2; y <= rim + 42; y++)
+            (red(2, y) - red(6, y)).abs(),
+        ];
+      } finally {
+        image.dispose();
+      }
+    }))!;
+    expect(contrasts.first, greaterThan(240));
+    expect(contrasts.last, lessThan(10));
+    for (var i = 1; i < contrasts.length; i++) {
+      expect(
+        contrasts[i] - contrasts[i - 1],
+        inInclusiveRange(-22, 3),
+        reason: 'visible sharpness discontinuity at row ${i - 2}: $contrasts',
       );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(
-        RepaintBoundary(
-          key: frame,
-          child: MaterialApp.router(routerConfig: router),
-        ),
-      );
-      await tester.pumpRouteFrames();
-      final rim = tester
-          .getRect(find.byKey(const ValueKey('frost-feathered-glass')))
-          .top
-          .round();
-      final contrasts = (await tester.runAsync(() async {
-        final image =
-            await (frame.currentContext!.findRenderObject()!
-                    as RenderRepaintBoundary)
-                .toImage();
-        try {
-          final bytes = (await image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          ))!;
-          int red(int x, int y) => bytes.getUint8(4 * (image.width * y + x));
-          return [
-            for (var y = rim - 2; y <= rim + 38; y++)
-              (red(2, y) - red(6, y)).abs(),
-          ];
-        } finally {
-          image.dispose();
-        }
-      }))!;
-      expect(contrasts.first, greaterThan(240));
-      expect(contrasts.last, lessThan(10));
-      for (var i = 1; i < contrasts.length; i++) {
+    }
+    expect(contrasts[22], inInclusiveRange(80, 190));
+  });
+
+  testWidgets('Frost uses the actual palette in Classic and Modern', (
+    tester,
+  ) async {
+    final router = _router(DockStyle.frost);
+    addTearDown(router.dispose);
+    final glass = find.byKey(const ValueKey('frost-feathered-glass'));
+    for (final style in InterfaceStyle.values) {
+      for (final theme in [
+        AppTheme.light(style),
+        AppTheme.dark(style),
+        AppTheme.indigo(style),
+        AppTheme.turquoise(style),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp.router(
+            theme: theme,
+            themeAnimationDuration: Duration.zero,
+            routerConfig: router,
+          ),
+        );
+        await tester.pumpRouteFrames();
+        final layer = tester.widget<QDoneFeatheredGlass>(glass);
         expect(
-          contrasts[i] - contrasts[i - 1],
-          inInclusiveRange(-22, 3),
-          reason: 'visible sharpness discontinuity at row ${i - 2}: $contrasts',
+          layer.tint,
+          theme.extension<QDoneThemeTokens>()!.navBar.withValues(alpha: .82),
+        );
+        expect(layer.sigma, 6);
+        expect(layer.feather, 40);
+        expect(
+          tester.getTopLeft(find.bySemanticsLabel('Задачи')).dy -
+              tester.getTopLeft(glass).dy,
+          layer.feather,
         );
       }
-      expect(contrasts[18], inInclusiveRange(80, 190));
-    },
-  );
+    }
+  });
+
+  testWidgets('raised Frost lip leaves underlying page taps and drags live', (
+    tester,
+  ) async {
+    var taps = 0;
+    var travel = 0.0;
+    final router = _router(
+      DockStyle.frost,
+      null,
+      null,
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => taps++,
+        onVerticalDragUpdate: (event) => travel += event.delta.dy,
+        child: const SizedBox.expand(),
+      ),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpRouteFrames();
+    final surface = tester.getRect(
+      find.byKey(const ValueKey('frost-feathered-glass')),
+    );
+    final point = Offset(surface.center.dx, surface.top + 16);
+    await tester.tapAt(point);
+    await tester.dragFrom(point, const Offset(0, -72));
+    await tester.pumpRouteFrames();
+    expect(taps, 1);
+    expect(travel, lessThan(-24));
+    expect(router.state.uri.path, '/tasks');
+    await tester.tap(find.bySemanticsLabel('Календарь'));
+    await tester.pumpRouteFrames();
+    expect(router.state.uri.path, '/calendar');
+  });
+
+  testWidgets('Frost keeps its controls fixed in accessible glass modes', (
+    tester,
+  ) async {
+    final mode = ValueNotifier(0);
+    addTearDown(mode.dispose);
+    final router = _router(DockStyle.frost);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        builder: (context, child) => ValueListenableBuilder<int>(
+          valueListenable: mode,
+          builder: (_, m, _) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(disableAnimations: m == 1, highContrast: m == 2),
+            child: child!,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpRouteFrames();
+    final panel = find.byKey(const ValueKey('frost-feathered-glass'));
+    final button = find.bySemanticsLabel('Меню');
+    final initial = tester.getRect(button);
+    for (final m in [1, 2]) {
+      mode.value = m;
+      await tester.pumpRouteFrames();
+      expect(
+        find.descendant(of: panel, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+      expect(tester.getRect(button), initial);
+      expect(initial.top - tester.getTopLeft(panel).dy, m == 1 ? 40 : 8);
+    }
+  });
 
   testWidgets(
     'rapid navigation follows every tap, even while the curve moves',
