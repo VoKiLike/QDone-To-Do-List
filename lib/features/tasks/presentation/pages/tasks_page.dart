@@ -205,26 +205,32 @@ class _HomeMasthead extends SliverPersistentHeaderDelegate {
       children: [
         if (frosted)
           IgnorePointer(
-            child: ClipRect(
-              child: BackdropFilter(
-                enabled: !flat,
-                filter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
-                child: DecoratedBox(
-                  key: const ValueKey('home-masthead-frost'),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        canvas.withValues(alpha: flat ? 1 : .86),
-                        canvas.withValues(alpha: flat ? 1 : .72),
-                        canvas.withValues(alpha: flat ? .98 : .56),
-                      ],
-                      stops: const [0, .66, 1],
-                    ),
+            key: const ValueKey('home-masthead-frost'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _MastheadBand(
+                    sigma: 8,
+                    flat: flat,
+                    top: canvas.withValues(alpha: flat ? 1 : .86),
+                    bottom: canvas.withValues(alpha: flat ? 1 : .62),
                   ),
                 ),
-              ),
+                // The old single blur cut off both texture and 56% tint at
+                // the same pixel. Decay the tint to nothing and use a much
+                // lighter filter before meeting the unobscured scroll view.
+                SizedBox(
+                  height: 16,
+                  child: _MastheadBand(
+                    key: const ValueKey('home-masthead-feather'),
+                    sigma: 2,
+                    flat: flat,
+                    top: canvas.withValues(alpha: flat ? 1 : .62),
+                    bottom: canvas.withValues(alpha: 0),
+                  ),
+                ),
+              ],
             ),
           ),
         Padding(
@@ -235,6 +241,36 @@ class _HomeMasthead extends SliverPersistentHeaderDelegate {
       ],
     );
   }
+}
+
+class _MastheadBand extends StatelessWidget {
+  const _MastheadBand({
+    super.key,
+    required this.sigma,
+    required this.flat,
+    required this.top,
+    required this.bottom,
+  });
+  final double sigma;
+  final bool flat;
+  final Color top, bottom;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+    child: BackdropFilter(
+      enabled: !flat,
+      filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [top, bottom],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Header extends StatelessWidget {

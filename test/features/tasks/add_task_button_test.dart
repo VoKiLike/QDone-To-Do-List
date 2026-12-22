@@ -140,6 +140,23 @@ void main() {
     expect(tester.getRect(_add), start);
     expect(_add.hitTestable(), findsOneWidget);
     expect(find.byKey(const ValueKey('home-masthead-frost')), findsOneWidget);
+    final feather = find.byKey(const ValueKey('home-masthead-feather'));
+    expect(tester.getSize(feather).height, 16);
+    final decoration =
+        tester
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: feather,
+                    matching: find.byType(DecoratedBox),
+                  ),
+                )
+                .decoration
+            as BoxDecoration;
+    expect(
+      decoration.gradient!.colors.last.a,
+      0,
+      reason: 'The header tint must fade out, not end in a solid edge.',
+    );
     await _screen(tester, 'wave-home-pinned');
     await tester.tap(_add);
     await tester.pumpRouteFrames();
@@ -170,12 +187,12 @@ void main() {
         reason:
             'Wave and glass must overlay the viewport, not reserve a strip.',
       );
-      await _screen(tester, '${dock}-home');
+      await _screen(tester, '$dock-home');
       // Stop midway through a real drag: content should still paint through
       // the soft edge, screenshotting a settled end would show the tail inset.
       await tester.drag(scroll, const Offset(0, -180));
       await tester.pumpRouteFrames();
-      await _screen(tester, '${dock}-home-scrolled');
+      await _screen(tester, '$dock-home-scrolled');
       final position = tester
           .state<ScrollableState>(
             find
