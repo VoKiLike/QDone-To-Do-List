@@ -103,7 +103,9 @@ class _TaskCardState extends State<TaskCard> {
                       ? 'Свернуть подробности задачи'
                       : 'Развернуть подробности задачи',
                   icon: TaskGlyph.chevron,
-                  color: AppColors.subdued(context),
+                  color: context.isClassicQDone
+                      ? accent
+                      : AppColors.subdued(context),
                   turns: _expanded ? 0.5 : 0,
                   onTap: _toggleExpanded,
                 ),
@@ -111,7 +113,9 @@ class _TaskCardState extends State<TaskCard> {
                   tooltip: 'Открыть задачу',
                   semanticLabel: 'Открыть задачу на весь экран',
                   icon: TaskGlyph.expand,
-                  color: AppColors.subdued(context),
+                  color: context.isClassicQDone
+                      ? AppColors.secondaryFor(context)
+                      : AppColors.subdued(context),
                   onTap: () {
                     TaskHaptics.tap();
                     context.push('/focus/${Uri.encodeComponent(task.id)}');
@@ -120,14 +124,25 @@ class _TaskCardState extends State<TaskCard> {
               ],
             ),
           ),
-          if (task.subtasks.isNotEmpty)
-            TaskChecklistShelf(
-              items: task.subtasks,
-              expanded: _stepsExpanded,
-              onExpand: () => setState(() => _stepsExpanded = !_stepsExpanded),
-              onChange: muted || task.isCompletedOccurrenceProjection
-                  ? null
-                  : widget.onSubtaskChange,
+          // In the original list a closed row stayed a single compact task,
+          // including when it had a checklist. The same idempotent mutation
+          // and virtualized checklist are shared by both presentations.
+          if (task.subtasks.isNotEmpty &&
+              (!context.isClassicQDone || _expanded))
+            Padding(
+              padding: context.isClassicQDone
+                  ? const EdgeInsets.symmetric(horizontal: 12)
+                  : EdgeInsets.zero,
+              child: TaskChecklistShelf(
+                standalone: context.isClassicQDone,
+                items: task.subtasks,
+                expanded: _stepsExpanded,
+                onExpand: () =>
+                    setState(() => _stepsExpanded = !_stepsExpanded),
+                onChange: muted || task.isCompletedOccurrenceProjection
+                    ? null
+                    : widget.onSubtaskChange,
+              ),
             ),
           if (MediaQuery.disableAnimationsOf(context))
             details
@@ -380,12 +395,58 @@ class _StatusControl extends StatelessWidget {
                 ),
                 child: SizedBox.square(
                   dimension: 28,
-                  child: Center(child: TaskGlyphIcon(glyph, color: accent)),
+                  child: Center(
+                    child: context.isClassicQDone
+                        ? _ClassicStatusMark(
+                            status: status,
+                            color: accent,
+                            pressed: tapped,
+                          )
+                        : TaskGlyphIcon(glyph, color: accent),
+                  ),
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 0.5.12's circular completion box; painted only when a row changes and
+/// kept inside the same 48dp accessible target as the modern mark.
+class _ClassicStatusMark extends StatelessWidget {
+  const _ClassicStatusMark({
+    required this.status,
+    required this.color,
+    required this.pressed,
+  });
+  final TaskStatus status;
+  final Color color;
+  final bool pressed;
+  @override
+  Widget build(BuildContext context) {
+    final done = status == TaskStatus.completed;
+    final icon = TaskVisualTokens.statusIcon(status);
+    final foreground =
+        ThemeData.estimateBrightnessForColor(color) == Brightness.light
+        ? Colors.black
+        : Colors.white;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done ? color : color.withValues(alpha: pressed ? .20 : 0),
+        border: Border.all(
+          color: color.withValues(alpha: pressed ? 1 : .82),
+          width: 1.3,
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: 24,
+        child: icon == null
+            ? null
+            : Icon(icon, size: 15, color: done ? foreground : color),
       ),
     );
   }
