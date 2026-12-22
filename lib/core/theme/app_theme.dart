@@ -126,8 +126,18 @@ class AppTheme {
         backgroundColor: tokens.surface,
         selectedColor: tokens.mutedSurface,
         disabledColor: tokens.mutedSurface.withValues(alpha: .55),
-        labelStyle: TextStyle(color: tokens.foreground),
-        secondaryLabelStyle: TextStyle(color: tokens.foreground),
+        labelStyle: TextStyle(
+          color: tokens.foreground,
+          fontFamily: AppFonts.text,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+        ),
+        secondaryLabelStyle: TextStyle(
+          color: tokens.foreground,
+          fontFamily: AppFonts.text,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+        ),
         checkmarkColor: tokens.primary,
         side: BorderSide(color: tokens.line),
         shape: classic
