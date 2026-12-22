@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
+import 'package:qdone/app/day_rollover.dart';
 import 'package:qdone/core/widgets/palette_ripple.dart';
 import 'package:qdone/core/widgets/qdone_system_bars.dart';
 import 'package:qdone/core/constants/app_constants.dart';
@@ -163,8 +164,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
 
   Future<void> _reloadExternalState() async {
     final now = DateTime.now();
-    final lastReload = _lastExternalReloadAt;
-    if (lastReload != null && now.difference(lastReload).inSeconds < 2) {
+    if (!shouldReloadExternalState(_lastExternalReloadAt, now)) {
       return;
     }
     _lastExternalReloadAt = now;
