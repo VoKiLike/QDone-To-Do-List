@@ -2,6 +2,10 @@ package com.volkoweb.qdone
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -18,6 +22,19 @@ internal data class WidgetDaySnapshot(
     companion object {
         fun localDay(date: Date = Date(), zone: TimeZone = TimeZone.getDefault()): String =
             SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = zone }.format(date)
+
+        /** The due minute triggers reminders, never overdue styling. ISO keys
+         * from Flutter are local civil times. The old epoch is a fallback
+         * for earlier snapshots; an old cached status alone proves no date. */
+        fun isRowOverdue(row: JSONObject, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+            val state = row.optString("status")
+            if (row.optBoolean("isCompleted") || state == "completed" || state == "archived") return false
+            val dueDay = runCatching { LocalDateTime.parse(row.optString("dueKey")).toLocalDate() }.getOrNull()
+                ?: (row.opt("dueAt") as? Number)?.let {
+                    runCatching { Instant.ofEpochMilli(it.toLong()).atZone(zone).toLocalDate() }.getOrNull()
+                }
+            return dueDay?.isBefore(today) == true
+        }
 
         // A stale task list must never be shown. Its appearance preference, however,
         // stays valid for the refresh affordance even before the app next opens.

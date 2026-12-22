@@ -10,6 +10,7 @@ import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,9 +20,15 @@ void main() {
     final now = DateTime(2026, 12, 21, 12);
     for (final value in [0.0, 0.62, 1.0]) {
       final settings = UserSettings(widgetTransparency: value);
-      final one = service.buildSnapshot(tasks: [], settings: settings, asOf: now);
+      final one = service.buildSnapshot(
+        tasks: [],
+        settings: settings,
+        asOf: now,
+      );
       final rolling = service.buildRollingSnapshotFromCandidates(
-        candidates: [], settings: settings, asOf: now,
+        candidates: [],
+        settings: settings,
+        asOf: now,
       );
       expect(jsonDecode(one)['transparency'], value);
       expect(jsonDecode(rolling)['transparency'], value);
@@ -94,7 +101,10 @@ void main() {
         settings: const UserSettings(),
         asOf: DateTime(2026, 12, 22),
       );
-      expect((jsonDecode(tomorrow)['tasks'] as List), isEmpty);
+      expect(
+        (jsonDecode(tomorrow)['tasks'] as List).single['status'],
+        'overdue',
+      );
       await expectLater(publish(tomorrow), throwsStateError);
       refreshResponse = true;
       final previousCalls = calls.length;
@@ -140,7 +150,7 @@ void main() {
   });
 
   test(
-    'rolling widget stores the next two days without exposing stale tasks',
+    'rolling plan retains the real pending slot without fabricating repeat completions',
     () {
       final today = DateTime(2026, 12, 21, 23, 58);
       final tomorrow = DateTime(2026, 12, 22);
@@ -183,11 +193,97 @@ void main() {
       expect(days['2026-12-21'], payload['tasks']);
       expect(payload['theme'], 'turquoise');
       final tomorrowRows = days['2026-12-22'] as List;
-      expect(tomorrowRows.map((row) => row['id']), ['minute', 'tomorrow']);
-      expect(tomorrowRows.first['canToggle'], false);
-      expect(tomorrowRows.last['canToggle'], true);
-      expect(tomorrowRows.last['dueKey'], startsWith('2026-12-22T'));
-      expect(days['2026-12-23'], hasLength(1));
+      expect(tomorrowRows.map((row) => row['id']), [
+        'minute',
+        'yesterday',
+        'today',
+        'tomorrow',
+      ]);
+      final pendingRepeat = tomorrowRows.first;
+      expect(pendingRepeat['canToggle'], true);
+      expect(pendingRepeat['dueKey'], '2026-12-20T09:00');
+      expect(pendingRepeat['status'], 'overdue');
+      expect(tomorrowRows.last['dueKey'], '2026-12-22T09:00');
+      expect(tomorrowRows.last['status'], 'active');
+      expect(days['2026-12-23'], hasLength(4));
+    },
+  );
+
+  test(
+    'same-day alarms do not change widget status; rolled buckets keep missed tasks',
+    () {
+      const service = HomeWidgetSyncService();
+      final dueEvening = DateTime(2026, 12, 31, 23, 59, 59, 999);
+      final midnight = DateTime(2027, 1, 1);
+      final tasks = [
+        _task(
+          id: 'scheduled',
+          title: '09:00',
+          date: dueEvening,
+          status: TaskStatus.overdue,
+        ),
+        _task(
+          id: 'done',
+          title: 'Done',
+          date: dueEvening,
+          status: TaskStatus.completed,
+          completedAt: dueEvening,
+        ),
+        _task(
+          id: 'archived',
+          title: 'Archived',
+          date: dueEvening,
+        ).copyWith(isArchived: true),
+        _task(id: 'future', title: 'Future', date: DateTime(2027, 1, 3)),
+      ];
+      const settings = UserSettings(widgetShowsCompleted: true);
+      Map<String, String> states(List rows) => {
+        for (final row in rows) row['id'] as String: row['status'] as String,
+      };
+      final buckets = jsonDecode(
+        service.buildRollingSnapshotFromCandidates(
+          candidates: tasks,
+          settings: settings,
+          asOf: dueEvening,
+        ),
+      )['days'];
+      final atMidnight = jsonDecode(
+        service.buildSnapshot(tasks: tasks, settings: settings, asOf: midnight),
+      );
+      expect(states(buckets['2026-12-31']), {
+        'scheduled': 'active',
+        'done': 'completed',
+      });
+      expect(states(buckets['2027-01-01']), {'scheduled': 'overdue'});
+      expect(states(atMidnight['tasks']), states(buckets['2027-01-01']));
+      final currentWithoutCompleted = service.buildWidgetPayload(
+        tasks: tasks,
+        settings: const UserSettings(widgetShowsCompleted: false),
+        asOf: dueEvening,
+      );
+      expect(currentWithoutCompleted.tasks.single.status, 'active');
+    },
+  );
+
+  test(
+    'rolling repository snapshot fetches one bounded backlog page and deduplicates range overlap',
+    () async {
+      final day = DateTime(2026, 12, 31);
+      final old = _task(id: 'old', title: 'Old', date: DateTime(2026, 12, 1));
+      final now = _task(id: 'new', title: 'New', date: day);
+      final repository = _WidgetRepo([old], [old, now]);
+      final raw = await const HomeWidgetSyncService().buildRollingSnapshot(
+        taskRepository: repository,
+        asOf: day,
+        settings: const UserSettings(
+          widgetTaskLimit: 2,
+          widgetShowsCompleted: false,
+        ),
+      );
+      final rows = jsonDecode(raw)['tasks'] as List;
+      expect(rows.map((row) => row['id']), ['old', 'new']);
+      expect(rows.map((row) => row['status']), ['overdue', 'active']);
+      expect(repository.pages, [(TaskSectionKind.overdue, 2)]);
     },
   );
 
@@ -339,4 +435,25 @@ Task _task({
 DateTime _today() {
   final now = DateTime.now();
   return DateTime(now.year, now.month, now.day);
+}
+
+class _WidgetRepo implements TaskRepository {
+  _WidgetRepo(this.backlog, this.range);
+  final List<Task> backlog;
+  final List<Task> range;
+  final pages = <(TaskSectionKind, int)>[];
+  @override
+  Future<TaskPage> readSectionPage(
+    TaskSectionKind section, {
+    TaskPageCursor? cursor,
+    int limit = TaskRepository.defaultPageSize,
+  }) async {
+    pages.add((section, limit));
+    return TaskPage(tasks: backlog);
+  }
+
+  @override
+  Future<List<Task>> readForRange(DateTime from, DateTime to) async => range;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

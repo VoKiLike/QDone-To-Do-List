@@ -332,8 +332,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             fun fromJson(json: JSONObject, now: LocalDateTime): WidgetTask {
                 val status = json.optString("status")
                 val dueKey = json.optString("dueKey").takeIf { it.isNotBlank() }
-                val overdue = dueKey?.let { runCatching { LocalDateTime.parse(it).isBefore(now) }.getOrNull() }
-                    ?: (status == "overdue")
+                val overdue = WidgetDaySnapshot.isRowOverdue(json, now.toLocalDate())
                 return WidgetTask(
                     json.getString("id"), json.optString("title"), json.optString("time"),
                     json.optString("category"), overdue,

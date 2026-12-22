@@ -8,7 +8,6 @@ import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
-import 'package:qdone/features/tasks/domain/services/recurrence_service.dart';
 
 class HomeWidgetSyncService {
   const HomeWidgetSyncService();
@@ -49,8 +48,8 @@ class HomeWidgetSyncService {
     });
   }
 
-  /// Keep two future civil days ready for the Kotlin widget. One bounded
-  /// repository read, not one SQLite query or Flutter engine per midnight.
+  /// Keep two future civil days ready, plus the first page of outstanding
+  /// work. Midnight needs neither a SQLite query nor a Flutter engine.
   Future<String> buildRollingSnapshot({
     required TaskRepository taskRepository,
     required UserSettings settings,
@@ -63,12 +62,16 @@ class HomeWidgetSyncService {
       local.month,
       local.day + 3,
     ).subtract(const Duration(microseconds: 1));
+    final limit = settings.widgetTaskLimit.clamp(1, 10);
+    final backlog = await taskRepository.readSectionPage(
+      TaskSectionKind.overdue,
+      limit: limit,
+    );
     final candidates = [
+      ...backlog.tasks,
       ...await taskRepository.readForRange(today, through),
       if (settings.widgetShowsCompleted)
-        ...await taskRepository.readCompletedPage(
-          limit: settings.widgetTaskLimit.clamp(1, 10),
-        ),
+        ...await taskRepository.readCompletedPage(limit: limit),
     ];
     return buildRollingSnapshotFromCandidates(
       candidates: candidates,
@@ -77,10 +80,9 @@ class HomeWidgetSyncService {
     );
   }
 
-  /// Repository rows plus historical occurrence projections. For a live repeat
-  /// the widget needs at most one row per task per day, so never materialize
-  /// thousands of minute-level occurrences. Projected later occurrences are
-  /// read-only; a tap cannot accidentally complete the task's current slot.
+  /// Keep the real outstanding occurrence in future cached days, even for
+  /// repeats. Only a completion or an edit advances that occurrence. Do not
+  /// infer a completed slot at midnight or invent a second actionable row.
   String buildRollingSnapshotFromCandidates({
     required List<Task> candidates,
     required UserSettings settings,
@@ -100,8 +102,6 @@ class HomeWidgetSyncService {
     for (final day in days) {
       final isToday = DateUtils.isSameDay(day, local);
       final reference = isToday ? local : day;
-      final nextDay = DateTime(day.year, day.month, day.day + 1);
-      final end = nextDay.subtract(const Duration(microseconds: 1));
       final visible = <TaskOccurrenceKey, WidgetTask>{};
       for (final task in candidates) {
         if (task.isArchived || task.status == TaskStatus.archived) continue;
@@ -115,32 +115,11 @@ class HomeWidgetSyncService {
           }
           continue;
         }
-        if (DateUtils.isSameDay(baseDue, day)) {
-          visible[occurrenceKey(task)] = WidgetTask.fromTask(
-            task.effectiveStatus(reference),
-          );
-          continue;
-        }
-        final rule = task.recurrenceRule;
-        if (!rule.isEnabled || rule.type == RecurrenceType.none) continue;
-        final from = baseDue.isAfter(day) ? baseDue : day;
-        if (from.isAfter(end)) continue;
-        for (final next in const RecurrenceService().occurrencesInRange(
-          task: task,
-          from: from,
-          to: end,
-        )) {
-          final projection = task.copyWith(
-            dueDate: DateTime(next.year, next.month, next.day),
-            dueTime: TimeOfDay(hour: next.hour, minute: next.minute),
-          );
-          final key = occurrenceKey(projection);
-          if (completedKeys.contains(key)) continue;
-          visible[key] = WidgetTask.fromTask(
-            projection.effectiveStatus(reference),
-            canToggle: false,
-          );
-          break;
+        final key = occurrenceKey(task);
+        if (!completedKeys.contains(key) &&
+            (DateUtils.isSameDay(baseDue, day) ||
+                task.isOverdueAt(reference))) {
+          visible[key] = WidgetTask.fromTask(task.effectiveStatus(reference));
         }
       }
       final rows = visible.values.toList()
@@ -235,9 +214,10 @@ class HomeWidgetSyncService {
     UserSettings settings,
     DateTime today,
   ) {
+    if (task.isArchived || task.status == TaskStatus.archived) return false;
     final dueToday = DateUtils.isSameDay(task.dueDate, today);
     if (!task.isCompleted) {
-      return dueToday;
+      return dueToday || task.isOverdueAt(today);
     }
     if (!settings.widgetShowsCompleted) {
       return false;
@@ -249,7 +229,8 @@ class HomeWidgetSyncService {
   }
 
   bool _isRecurringCompletionVisibleToday(Task task, DateTime today) {
-    return !task.isCompleted &&
+    return !task.isArchived &&
+        !task.isCompleted &&
         task.recurrenceRule.isEnabled &&
         task.completedAt != null &&
         DateUtils.isSameDay(task.completedAt, today);

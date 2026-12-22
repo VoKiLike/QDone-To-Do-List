@@ -2,11 +2,34 @@ package com.volkoweb.qdone
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.Instant
 import java.util.Date
 import java.util.TimeZone
 
 class WidgetDaySnapshotTest {
+    @Test fun overdueBeginsAtLocalMidnightEvenForStaleCachedStatuses() {
+        val today = LocalDate.parse("2026-12-31")
+        val tomorrow = today.plusDays(1)
+        val due = JSONObject().put("dueKey", "2026-12-31T09:00").put("status", "overdue")
+        assertFalse(WidgetDaySnapshot.isRowOverdue(due, today))
+        assertTrue(WidgetDaySnapshot.isRowOverdue(due.put("status", "active"), tomorrow))
+        assertFalse(WidgetDaySnapshot.isRowOverdue(due.put("isCompleted", true), tomorrow))
+        assertFalse(WidgetDaySnapshot.isRowOverdue(due.put("isCompleted", false).put("status", "archived"), tomorrow))
+    }
+
+    @Test fun missingCivilKeyFallsBackToLocalEpochButNeverTrustsCachedOverdueFlag() {
+        val timestamp = Instant.parse("2026-12-31T22:30:00Z").toEpochMilli()
+        val row = JSONObject().put("dueKey", "broken").put("dueAt", timestamp).put("status", "overdue")
+        val day = LocalDate.parse("2027-01-01")
+        assertFalse(WidgetDaySnapshot.isRowOverdue(row, day, ZoneId.of("Europe/Kaliningrad")))
+        assertTrue(WidgetDaySnapshot.isRowOverdue(row, day, ZoneId.of("UTC")))
+        row.remove("dueAt")
+        assertFalse(WidgetDaySnapshot.isRowOverdue(row, day))
+    }
+
     @Test fun transparencyDefaultsClampsAndSurvivesStaleRows() {
         for ((saved, expected) in listOf("-1" to 0.0, "0.37" to 0.37, "7" to 1.0, "null" to 0.62)) {
             val raw = """{"v":1,"day":"2026-12-22","tasks":[],"transparency":$saved}"""
