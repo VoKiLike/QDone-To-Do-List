@@ -17,7 +17,7 @@ flutter test
 out="${1:-$PWD/dist/qdone-0.6-preview.7}"
 mkdir -p "$out"
 abis='android-arm,android-arm64,android-x64'
-opts=(--release --build-name=0.6.0-preview.7 --build-number=2063 "--target-platform=$abis")
+opts=(--release --build-name=0.6.0-preview.8 --build-number=2064 "--target-platform=$abis")
 flutter build apk "${opts[@]}"
 cp build/app/outputs/flutter-apk/app-release.apk "$out/QDone-0.6-Preview.7-universal.apk"
 flutter build apk --split-per-abi "${opts[@]}"
