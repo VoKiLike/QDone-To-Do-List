@@ -113,6 +113,28 @@ class NotificationService {
     );
   }
 
+  static const _settingsChannel = MethodChannel('qdone/notification_settings');
+
+  /// OS-version and per-install prompt history. Read only on a user action,
+  /// never by the headless scheduler.
+  Future<NotificationPromptInfo> notificationPromptInfo() async {
+    final info = await _settingsChannel.invokeMapMethod<String, bool>(
+      'promptInfo',
+    );
+    if (info == null) {
+      throw StateError('Notification prompt information unavailable');
+    }
+    return NotificationPromptInfo(
+      runtime: info['runtime'] == true,
+      attempted: info['attempted'] == true,
+      rationale: info['rationale'] == true,
+      granted: info['granted'] == true,
+    );
+  }
+
+  Future<bool> markNotificationPromptAttempt() async =>
+      await _settingsChannel.invokeMethod<bool>('markPromptAttempt') ?? false;
+
   /// Contextual action only. Never open Settings at startup or from a worker.
   Future<bool> openAndroidNotificationSettings() async {
     try {
@@ -225,4 +247,14 @@ class NotificationCapabilityStatus {
   final bool exactAlarmsEnabled;
   final bool postPermissionEnabled;
   final bool channelEnabled;
+}
+
+class NotificationPromptInfo {
+  const NotificationPromptInfo({
+    required this.runtime,
+    required this.attempted,
+    required this.rationale,
+    required this.granted,
+  });
+  final bool runtime, attempted, rationale, granted;
 }
