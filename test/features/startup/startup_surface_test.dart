@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/core/widgets/ambient_phase.dart';
 import 'package:qdone/features/startup/presentation/qdone_startup_gate.dart';
 import 'package:qdone/features/startup/presentation/startup_artwork.dart';
 
@@ -82,6 +83,44 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(releases, 1);
   });
+  testWidgets(
+    'custom photo keeps home mounted without ambient ticks until skip',
+    (tester) async {
+      final photo = _ControlledPhoto();
+      late ValueNotifier<double> clock;
+      var releases = 0;
+      await tester.pumpWidget(
+        mount(
+          image: photo,
+          released: () => releases++,
+          child: AmbientLayer(
+            builder: (_, phase) {
+              clock = phase;
+              return const Text('Задачи');
+            },
+          ),
+        ),
+      );
+      final initial = clock;
+      photo.show();
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      final skip = find.text('Пропустить');
+      expect(skip, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(releases, 0);
+      expect(clock.value, 0, reason: 'No ambient repaints behind the photo');
+      await tester.tap(skip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(releases, 1);
+      expect(clock, same(initial), reason: 'Do not remount home on release');
+      expect(clock.value, greaterThan(0));
+    },
+  );
   testWidgets('explicit skip releases without erasing the selected photo', (
     tester,
   ) async {
