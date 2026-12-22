@@ -190,7 +190,7 @@ class TaskFormScale<T> extends StatelessWidget {
   }
 }
 
-/// Shares the create-key contour in the color palettes, at slider scale.
+/// Shares the create-key shoulder at slider scale, including in monochrome.
 /// The existing slider owns press feedback; there is no extra ticker.
 class _RailHandle extends SliderComponentShape {
   const _RailHandle(this.notchInk, {required this.angular});
@@ -219,20 +219,13 @@ class _RailHandle extends SliderComponentShape {
     final w = 8.0 + activationAnimation.value;
     final h = 10.0 + activationAnimation.value;
     final x = center.dx, y = center.dy;
-    final path = angular
-        ? (Path()
-            ..moveTo(x - w, y - h)
-            ..lineTo(x + w - 4, y - h)
-            ..lineTo(x + w, y - h + 4)
-            ..lineTo(x + w, y + h)
-            ..lineTo(x - w, y + h)
-            ..close())
-        : QDoneShape.path(
-            Rect.fromCenter(center: center, width: w * 2, height: h * 2),
-            radius: 5.5,
-            cut: 5.5,
-            textDirection: textDirection,
-          );
+    final path = QDoneShape.path(
+      Rect.fromCenter(center: center, width: w * 2, height: h * 2),
+      radius: 5.5,
+      cut: 5.5,
+      angular: angular,
+      textDirection: textDirection,
+    );
     canvas.drawPath(path, Paint()..color = sliderTheme.thumbColor!);
     canvas.drawLine(
       Offset(x, y - 4),

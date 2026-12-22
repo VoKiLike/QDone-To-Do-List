@@ -155,12 +155,8 @@ void main() {
             .style!
             .shape!
             .resolve({});
-        expect(
-          shape,
-          mode == AppThemeMode.light
-              ? isA<BeveledRectangleBorder>()
-              : isA<QDoneShape>(),
-        );
+        expect(shape, isA<QDoneShape>());
+        expect((shape! as QDoneShape).angular, mode == AppThemeMode.light);
         if (export != null && export.isNotEmpty) {
           await _capture(tester, test.capture, export, mode.name);
         }

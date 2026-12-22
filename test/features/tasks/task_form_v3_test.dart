@@ -26,7 +26,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   testWidgets(
-    'editor follows create-key geometry in graphite and color themes',
+    'editor buttons, pickers and chips use the create-key shoulder in all palettes',
     (tester) async {
       final theme = ValueNotifier(AppTheme.light());
       addTearDown(theme.dispose);
@@ -67,11 +67,9 @@ void main() {
           tester.widget<ChoiceChip>(lead).shape,
         ];
         for (final shape in shapes) {
-          expect(
-            shape,
-            light ? isA<BeveledRectangleBorder>() : isA<QDoneShape>(),
-          );
-          final path = shape!.getOuterPath(const Rect.fromLTWH(0, 0, 100, 48));
+          expect(shape, isA<QDoneShape>());
+          expect((shape! as QDoneShape).angular, light);
+          final path = shape.getOuterPath(const Rect.fromLTWH(0, 0, 100, 48));
           expect(path.contains(const Offset(2, 2)), light);
           expect(path.contains(const Offset(98, 2)), isFalse);
         }
