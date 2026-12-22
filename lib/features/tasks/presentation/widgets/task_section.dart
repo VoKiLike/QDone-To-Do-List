@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 
 import 'package:qdone/features/tasks/domain/entities/task.dart';
@@ -66,8 +67,21 @@ class _TaskSectionState extends State<TaskSection>
         SliverToBoxAdapter(
           child: RepaintBoundary(
             child: Material(
-              color: Colors.transparent,
+              color: context.isClassicQDone
+                  ? AppColors.surface(context).withValues(alpha: .84)
+                  : Colors.transparent,
+              shape: context.isClassicQDone
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22),
+                      side: BorderSide(
+                        color: AppColors.line(context).withValues(alpha: .52),
+                      ),
+                    )
+                  : null,
               child: InkWell(
+                borderRadius: context.isClassicQDone
+                    ? BorderRadius.circular(22)
+                    : null,
                 onTap: () {
                   TaskHaptics.tap();
                   if (mounted) {

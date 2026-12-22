@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_surface.dart';
@@ -69,7 +70,9 @@ class _TaskCardState extends State<TaskCard> {
           radius: 17,
           cut: 21,
         ),
-        color: muted ? t.mutedSurface : t.surface,
+        color: context.isClassicQDone
+            ? t.surface.withValues(alpha: t.isLight ? .96 : .84)
+            : (muted ? t.mutedSurface : t.surface),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

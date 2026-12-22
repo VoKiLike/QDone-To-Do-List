@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/features/settings/data/startup_background_repository.dart';
@@ -49,6 +49,18 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
   Future<void> update(UserSettings settings) async {
     state = AsyncValue.data(settings);
     await _repository.save(settings);
+  }
+
+  Future<void> setInterfaceStyle(InterfaceStyle style) async {
+    final current = state.valueOrNull ?? await _currentSettings();
+    if (current.interfaceStyle != style)
+      await update(current.copyWith(interfaceStyle: style));
+  }
+
+  Future<void> setAmbientBackgroundStyle(AmbientBackgroundStyle style) async {
+    final current = state.valueOrNull ?? await _currentSettings();
+    if (current.ambientBackgroundStyle != style)
+      await update(current.copyWith(ambientBackgroundStyle: style));
   }
 
   Future<void> setThemeMode(AppThemeMode mode) async {

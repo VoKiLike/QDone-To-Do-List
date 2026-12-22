@@ -81,6 +81,14 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
 
   @override
   Widget build(BuildContext context) {
+    final (interfaceStyle, background) = ref.watch(
+      settingsControllerProvider.select(
+        (s) => (
+          s.valueOrNull?.interfaceStyle ?? InterfaceStyle.modern,
+          s.valueOrNull?.ambientBackgroundStyle ?? AmbientBackgroundStyle.grid,
+        ),
+      ),
+    );
     final mode = ref.watch(
       settingsControllerProvider.select(
         (s) => s.valueOrNull?.themeMode ?? AppThemeMode.dark,
@@ -103,11 +111,14 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
+      theme: AppTheme.light(interfaceStyle, background),
       darkTheme: switch (mode) {
-        AppThemeMode.indigo => AppTheme.indigo(),
-        AppThemeMode.turquoise => AppTheme.turquoise(),
-        _ => AppTheme.dark(),
+        AppThemeMode.indigo => AppTheme.indigo(interfaceStyle, background),
+        AppThemeMode.turquoise => AppTheme.turquoise(
+          interfaceStyle,
+          background,
+        ),
+        _ => AppTheme.dark(interfaceStyle, background),
       },
       themeMode: ref.watch(effectiveThemeModeProvider),
       // A single painted ripple handles palette changes without interpolating

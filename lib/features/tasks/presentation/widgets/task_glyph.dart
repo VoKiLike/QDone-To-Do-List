@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 
 /// QDone's task-list marks use the same 24-unit grid and rounded 1.8-unit pen.
@@ -38,7 +39,21 @@ class TaskGlyphIcon extends StatelessWidget {
   Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox.square(
       dimension: size,
-      child: CustomPaint(painter: _TaskGlyphPainter(glyph, color)),
+      child: context.isClassicQDone
+          ? Icon(
+              switch (glyph) {
+                TaskGlyph.current => Icons.radio_button_checked_rounded,
+                TaskGlyph.overdue => Icons.error_outline_rounded,
+                TaskGlyph.completed => Icons.check_circle_outline_rounded,
+                TaskGlyph.archive => Icons.archive_outlined,
+                TaskGlyph.upcoming => Icons.schedule_rounded,
+                TaskGlyph.chevron => Icons.keyboard_arrow_down_rounded,
+                TaskGlyph.expand => Icons.center_focus_strong_rounded,
+              },
+              color: color,
+              size: size,
+            )
+          : CustomPaint(painter: _TaskGlyphPainter(glyph, color)),
     ),
   );
 }

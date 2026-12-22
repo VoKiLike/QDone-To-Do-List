@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 
 /// The upper end of the QDone create key has a long shoulder, while the
 /// leading and lower edges turn more softly. These same proportions now
@@ -26,28 +28,39 @@ class QDoneShape extends OutlinedBorder {
       isAngularTheme(Theme.of(context));
 
   static bool isAngularTheme(ThemeData theme) =>
-      theme.extension<QDoneThemeTokens>()?.id == QDoneThemeTokens.light.id ||
-      (theme.extension<QDoneThemeTokens>() == null &&
-          theme.brightness == Brightness.light);
+      QDoneAppearance.from(theme).interfaceStyle != InterfaceStyle.classic &&
+      (theme.extension<QDoneThemeTokens>()?.id == QDoneThemeTokens.light.id ||
+          (theme.extension<QDoneThemeTokens>() == null &&
+              theme.brightness == Brightness.light));
 
   static OutlinedBorder of(
     BuildContext context, {
     double radius = 18,
     double cut = 20,
     BorderSide side = BorderSide.none,
-  }) => QDoneShape(
-    radius: radius,
-    cut: cut,
-    side: side,
-    angular: isAngular(context),
-  );
+  }) => context.isClassicQDone
+      ? RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: side,
+        )
+      : QDoneShape(
+          radius: radius,
+          cut: cut,
+          side: side,
+          angular: isAngular(context),
+        );
 
   static OutlinedBorder adapt(
     BuildContext context, {
     required OutlinedBorder monochrome,
     double radius = 18,
     double cut = 20,
-  }) => isAngular(context)
+  }) => context.isClassicQDone
+      ? RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: monochrome.side,
+        )
+      : isAngular(context)
       ? monochrome
       : QDoneShape(radius: radius, cut: cut, side: monochrome.side);
 
@@ -59,7 +72,9 @@ class QDoneShape extends OutlinedBorder {
     double radius = 18,
     double cut = 20,
   }) {
-    if (isAngular(context) || existing.backgroundBlendMode != null) {
+    if (context.isClassicQDone ||
+        isAngular(context) ||
+        existing.backgroundBlendMode != null) {
       return existing;
     }
     final border = existing.border;
