@@ -74,19 +74,23 @@ for p,node in documents.items():
         for i in ("widget_launch","widget_open_menu"):
             check(ids[i].get(a+"contentDescription") is not None and ids[i].get(a+"layout_width") == "48dp",f"{i}: inaccessible icon")
             check("R.id."+i in kt, f"{i}: not configured by provider")
+            check(i+"_back" not in ids and ids[i+"_ink"].get(a+"duplicateParentState") == "true",
+                  f"{p.name}: {i} must colour the glyph, not a key wrapper")
 for theme in ("light","graphite","turquoise","indigo"):
     action=documents[res/"drawable"/f"qdone_widget_{theme}_action.xml"]
     check(action.tag == "ripple" and any(n.get(a+"state_pressed") == "true" for n in action.iter()),f"{theme}: missing press feedback")
-    key = documents[res/"drawable"/f"qdone_widget_{theme}_key.xml"]
-    check(key.tag == "selector" and any(n.get(a+"state_focused") == "true" for n in key),
-          f"{theme}: keyboard focus is not distinct on the corner key")
-    curves = [n.get(a+"pathData", "") for n in key.iter("path")]
-    check(len(curves) == 3 and len(set(curves)) == 1 and curves[0].count("Q") >= 4,
-          f"{theme}: idle, pressed and focused keys must share the smooth shoulder")
+    tones = documents[res/"color"/f"qdone_widget_{theme}_glyph.xml"]
+    check(tones.tag == "selector" and all(any(e.get(a+k) == "true" for e in tones)
+          for k in ("state_pressed", "state_focused")), f"{theme}: both icon states are required")
+    for actionName in ("launch", "settings"):
+        glyph = documents[res/"drawable"/f"qdone_widget_{theme}_{actionName}.xml"]
+        check(glyph.tag == "layer-list" and len(glyph.findall(".//path")) == 2,
+              f"{theme}/{actionName}: expected only edge and face")
+        check(f"R.drawable.qdone_widget_{theme}_{actionName}" in kt,
+              f"{theme}/{actionName}: icon is not mapped by the provider")
     checker = documents[res/"drawable"/f"qdone_widget_{theme}_check_feedback.xml"]
     check(checker.tag == "inset" and checker.get(a+"insetTop") == "8dp",
           f"{theme}: checkbox feedback should not flash a full row")
-    check(f"R.drawable.qdone_widget_{theme}_key" in kt, f"{theme}: unused key")
 for mark in ("inverse", "accent", "winter", "cube_black", "cube_white"):
     check(("drawable","qdone_widget_mark_"+mark) in all_res,
           f"{mark}: visible widget identity missing")

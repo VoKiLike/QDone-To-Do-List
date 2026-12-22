@@ -146,11 +146,10 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 R.id.widget_status, R.id.widget_more)) {
                 views.setInt(id, "setBackgroundResource", palette.action)
             }
-            for (id in intArrayOf(R.id.widget_launch_back, R.id.widget_open_menu_back)) {
-                views.setImageViewResource(id, palette.key)
-                views.setInt(id, "setImageAlpha", ink.backingAlpha)
-            }
-            views.setInt(R.id.widget_launch_ink, "setColorFilter", inkPalette.accent)
+            // The launcher owns pressed/focused events. The 48dp hit area passes those
+            // states to its glyph; tint only the face so the narrow contrast edge survives.
+            views.setImageViewResource(R.id.widget_launch_ink, palette.launchGlyph)
+            views.setImageViewResource(R.id.widget_open_menu_ink, palette.settingsGlyph)
             views.setTextColor(R.id.widget_headline, palette.text)
             views.setTextColor(R.id.widget_day_label, inkPalette.muted)
             views.setTextColor(R.id.widget_status_ink, palette.text)
@@ -166,8 +165,6 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             }
             views.setImageViewResource(R.id.widget_title,
                 identity ?: if (palette.isLight) R.drawable.qdone_widget_q_mark_light else R.drawable.qdone_widget_q_mark)
-            views.setImageViewResource(R.id.widget_open_menu_ink, R.drawable.qdone_material_settings)
-            views.setInt(R.id.widget_open_menu_ink, "setColorFilter", palette.text)
             views.setTextViewText(R.id.widget_headline, context.getString(
                 if (snapshot?.compact == true) R.string.widget_focus else R.string.widget_today
             ))
@@ -420,7 +417,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val frame: Int,
         val fill: Int,
         val action: Int,
-        val key: Int,
+        val launchGlyph: Int,
+        val settingsGlyph: Int,
         val toggleFeedback: Int,
         val text: Int,
         val muted: Int,
@@ -438,19 +436,23 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             fun forTheme(theme: String) = when (theme) {
                 "light" -> WidgetPalette(true,
                     R.drawable.qdone_widget_light_frame, c("F5F4F1"), R.drawable.qdone_widget_light_action,
-                    R.drawable.qdone_widget_light_key, R.drawable.qdone_widget_light_check_feedback,
+                    R.drawable.qdone_widget_light_launch, R.drawable.qdone_widget_light_settings,
+                    R.drawable.qdone_widget_light_check_feedback,
                     c("1B1B1D"), c("515151"), c("242426"), c("873C19"), c("17664B"))
                 "indigo" -> WidgetPalette(false,
                     R.drawable.qdone_widget_indigo_frame, c("171128"), R.drawable.qdone_widget_indigo_action,
-                    R.drawable.qdone_widget_indigo_key, R.drawable.qdone_widget_indigo_check_feedback,
+                    R.drawable.qdone_widget_indigo_launch, R.drawable.qdone_widget_indigo_settings,
+                    R.drawable.qdone_widget_indigo_check_feedback,
                     c("F7F3FC"), c("C3B9D8"), c("C8B3FF"), c("F3A66B"), c("67D7B2"))
                 "turquoise" -> WidgetPalette(false,
                     R.drawable.qdone_widget_turquoise_frame, c("0B2026"), R.drawable.qdone_widget_turquoise_action,
-                    R.drawable.qdone_widget_turquoise_key, R.drawable.qdone_widget_turquoise_check_feedback,
+                    R.drawable.qdone_widget_turquoise_launch, R.drawable.qdone_widget_turquoise_settings,
+                    R.drawable.qdone_widget_turquoise_check_feedback,
                     c("F0F9FA"), c("B0CBD0"), c("7CE6E0"), c("F1A261"), c("61D5A9"))
                 else -> WidgetPalette(false,
                     R.drawable.qdone_widget_graphite_frame, c("111828"), R.drawable.qdone_widget_graphite_action,
-                    R.drawable.qdone_widget_graphite_key, R.drawable.qdone_widget_graphite_check_feedback,
+                    R.drawable.qdone_widget_graphite_launch, R.drawable.qdone_widget_graphite_settings,
+                    R.drawable.qdone_widget_graphite_check_feedback,
                     c("F3F6FC"), c("ADB8D0"), c("80D9F6"), c("F2A05B"), c("5DD6AC"))
             }
         }

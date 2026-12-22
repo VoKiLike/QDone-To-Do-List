@@ -7,7 +7,7 @@
         <ListView android:id="@+id/widget_list" android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:scrollbars="vertical" android:scrollbarStyle="insideOverlay"
             android:divider="@null" android:listSelector="@android:color/transparent" android:drawSelectorOnTop="false"
-            android:itemsCanFocus="true" android:cacheColorHint="@android:color/transparent"
+            android:descendantFocusability="afterDescendants" android:cacheColorHint="@android:color/transparent"
             android:contentDescription="@string/widget_scroll_tasks" />
     </LinearLayout>
 </FrameLayout>
