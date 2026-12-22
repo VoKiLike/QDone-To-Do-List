@@ -48,8 +48,9 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final months = _months;
     if (months == null ||
         !months.hasClients ||
-        months.position.isScrollingNotifier.value)
+        months.position.isScrollingNotifier.value) {
       return;
+    }
     final page = months.page;
     if (page == null) return;
     final target = page.round() + by;
