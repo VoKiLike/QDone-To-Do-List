@@ -43,7 +43,7 @@ for p,node in documents.items():
     ids = {x.get(a+"id","")[5:]: x for x in node.iter()}
     check(all(n.tag in {"FrameLayout","LinearLayout","ImageView","TextView"} for n in node.iter()),f"{p.name}: unsupported class")
     row = p.stem.startswith("qdone_widget_row")
-    required = ("widget_task_content","widget_task_done","widget_rule","widget_task_title","widget_task_meta") if row else ("widget_body_back","widget_header_back","widget_launch","widget_open_menu","widget_open_app","widget_more","widget_status")
+    required = ("widget_task_content","widget_task_done","widget_rule","widget_task_title","widget_task_meta") if row else ("widget_body_back","widget_header_rule","widget_launch","widget_open_menu","widget_open_app","widget_more","widget_status")
     check(all(id_ in ids for id_ in required),f"{p.name}: missing mandatory views")
     if row:
         check(ids["widget_task_done"].get(a+"layout_width") == "48dp",f"{p.name}: inconsistent toggle width")

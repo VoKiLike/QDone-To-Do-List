@@ -17,6 +17,30 @@ class SurfaceContracts(TestCase):
             el = by_id(body,name)
             self.assertIsNone(attr(el,"background"))
         self.assertEqual(attr(by_id(body,"widget_body_back"),"importantForAccessibility"),"no")
+    def test_artwork_does_not_fill_empty_launcher_space(self):
+        tree = layout("qdone_widget")
+        surface = by_id(tree, "widget_surface")
+        self.assertEqual(attr(surface, "layout_height"), "wrap_content")
+        self.assertIsNotNone(by_id(surface, "widget_back"))
+        self.assertIsNotNone(by_id(surface, "widget_body_back"))
+        self.assertIsNone(attr(tree, "background"))
+
+    def test_pager_shares_header_instead_of_consuming_a_task_row(self):
+        header = by_id(layout("qdone_widget"), "widget_header")
+        pager = by_id(header, "widget_more")
+        self.assertEqual(attr(pager, "layout_width"), "48dp")
+        self.assertEqual(attr(pager, "layout_height"), "48dp")
+        self.assertEqual(attr(pager, "clickable"), "true")
+
+    def test_brand_variant_images_exist_for_notification_and_recents(self):
+        project = RES.parents[4]
+        manifest = ET.parse(RES.parent / "AndroidManifest.xml").getroot()
+        expected = {"Original":"original", "Inverse":"inverse", "Winter":"winter",
+                    "Accent":"accent", "CubeBlack":"cube_black", "CubeWhite":"cube_white"}
+        for n in manifest.findall("./application/activity-alias"):
+            key = attr(n, "name").split(".Launcher")[-1]
+            self.assertTrue((project/"assets/images/launcher"/(expected[key]+".png")).is_file())
+
     def test_equal_hit_targets(self):
         tree = layout("qdone_widget")
         for name in ("widget_open_menu","widget_launch"):

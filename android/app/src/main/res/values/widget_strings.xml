@@ -10,6 +10,8 @@
     <string name="widget_restore_task">Вернуть в работу: %1$s</string>
     <string name="widget_task_completed">Готово</string>
     <string name="widget_task_overdue">Просрочено</string>
+    <string name="widget_page_action">Страница %1$d из %2$d. Перейти на страницу %3$d</string>
+    <string name="widget_late_short">Проср.</string>
     <string name="widget_more">Ещё %1$d · открыть план</string>
     <string name="widget_description">Задачи на сегодня. План или фокус в цветах текущей темы QDone.</string>
     <string name="widget_col_time">Время</string>

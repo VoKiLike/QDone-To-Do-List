@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -14,12 +15,48 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var launcherIdentity: QDoneLauncherIcon? = null
+    private var selectedIcon: String? = null
+    private fun reflectChoice(key: String) {
+        val switched = selectedIcon != null && selectedIcon != key
+        selectedIcon = key
+        launcherIdentity?.publishLargeIcon(key)
+        updateRecents()
+        if (switched) {
+            // Let the provider rebuild from its existing local snapshot. No Flutter/SQLite sync.
+            val component = ComponentName(this, QDoneWidgetProvider::class.java)
+            val manager = AppWidgetManager.getInstance(this)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isNotEmpty()) sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(component).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
+        }
+    }
+
+    private fun updateRecents() {
+        val key = selectedIcon ?: return
+        runCatching { launcherIdentity?.applyToRecents(this, key) }
+            .onFailure { Log.w("QDoneIdentity", "Task icon unavailable on this launcher", it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val controller = launcherIdentity ?: return
+        val key = runCatching { controller.selected() }.getOrNull() ?: return
+        reflectChoice(key)
+    }
+
+    override fun onPause() {
+        // Flutter may have updated the task description on a navigation/theme change.
+        updateRecents()
+        super.onPause()
+    }
+
     private var pendingFileResult: MethodChannel.Result? = null
     private var pendingExportContent: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger)
+        launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
         configureWidgetHost(flutterEngine)
         QDoneNotificationSettings.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
