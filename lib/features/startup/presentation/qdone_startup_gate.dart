@@ -140,7 +140,12 @@ class _QDoneStartupSurfaceState extends State<QDoneStartupSurface> {
       children: [
         ExcludeSemantics(
           excluding: !_released,
-          child: IgnorePointer(ignoring: !_released, child: widget.child),
+          child: IgnorePointer(
+            ignoring: !_released,
+            // Home stays mounted and can load its data, but its ambient
+            // painters must not tick underneath an opaque custom photo.
+            child: TickerMode(enabled: _released, child: widget.child),
+          ),
         ),
         if (!_removed)
           IgnorePointer(
