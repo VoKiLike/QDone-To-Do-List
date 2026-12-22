@@ -22,14 +22,14 @@ class MainActivity : FlutterActivity() {
         selectedIcon = key
         launcherIdentity?.publishLargeIcon(key)
         updateRecents()
-        if (switched) {
+        if (switched) runCatching {
             // Let the provider rebuild from its existing local snapshot. No Flutter/SQLite sync.
             val component = ComponentName(this, QDoneWidgetProvider::class.java)
             val manager = AppWidgetManager.getInstance(this)
             val ids = manager.getAppWidgetIds(component)
             if (ids.isNotEmpty()) sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
                 .setComponent(component).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
-        }
+        }.onFailure { Log.w("QDoneIdentity", "Widget art refresh deferred", it) }
     }
 
     private fun updateRecents() {
