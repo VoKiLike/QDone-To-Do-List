@@ -277,6 +277,36 @@ void main() {
       );
       expect(find.text('Выберите палитру интерфейса'), findsOneWidget);
       await _capture(tester, capture, dir, 'classic-menu');
+      // Both presentations use the same mounted task controller. Switching a
+      // skin must not replace the repository or alter the selected task.
+      final retainedRepository = container.read(taskRepositoryProvider);
+      Future<void> checkTasks(bool classic) async {
+        appRouter.go('/tasks');
+        await _settle(tester);
+        final sample = find.text('Подготовить макет');
+        if (sample.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            sample,
+            130,
+            scrollable: find.byType(Scrollable).first,
+          );
+        }
+        expect(tester.element(sample.first).isClassicQDone, classic);
+        expect(
+          container.read(taskRepositoryProvider),
+          same(retainedRepository),
+        );
+        await _capture(
+          tester,
+          capture,
+          dir,
+          classic ? 'classic-tasks' : 'modern-tasks',
+        );
+      }
+
+      await checkTasks(true);
+      appRouter.go('/menu');
+      await _settle(tester);
       await tester.ensureVisible(find.text('Кастомизация'));
       await tester.tap(find.text('Кастомизация'));
       await _settle(tester);
@@ -292,6 +322,7 @@ void main() {
       await _settle(tester);
       expect(tester.element(find.text('Кастомизация')).isClassicQDone, isFalse);
       expect(find.text('Выберите палитру интерфейса'), findsNothing);
+      await checkTasks(false);
       expect(tester.takeException(), isNull);
       await stop();
     },
