@@ -79,6 +79,25 @@ class WidgetDaySnapshotTest {
         assertNull(WidgetDaySnapshot.read(raw, "2026-12-25"))
     }
 
+    @Test fun largeListsSurviveTodayAndMidnightButCorruptOversizedListsAreRefused() {
+        fun rows(n: Int) = org.json.JSONArray().apply {
+            repeat(n) { put(JSONObject().put("id", "task$it").put("title", "Задача $it")) }
+        }
+        val root = JSONObject().put("v", 1).put("day", "2026-12-22").put("tasks", rows(74))
+            .put("days", JSONObject().put("2026-12-23", rows(100)))
+        assertEquals(74, WidgetDaySnapshot.read(root.toString(),"2026-12-22")!!.rows.length())
+        assertEquals("task99", WidgetDaySnapshot.read(root.toString(),"2026-12-23")!!.rows.getJSONObject(99).getString("id"))
+        assertNull(WidgetDaySnapshot.read(root.put("tasks", rows(101)).toString(),"2026-12-22"))
+    }
+
+    @Test fun importedDisplayTextIsBoundedWithoutBreakingUtf16OrTruncatingIdentity() {
+        assertEquals("a", WidgetDaySnapshot.label("a🦉b", 2))
+        assertEquals("a🦉", WidgetDaySnapshot.label("a🦉b", 3))
+        val row = JSONObject().put("id","id".repeat(300)).put("title","t")
+        val raw = JSONObject().put("v",1).put("day","today").put("tasks",org.json.JSONArray().put(row))
+        assertNull(WidgetDaySnapshot.read(raw.toString(), "today"))
+    }
+
     @Test fun freshnessUsesTheDeviceCalendarNotUtc() {
         val instant = Date.from(Instant.parse("2026-12-21T22:15:00Z"))
         assertEquals("2026-12-22", WidgetDaySnapshot.localDay(instant, TimeZone.getTimeZone("Europe/Kaliningrad")))

@@ -20,6 +20,18 @@ internal data class WidgetDaySnapshot(
     val theme: String
 ) {
     companion object {
+        const val MAX_TASKS = 100
+        // At most the current day plus three bounded buckets. Reject a corrupt
+        // envelope before parsing it on a widget broadcast/launcher binder thread.
+        const val MAX_CHARS = 1_000_000
+
+        // Clip presentation only; never shorten an ID (that could target a different task).
+        fun label(value: String, maxUnits: Int): String {
+            if (value.length <= maxUnits) return value
+            val end = if (Character.isHighSurrogate(value[maxUnits - 1])) maxUnits - 1 else maxUnits
+            return value.substring(0, end)
+        }
+
         fun localDay(date: Date = Date(), zone: TimeZone = TimeZone.getDefault()): String =
             SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = zone }.format(date)
 
@@ -50,7 +62,7 @@ internal data class WidgetDaySnapshot(
 
         /** No snapshot, old schema/day, or corrupt rows => refresh, never "no tasks". */
         fun read(raw: String?, today: String): WidgetDaySnapshot? {
-            if (raw.isNullOrBlank()) return null
+            if (raw.isNullOrBlank() || raw.length > MAX_CHARS) return null
             val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
             if (obj.optInt("v", -1) != 1) return null
             val rows = if (obj.optString("day") == today) {
@@ -58,10 +70,11 @@ internal data class WidgetDaySnapshot(
             } else {
                 obj.optJSONObject("days")?.optJSONArray(today)
             } ?: return null
-            if (rows.length() > 10) return null
+            if (rows.length() > MAX_TASKS) return null
             for (index in 0 until rows.length()) {
                 val row = rows.optJSONObject(index) ?: return null
-                if (row.optString("id").isBlank() || !row.has("title")) return null
+                val id = row.optString("id")
+                if (id.isBlank() || id.length > 512 || row.optString("dueKey").length > 64 || !row.has("title")) return null
             }
             return WidgetDaySnapshot(today, rows, obj.optBoolean("compact"), transparency(obj), obj.optString("theme", "dark"))
         }

@@ -63,7 +63,10 @@ class HomeWidgetSyncService {
       local.month,
       local.day + 3,
     ).subtract(const Duration(microseconds: 1));
-    final limit = settings.widgetTaskLimit.clamp(1, 10);
+    final limit = settings.widgetTaskLimit.clamp(
+      1,
+      UserSettings.maxWidgetTasks,
+    );
     final candidates = [
       if (settings.widgetShowsOverdue)
         ...(await taskRepository.readSectionPage(
@@ -130,7 +133,8 @@ class HomeWidgetSyncService {
           return order == 0 ? a.id.compareTo(b.id) : order;
         });
       final serialized = rows
-          .take(settings.widgetTaskLimit.clamp(1, 10))
+          .where((row) => row.id.length <= 512)
+          .take(settings.widgetTaskLimit.clamp(1, UserSettings.maxWidgetTasks))
           .map((row) => row.toJson())
           .toList();
       buckets[WidgetStorageContract.localDay(day)] = serialized;
@@ -204,7 +208,10 @@ class HomeWidgetSyncService {
     }
 
     return WidgetPayload(
-      tasks: widgetTasks.take(settings.widgetTaskLimit.clamp(1, 10)).toList(),
+      tasks: widgetTasks
+          .where((row) => row.id.length <= 512)
+          .take(settings.widgetTaskLimit.clamp(1, UserSettings.maxWidgetTasks))
+          .toList(),
     );
   }
 

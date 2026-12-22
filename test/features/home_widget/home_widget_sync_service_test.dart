@@ -56,6 +56,29 @@ void main() {
     expect(UserSettings.fromJson({'widgetColorStyle': 'unknown'}).widgetColorStyle, WidgetColorStyle.follow);
   });
 
+  test('74 scheduled tasks reach the widget without losing old privacy caps', () {
+    final day = DateTime(2026, 12, 22, 12);
+    final tasks = List.generate(74, (i) => _task(id: 'row_$i', title: 'Задача $i', date: day));
+    const service = HomeWidgetSyncService();
+    for (final (settings, count) in [
+      (const UserSettings(), 20),
+      (UserSettings.fromJson({}), 5),
+      (UserSettings.fromJson({'widgetTaskLimit': 7}), 7),
+      (const UserSettings(widgetTaskLimit: 100), 74),
+    ]) {
+      final single = jsonDecode(service.buildSnapshot(tasks: tasks, settings: settings, asOf: day));
+      final rolling = jsonDecode(service.buildRollingSnapshotFromCandidates(
+        candidates: tasks, settings: settings, asOf: day,
+      ));
+      expect((single['tasks'] as List).length, count);
+      expect((rolling['tasks'] as List).length, count);
+      if (count == 74) {
+        expect((rolling['tasks'] as List).map((r) => r['id']).toSet(), tasks.map((r) => r.id).toSet());
+        expect((rolling['days']['2026-12-23'] as List).length, count);
+      }
+    }
+  });
+
   test('both native envelopes preserve the selected transparency', () {
     const service = HomeWidgetSyncService();
     final now = DateTime(2026, 12, 21, 12);

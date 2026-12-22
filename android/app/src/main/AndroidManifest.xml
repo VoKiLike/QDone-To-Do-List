@@ -25,6 +25,12 @@
               android:resource="@style/NormalTheme"
               />
         </activity>
+        <activity
+            android:name="com.volkoweb.qdone.WidgetRowActionActivity"
+            android:exported="false" android:noHistory="true" android:excludeFromRecents="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay" />
+        <service android:name="com.volkoweb.qdone.QDoneWidgetRowsService"
+            android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
         <activity-alias
             android:name="com.volkoweb.qdone.LauncherOriginal"
             android:targetActivity="com.volkoweb.qdone.MainActivity"
