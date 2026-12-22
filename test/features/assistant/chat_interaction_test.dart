@@ -26,6 +26,77 @@ class _Delayed implements LocalConversationModel {
 void main() {
   final send = find.byKey(const ValueKey('assistant-send'));
   final note = find.byKey(const ValueKey('assistant-note'));
+  for (final reduceMotion in [false, true]) {
+    testWidgets(
+      'composer has a bare 48dp arrow; press and cancellation (reduce motion: $reduceMotion)',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.indigo(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: reduceMotion),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: AssistantWorkspace(onReview: (_) async => false),
+            ),
+          ),
+        );
+        final native = find.descendant(
+          of: send,
+          matching: find.byType(IconButton),
+        );
+        final icon = find.descendant(
+          of: send,
+          matching: find.byIcon(Icons.arrow_upward_rounded),
+        );
+        final transform = find
+            .ancestor(of: icon, matching: find.byType(Transform))
+            .first;
+        double scale() =>
+            tester.widget<Transform>(transform).transform.entry(0, 0);
+        final control = tester.widget<IconButton>(native);
+        expect(control.onPressed, isNull);
+        expect(control.tooltip, 'Отправить');
+        expect(tester.getSize(native), const Size(48, 48));
+        for (final states in <Set<WidgetState>>[
+          {},
+          {WidgetState.disabled},
+          {WidgetState.pressed},
+        ]) {
+          expect(
+            control.style!.backgroundColor!.resolve(states),
+            Colors.transparent,
+          );
+          expect(
+            control.style!.overlayColor!.resolve(states),
+            Colors.transparent,
+          );
+          expect(control.style!.side!.resolve(states), BorderSide.none);
+        }
+        await tester.enterText(note, 'Купить чай');
+        await tester.pumpAndSettle();
+        expect(tester.widget<IconButton>(native).onPressed, isNotNull);
+        final gesture = await tester.startGesture(tester.getCenter(send));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 110));
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(scale(), reduceMotion ? equals(1.0) : lessThan(.99));
+        expect(tester.getSize(native), const Size(48, 48));
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+        expect(scale(), 1);
+        expect(find.text('Что у вас в планах?'), findsOneWidget);
+        expect(tester.widget<TextField>(note).controller!.text, 'Купить чай');
+        await tester.tapAt(tester.getTopLeft(send) + const Offset(4, 5));
+        await tester.pumpAndSettle();
+        expect(find.text('Черновик задачи'), findsOneWidget);
+        expect(tester.widget<TextField>(note).controller!.text, isEmpty);
+      },
+    );
+  }
   testWidgets(
     'cancelling future inference releases token and ignores stale result in new conversation',
     (tester) async {

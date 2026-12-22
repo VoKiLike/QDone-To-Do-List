@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/core/theme/app_theme.dart';
-import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
@@ -97,8 +96,11 @@ void main() {
       expect(find.text('ИИ-модель не установлена'), findsOneWidget);
       expect(
         tester
-            .widget<QDoneActionKey>(
-              find.byKey(const ValueKey('assistant-send')),
+            .widget<IconButton>(
+              find.descendant(
+                of: find.byKey(const ValueKey('assistant-send')),
+                matching: find.byType(IconButton),
+              ),
             )
             .onPressed,
         isNull,

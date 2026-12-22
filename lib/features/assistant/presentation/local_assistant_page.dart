@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
-import 'package:qdone/core/widgets/qdone_action_key.dart';
+import 'package:qdone/features/assistant/presentation/chat_send_arrow.dart';
 import 'package:qdone/features/assistant/data/local_chat_store.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
@@ -616,14 +616,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
                             ),
                           ),
                         ),
-                        QDoneActionKey(
+                        ChatSendArrow(
                           key: const ValueKey('assistant-send'),
-                          primary: true,
-                          iconOnly: true,
-                          label: generating ? 'Остановить ответ' : 'Отправить',
-                          icon: generating
-                              ? Icons.stop_rounded
-                              : Icons.arrow_upward_rounded,
+                          stopping: generating,
                           onPressed: generating
                               ? _cancel
                               : (_typed && !_reviewing ? _send : null),
