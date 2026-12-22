@@ -53,14 +53,16 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
 
   Future<void> setInterfaceStyle(InterfaceStyle style) async {
     final current = state.valueOrNull ?? await _currentSettings();
-    if (current.interfaceStyle != style)
+    if (current.interfaceStyle != style) {
       await update(current.copyWith(interfaceStyle: style));
+    }
   }
 
   Future<void> setAmbientBackgroundStyle(AmbientBackgroundStyle style) async {
     final current = state.valueOrNull ?? await _currentSettings();
-    if (current.ambientBackgroundStyle != style)
+    if (current.ambientBackgroundStyle != style) {
       await update(current.copyWith(ambientBackgroundStyle: style));
+    }
   }
 
   Future<void> setThemeMode(AppThemeMode mode) async {
