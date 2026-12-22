@@ -1,12 +1,73 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_sheet.dart';
 
 void main() {
+  testWidgets(
+    'review action ink clears 4.5:1 on each gradient in both interfaces and all four palettes',
+    (tester) async {
+      for (final theme in [
+        for (final style in InterfaceStyle.values) ...[
+          AppTheme.light(style),
+          AppTheme.dark(style),
+          AppTheme.indigo(style),
+          AppTheme.turquoise(style),
+        ],
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: AssistantWorkspace(
+              key: ObjectKey(theme),
+              onBack: () {},
+              onReview: (_) async => false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Вставить пример'));
+        await tester.tap(find.text('Вставить пример'));
+        await tester.pumpAndSettle();
+        final action = find.byKey(const ValueKey('assistant-review'));
+        final label = tester.widget<Text>(
+          find.descendant(of: action, matching: find.text('Открыть черновик')),
+        );
+        final ink = label.style!.color!.computeLuminance();
+        final panel =
+            tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: action,
+                            matching: find.byWidgetPredicate(
+                              (w) =>
+                                  w is DecoratedBox &&
+                                  w.decoration is ShapeDecoration &&
+                                  (w.decoration as ShapeDecoration).gradient
+                                      is LinearGradient,
+                            ),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as ShapeDecoration;
+        for (final stop in (panel.gradient! as LinearGradient).colors) {
+          final paper = stop.computeLuminance();
+          final contrast = ink > paper
+              ? (ink + .05) / (paper + .05)
+              : (paper + .05) / (ink + .05);
+          expect(contrast, greaterThanOrEqualTo(4.5));
+        }
+      }
+    },
+  );
+
   testWidgets(
     'manual mode labels its limits; cancel retains note; save clears it',
     (tester) async {
@@ -28,7 +89,7 @@ void main() {
       final note = find.byKey(const ValueKey('assistant-note'));
       final review = find.byKey(const ValueKey('assistant-review'));
       expect(find.text('ИИ-модель не установлена'), findsOneWidget);
-      expect(tester.widget<FilledButton>(review).onPressed, isNull);
+      expect(tester.widget<QDoneActionKey>(review).onPressed, isNull);
       await tester.ensureVisible(find.text('Вставить пример'));
       await tester.tap(find.text('Вставить пример'));
       await tester.pumpAndSettle();
