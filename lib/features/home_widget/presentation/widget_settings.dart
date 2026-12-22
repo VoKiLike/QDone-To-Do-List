@@ -98,17 +98,42 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
             ),
             const SizedBox(height: 8),
             Text(
-              _installed == null
-                  ? 'Цвета автоматически повторяют тему QDone.'
-                  : _installed == 0
-                  ? 'Виджет ещё не добавлен. Цвета повторяют тему QDone.'
-                  : 'Цвета на домашнем экране повторяют тему QDone.',
+              _installed == 0
+                  ? 'Виджет ещё не добавлен на домашний экран.'
+                  : 'Настройте виджет для домашнего экрана.',
               style: TextStyle(color: colors.subdued),
             ),
             const SizedBox(height: 14),
             if (!_isAndroid)
               const Text('Виджет доступен на домашнем экране Android.')
             else ...[
+              Text(
+                'Палитра виджета',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final style in WidgetColorStyle.values)
+                    ChoiceChip(
+                      label: Text(style.label),
+                      selected: style == settings.widgetColorStyle,
+                      shape: QDoneShape.of(context, radius: 12, cut: 12),
+                      onSelected: _busy
+                          ? null
+                          : (selected) {
+                              if (selected) {
+                                _apply(
+                                  () => controller.setWidgetColorStyle(style),
+                                  appearanceOnly: true,
+                                );
+                              }
+                            },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
               SegmentedButton<bool>(
                 segments: const [
                   ButtonSegment(value: false, label: Text('План')),

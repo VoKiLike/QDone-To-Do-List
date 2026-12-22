@@ -76,6 +76,34 @@ void main() {
     expect((await settingsRepo.read()).widgetTransparency, greaterThan(0.8));
   });
 
+  testWidgets('widget colour control changes the widget only and requests a redraw', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final service = _RecordingService();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      homeWidgetSyncServiceProvider.overrideWithValue(service),
+      taskRepositoryProvider.overrideWithValue(_NoTasks()),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: Scaffold(body: SingleChildScrollView(
+        child: WidgetSettings(settings: UserSettings()),
+      ))),
+    ));
+    await tester.pumpAndSettle();
+    final choice = find.widgetWithText(ChoiceChip, 'Индиго');
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    final saved = await container.read(settingsRepositoryProvider).read();
+    expect(saved.widgetColorStyle, WidgetColorStyle.indigo);
+    expect(saved.themeMode.name, 'dark');
+    expect(service.redrawn, 1);
+    expect(service.published, isEmpty);
+  });
+
   testWidgets('unsupported launcher has an honest installation fallback', (
     tester,
   ) async {

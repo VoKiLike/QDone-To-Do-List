@@ -44,7 +44,7 @@ class HomeWidgetSyncService {
       'showCompleted': settings.widgetShowsCompleted,
       'showOverdue': settings.widgetShowsOverdue,
       'taskLimit': settings.widgetTaskLimit,
-      'theme': settings.themeMode.name,
+      'theme': settings.widgetThemeName,
       'transparency': settings.widgetTransparency,
     });
   }
@@ -146,7 +146,7 @@ class HomeWidgetSyncService {
       'showCompleted': settings.widgetShowsCompleted,
       'showOverdue': settings.widgetShowsOverdue,
       'taskLimit': settings.widgetTaskLimit,
-      'theme': settings.themeMode.name,
+      'theme': settings.widgetThemeName,
       'transparency': settings.widgetTransparency,
     });
   }
@@ -223,7 +223,8 @@ class HomeWidgetSyncService {
     if (task.isArchived || task.status == TaskStatus.archived) return false;
     final dueToday = DateUtils.isSameDay(task.dueDate, today);
     if (!task.isCompleted) {
-      return dueToday || (settings.widgetShowsOverdue && task.isOverdueAt(today));
+      return dueToday ||
+          (settings.widgetShowsOverdue && task.isOverdueAt(today));
     }
     if (!settings.widgetShowsCompleted) {
       return false;

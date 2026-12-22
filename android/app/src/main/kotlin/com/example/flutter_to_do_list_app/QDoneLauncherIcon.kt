@@ -141,7 +141,14 @@ internal class QDoneLauncherIcon(private val context: Context) {
         fun widgetArtwork(context: Context): Int? {
             val key = runCatching { QDoneLauncherIcon(context).selected() }.getOrNull()
             // The original theme retains the wallpaper-friendly transparent Q mark.
-            return if (key == null || key == ORIGINAL) null else icons[key]
+            return when (key) {
+                "inverse" -> R.drawable.qdone_widget_mark_inverse
+                "winter" -> R.drawable.qdone_widget_mark_winter
+                "accent" -> R.drawable.qdone_widget_mark_accent
+                "cube_black" -> R.drawable.qdone_widget_mark_cube_black
+                "cube_white" -> R.drawable.qdone_widget_mark_cube_white
+                else -> null
+            }
         }
 
         fun install(context: Context, messenger: BinaryMessenger, onSelected: (String) -> Unit): QDoneLauncherIcon {

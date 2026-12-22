@@ -41,6 +41,21 @@ void main() {
     }
   });
 
+  test('independent widget palette survives settings serialization and both envelope variants', () {
+    const service = HomeWidgetSyncService();
+    final now = DateTime(2026, 12, 21, 12);
+    final old = UserSettings.fromJson({'themeMode': 'indigo'});
+    expect(old.widgetThemeName, 'indigo');
+    expect(old.copyWith(themeMode: AppThemeMode.system).widgetThemeName, 'system');
+    final manual = UserSettings.fromJson(old.copyWith(widgetColorStyle: WidgetColorStyle.light).toJson());
+    expect(manual.themeMode, AppThemeMode.indigo);
+    expect(jsonDecode(service.buildSnapshot(tasks: [], settings: manual, asOf: now))['theme'], 'light');
+    expect(jsonDecode(service.buildRollingSnapshotFromCandidates(
+      candidates: [], settings: manual, asOf: now,
+    ))['theme'], 'light');
+    expect(UserSettings.fromJson({'widgetColorStyle': 'unknown'}).widgetColorStyle, WidgetColorStyle.follow);
+  });
+
   test('both native envelopes preserve the selected transparency', () {
     const service = HomeWidgetSyncService();
     final now = DateTime(2026, 12, 21, 12);
