@@ -1,6 +1,6 @@
 package com.volkoweb.qdone
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
 import org.junit.Test
 
 class WidgetLayoutFitTest {
@@ -9,7 +9,7 @@ class WidgetLayoutFitTest {
     }
 
     @Test fun agendaUsesHeightWithoutSacrificingLastRowToFooter() {
-        assertEquals(WidgetLayoutFit(0, 2, 0, 5), WidgetLayoutFit.rows(195, 10, false))
+        assertEquals(WidgetLayoutFit(0, 3, 0, 4), WidgetLayoutFit.rows(195, 10, false))
         assertEquals(WidgetLayoutFit(0, 2, 0, 1), WidgetLayoutFit.rows(195, 2, false))
         assertEquals(WidgetLayoutFit(0, 4, 0, 3), WidgetLayoutFit.rows(244, 10, false))
     }
@@ -28,6 +28,13 @@ class WidgetLayoutFitTest {
             }
             assertEquals((0 until count).toList(), actual)
         }
+    }
+
+    @Test fun optionalColumnNamesNeverDisplaceAnotherTask() {
+        val tight = WidgetLayoutFit.rows(244, 10, false)
+        assertEquals(4, tight.visible)
+        assertFalse(tight.fitsLegend(244))
+        assertTrue(tight.fitsLegend(256))
     }
 
     @Test fun focusAndEmptyRenderNoExtraRows() {

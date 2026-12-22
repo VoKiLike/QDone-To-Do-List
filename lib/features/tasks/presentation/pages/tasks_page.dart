@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
@@ -10,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
+import 'package:qdone/core/widgets/neon_controls.dart';
+import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'package:qdone/core/widgets/qdone_brand_text.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
@@ -197,40 +199,27 @@ class _HomeMasthead extends SliverPersistentHeaderDelegate {
   ) {
     final frosted = overlapsContent || shrinkOffset > .5;
     final canvas = AppColors.tokens(context).canvas;
-    final flat =
-        MediaQuery.highContrastOf(context) ||
-        MediaQuery.disableAnimationsOf(context);
     return Stack(
       fit: StackFit.expand,
+      clipBehavior: Clip.none,
       children: [
         if (frosted)
-          IgnorePointer(
-            key: const ValueKey('home-masthead-frost'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _MastheadBand(
-                    sigma: 8,
-                    flat: flat,
-                    top: canvas.withValues(alpha: flat ? 1 : .86),
-                    bottom: canvas.withValues(alpha: flat ? 1 : .62),
-                  ),
-                ),
-                // The old single blur cut off both texture and 56% tint at
-                // the same pixel. Decay the tint to nothing and use a much
-                // lighter filter before meeting the unobscured scroll view.
-                SizedBox(
-                  height: 16,
-                  child: _MastheadBand(
-                    key: const ValueKey('home-masthead-feather'),
-                    sigma: 2,
-                    flat: flat,
-                    top: canvas.withValues(alpha: flat ? 1 : .62),
-                    bottom: canvas.withValues(alpha: 0),
-                  ),
-                ),
-              ],
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            // Extend only the paint, not the sliver or its hit target. The
+            // fade starts below the text instead of revealing two competing
+            // labels at the pinned title's baseline.
+            bottom: -28,
+            child: IgnorePointer(
+              key: const ValueKey('home-masthead-frost'),
+              child: QDoneFeatheredGlass(
+                key: const ValueKey('home-masthead-feather'),
+                edge: AxisDirection.down,
+                feather: 40,
+                tint: canvas.withValues(alpha: .84),
+              ),
             ),
           ),
         Padding(
@@ -243,55 +232,87 @@ class _HomeMasthead extends SliverPersistentHeaderDelegate {
   }
 }
 
-class _MastheadBand extends StatelessWidget {
-  const _MastheadBand({
-    super.key,
-    required this.sigma,
-    required this.flat,
-    required this.top,
-    required this.bottom,
-  });
-  final double sigma;
-  final bool flat;
-  final Color top, bottom;
-
-  @override
-  Widget build(BuildContext context) => ClipRect(
-    child: BackdropFilter(
-      enabled: !flat,
-      filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [top, bottom],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class _Header extends StatelessWidget {
   const _Header({this.onAdd});
 
   final Future<void> Function()? onAdd;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Row(
-      children: [
-        const Expanded(child: QDoneBrandText(fontSize: 28, letterSpacing: 4.8)),
-        const SizedBox(width: 8),
-        _AddTaskButton(
-          onAdd: onAdd,
-          showLabel:
-              !context.isClassicQDone &&
-              constraints.maxWidth >= 282 &&
-              MediaQuery.textScalerOf(context).scale(14) <= 18,
+  Widget build(BuildContext context) => Row(
+    children: [
+      const QDoneSidebarButton(),
+      Expanded(
+        // Measure the actual free width after the optional menu control.
+        // Narrow screens keep the complete wordmark and an accessible CTA.
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              const Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: QDoneBrandText(fontSize: 28, letterSpacing: 4.8),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (context.isClassicQDone)
+                _ClassicAddTaskButton(onAdd: onAdd)
+              else
+                _AddTaskButton(
+                  onAdd: onAdd,
+                  showLabel:
+                      constraints.maxWidth >= 282 &&
+                      MediaQuery.textScalerOf(context).scale(14) <= 18,
+                ),
+            ],
+          ),
         ),
-      ],
+      ),
+    ],
+  );
+}
+
+// 0.5.12 used one 48dp NeonActionButton with the literal plus, the
+// repeating interior sweep and the glow on its lower rim. Reuse that
+// exact control rather than painting the modern inlaid key into a pill.
+class _ClassicAddTaskButton extends StatefulWidget {
+  const _ClassicAddTaskButton({required this.onAdd});
+  final Future<void> Function()? onAdd;
+
+  @override
+  State<_ClassicAddTaskButton> createState() => _ClassicAddTaskButtonState();
+}
+
+class _ClassicAddTaskButtonState extends State<_ClassicAddTaskButton> {
+  bool _opening = false;
+
+  Future<void> _open() async {
+    final action = widget.onAdd;
+    if (_opening || action == null) return;
+    setState(() => _opening = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Создать задачу',
+    excludeFromSemantics: true,
+    child: RepaintBoundary(
+      child: NeonActionButton(
+        key: const ValueKey('home-classic-add'),
+        onPressed: widget.onAdd == null ? null : _open,
+        height: 48,
+        attentionGlow: !_opening,
+        label: const Text(
+          '+',
+          semanticsLabel: 'Создать задачу',
+          style: TextStyle(fontSize: 22, height: 1),
+        ),
+      ),
     ),
   );
 }
@@ -484,12 +505,7 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
     final caption = enabled
         ? (tokens.isLight ? const Color(0xFFFBFAF7) : tokens.foreground)
         : tokens.subdued;
-    final classic = context.isClassicQDone;
-    final shape = classic
-        ? const Size(78, 50)
-        : widget.showLabel
-        ? const Size(148, 62)
-        : const Size(66, 58);
+    final shape = widget.showLabel ? const Size(148, 62) : const Size(66, 58);
     final cue = reduceMotion || !enabled ? kAlwaysDismissedAnimation : _cue;
     final well = enabled
         ? (tokens.isLight ? const Color(0xFFF4F1EA) : tokens.primary)
@@ -551,7 +567,6 @@ class _AddTaskButtonState extends ConsumerState<_AddTaskButton>
                     painter: _AddKeyPlate(
                       cue,
                       hasCaption: widget.showLabel,
-                      classic: classic,
                       useSharedShape: !tokens.isLight,
                       top: disabled
                           ? tokens.mutedSurface
@@ -664,7 +679,6 @@ class _AddKeyPlate extends CustomPainter {
     this.progress, {
     required this.hasCaption,
     required this.useSharedShape,
-    required this.classic,
     required this.top,
     required this.bottom,
     required this.rim,
@@ -675,7 +689,6 @@ class _AddKeyPlate extends CustomPainter {
   final Animation<double> progress;
   final bool hasCaption;
   final bool useSharedShape;
-  final bool classic;
   final Color top, bottom, rim, well;
   final Color? focus;
 
@@ -700,14 +713,7 @@ class _AddKeyPlate extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final outline = classic
-        ? (Path()..addRRect(
-            RRect.fromRectAndRadius(
-              rect.deflate(1.2),
-              const Radius.circular(17),
-            ),
-          ))
-        : useSharedShape
+    final outline = useSharedShape
         ? QDoneShape.path(rect.deflate(1.2), radius: 17, cut: 20)
         : _plate(size);
     final paint = Paint();
@@ -807,7 +813,6 @@ class _AddKeyPlate extends CustomPainter {
       old.progress != progress ||
       old.hasCaption != hasCaption ||
       old.useSharedShape != useSharedShape ||
-      old.classic != classic ||
       old.top != top ||
       old.bottom != bottom ||
       old.rim != rim ||

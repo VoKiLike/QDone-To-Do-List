@@ -8,13 +8,19 @@ class AmbientLayer extends StatefulWidget {
     required this.builder,
     this.period = const Duration(seconds: 12),
     this.trackViewport = false,
-  });
+    this.decorativePaintHz,
+  }) : assert(decorativePaintHz == null || decorativePaintHz > 0);
   final Widget Function(BuildContext, ValueNotifier<double>) builder;
   final Duration period;
 
   /// Dashboard cards can stay alive in a sliver cache after scrolling away.
   /// Avoid animating them there. Unscrolled page backgrounds need no observer.
   final bool trackViewport;
+
+  /// Optional sampling budget for slow background paint only. No timer is
+  /// started and the clock itself remains vsync-driven. Interactive animations
+  /// and the day-plan dial leave this unset.
+  final int? decorativePaintHz;
   @override
   State<AmbientLayer> createState() => _AmbientLayerState();
 }
@@ -26,7 +32,22 @@ class _AmbientLayerState extends State<AmbientLayer>
     vsync: this,
     duration: widget.period,
   )..addListener(_tick);
-  void _tick() => _phase.value = _clock.value;
+  int _lastSample = -1;
+  void _tick() {
+    final hz = widget.decorativePaintHz;
+    if (hz != null) {
+      final micros = _clock.lastElapsedDuration?.inMicroseconds ?? 0;
+      // Allow half a millisecond of vsync timestamp jitter at a boundary
+      // to avoid needlessly alternating short and long paint intervals.
+      final sample = (micros + 500) * hz ~/ Duration.microsecondsPerSecond;
+      if (_lastSample == sample) return;
+      _lastSample = sample;
+    }
+    // Sample the original clock rather than accumulating fractional progress;
+    // a late display frame must not slow or catch up the art in a burst.
+    _phase.value = _clock.value;
+  }
+
   bool _enabled = false;
   ScrollableState? _scrollable;
   ScrollPosition? _position;
@@ -111,6 +132,7 @@ class _AmbientLayerState extends State<AmbientLayer>
         !_inViewport ||
         (_lifecycle != null && _lifecycle != AppLifecycleState.resumed)) {
       if (_clock.isAnimating) _clock.stop();
+      _lastSample = -1;
       return;
     }
     if (!_clock.isAnimating) _clock.repeat(period: widget.period);
@@ -119,6 +141,7 @@ class _AmbientLayerState extends State<AmbientLayer>
   @override
   void didUpdateWidget(AmbientLayer old) {
     super.didUpdateWidget(old);
+    if (widget.decorativePaintHz != old.decorativePaintHz) _lastSample = -1;
     if (old.trackViewport != widget.trackViewport) {
       _watchViewport();
       _sync();

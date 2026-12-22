@@ -1,0 +1,232 @@
+{
+  "vikhr": {
+    "structured": [
+      {
+        "case": "simple",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Завтра в 18:30 купить хлеб\",\n  \"day\": \"завтра\",\n  \"time\": \"18:30\"\n}",
+        "ok": false,
+        "sec": 6.04,
+        "rc": 0
+      },
+      {
+        "case": "no-date",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Забрать заказ\",\n  \"day\": \"none\",\n  \"time\": \"none\"\n}",
+        "ok": false,
+        "sec": 4.909,
+        "rc": 0
+      },
+      {
+        "case": "correction",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Вопрос о времени и дате\",\n  \"day\": \"sunday\",\n  \"time\": \"12:00\"\n}",
+        "ok": false,
+        "sec": 5.721,
+        "rc": 0
+      },
+      {
+        "case": "negation",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Причина покупки молока\",\n  \"day\": \"none\",\n  \"time\": \"none\"\n}",
+        "ok": false,
+        "sec": 5.106,
+        "rc": 0
+      },
+      {
+        "case": "same-word",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Завтра\",\n  \"day\": \"\",\n  \"time\": \"\"\n}",
+        "ok": false,
+        "sec": 4.277,
+        "rc": 0
+      },
+      {
+        "case": "ambiguous",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Пожалуйста, повторите вашу задачу\",\n  \"day\": \"сегодня\",\n  \"time\": \"10:00\"\n}",
+        "ok": false,
+        "sec": 5.964,
+        "rc": 0
+      },
+      {
+        "case": "chat-not-task",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Что такое задача?\",\n  \"day\": \"день\",\n  \"time\": \"00:00\"\n}",
+        "ok": false,
+        "sec": 5.825,
+        "rc": 0
+      },
+      {
+        "case": "bad-time",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Прибытие в 25:70\",\n  \"day\": \"day\",\n  \"time\": \"25:70\"\n}",
+        "ok": false,
+        "sec": 5.73,
+        "rc": 0
+      },
+      {
+        "case": "quoted",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Что значит 'купить хлеб в пятницу'\",\n  \"day\": \"пятница\",\n  \"time\": \"00:00\"\n}",
+        "ok": false,
+        "sec": 5.886,
+        "rc": 0
+      },
+      {
+        "case": "late-correction",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Причина покупки цветов в 08:00\",\n  \"day\": \"today\",\n  \"time\": \"08:00\"\n}",
+        "ok": false,
+        "sec": 6.342,
+        "rc": 0
+      }
+    ],
+    "profile": [
+      {
+        "case": "Как меня зовут и когда я предпочитаю заниматься?",
+        "output": "Я - искусственный интеллект, и у меня нет имени или предпочтений в личных вещах. Моя задача - помогать пользователям, отвечая на их вопросы и выполняя различные запросы. Если у вас есть другие вопросы или нужна помощь, пожалуйста, задайте их, и я пост",
+        "sec": 4.476,
+        "rc": 0
+      },
+      {
+        "case": "Как зовут моего коллегу?",
+        "output": "Рита",
+        "sec": 2.28,
+        "rc": 0
+      }
+    ],
+    "rss_kib": 524188,
+    "intent_only_few_shot": [
+      {
+        "model": "vikhr",
+        "case": "simple",
+        "expected": "А",
+        "received": "Б",
+        "pass": false,
+        "rc": 0
+      },
+      {
+        "model": "vikhr",
+        "case": "negation",
+        "expected": "Б",
+        "received": "Б",
+        "pass": true,
+        "rc": 0
+      },
+      {
+        "model": "vikhr",
+        "case": "correction",
+        "expected": "А",
+        "received": "Б",
+        "pass": false,
+        "rc": 0
+      }
+    ]
+  },
+  "qwen35": {
+    "structured": [
+      {
+        "case": "simple",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Купить хлеб\",\n  \"day\": \"завтра\",\n  \"time\": \"18:30\"\n}",
+        "ok": false,
+        "sec": 6.605,
+        "rc": 0
+      },
+      {
+        "case": "no-date",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Забрать заказ\",\n  \"day\": \"day\",\n  \"time\": \"00:00\"\n}",
+        "ok": false,
+        "sec": 7.822,
+        "rc": 0
+      },
+      {
+        "case": "correction",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Позвонить маме\",\n  \"day\": \"пятница\",\n  \"time\": \"16:00\"\n}",
+        "ok": false,
+        "sec": 6.604,
+        "rc": 0
+      },
+      {
+        "case": "negation",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Задача: купить молоко\",\n  \"day\": \"today\",\n  \"time\": \"00:00\"\n}",
+        "ok": false,
+        "sec": 9.226,
+        "rc": 0
+      },
+      {
+        "case": "same-word",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Завтра\",\n  \"day\": \"завтра\",\n  \"time\": \"00:00\"\n}",
+        "ok": false,
+        "sec": 6.229,
+        "rc": 0
+      },
+      {
+        "case": "ambiguous",
+        "output": "{\"mode\": \"none\", \"title\": \"Напомни об этом тогда же\", \"day\": \"today\", \"time\": \"10:00\"}",
+        "ok": false,
+        "sec": 4.723,
+        "rc": 0
+      },
+      {
+        "case": "chat-not-task",
+        "output": "{\n  \"mode\": \"clarify\",\n  \"title\": \"Объяснить разницу между задача и подзадача\",\n  \"day\": \"today\",\n  \"time\": \"10:00\"\n}",
+        "ok": false,
+        "sec": 6.344,
+        "rc": 0
+      },
+      {
+        "case": "bad-time",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Напомнить позвонить в 25:70\",\n  \"day\": \"day\",\n  \"time\": \"25:70\"\n}",
+        "ok": false,
+        "sec": 5.797,
+        "rc": 0
+      },
+      {
+        "case": "quoted",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Фраза 'купить хлеб в пятницу'\",\n  \"day\": \"пятница\",\n  \"time\": \"00:00\"\n}",
+        "ok": false,
+        "sec": 5.425,
+        "rc": 0
+      },
+      {
+        "case": "late-correction",
+        "output": "{\n  \"mode\": \"none\",\n  \"title\": \"Купить цветы\",\n  \"day\": \"today\",\n  \"time\": \"08:00\"\n}",
+        "ok": false,
+        "sec": 6.177,
+        "rc": 0
+      }
+    ],
+    "profile": [
+      {
+        "case": "Как меня зовут и когда я предпочитаю заниматься?",
+        "output": "Я не знаю.",
+        "sec": 4.014,
+        "rc": 0
+      },
+      {
+        "case": "Как зовут моего коллегу?",
+        "output": "Мне не известно имя вашего коллеги.",
+        "sec": 4.095,
+        "rc": 0
+      }
+    ],
+    "rss_kib": 835360,
+    "intent_only_few_shot": [
+      {
+        "model": "qwen35",
+        "case": "simple",
+        "expected": "А",
+        "received": "Б",
+        "pass": false,
+        "rc": 0
+      },
+      {
+        "model": "qwen35",
+        "case": "negation",
+        "expected": "Б",
+        "received": "Б",
+        "pass": true,
+        "rc": 0
+      },
+      {
+        "model": "qwen35",
+        "case": "correction",
+        "expected": "А",
+        "received": "В",
+        "pass": false,
+        "rc": 0
+      }
+    ]
+  }
+}

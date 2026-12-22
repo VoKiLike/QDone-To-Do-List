@@ -13,6 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _RecordingService extends HomeWidgetSyncService {
   final published = <String>[];
+  int redrawn = 0;
+  @override
+  Future<void> redraw() async { redrawn++; }
+
 
   @override
   Future<String> buildRollingSnapshot({
@@ -30,7 +34,7 @@ class _RecordingService extends HomeWidgetSyncService {
 class _NoTasks extends Fake implements TaskRepository {}
 
 void main() {
-  testWidgets('transparency drag persists and publishes once on release', (tester) async {
+  testWidgets('transparency drag commits the setting and redraws once without waiting for tasks', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final recorder = _RecordingService();
@@ -56,11 +60,20 @@ void main() {
     expect(recorder.published, isEmpty);
     await gesture.up();
     await tester.pumpAndSettle();
-    final value = (jsonDecode(recorder.published.single)['transparency'] as num).toDouble();
-    expect(value, greaterThan(0.8));
+    expect(recorder.redrawn, 1);
+    expect(recorder.published, isEmpty);
     final settingsRepo = container.read(settingsRepositoryProvider);
     await settingsRepo.reloadExternal();
-    expect((await settingsRepo.read()).widgetTransparency, value);
+    expect((await settingsRepo.read()).widgetTransparency, greaterThan(0.8));
+
+    final overdue = find.text('Показывать просроченные задачи');
+    await tester.ensureVisible(overdue);
+    await tester.tap(overdue);
+    await tester.pumpAndSettle();
+    expect(jsonDecode(recorder.published.single)['showOverdue'], isFalse);
+    await settingsRepo.reloadExternal();
+    expect((await settingsRepo.read()).widgetShowsOverdue, isFalse);
+    expect((await settingsRepo.read()).widgetTransparency, greaterThan(0.8));
   });
 
   testWidgets('unsupported launcher has an honest installation fallback', (

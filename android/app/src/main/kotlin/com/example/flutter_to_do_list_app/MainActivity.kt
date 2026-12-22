@@ -1,6 +1,7 @@
 package com.volkoweb.qdone
 
 import android.app.Activity
+import android.app.ActivityManager.TaskDescription
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -16,12 +17,23 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var launcherIdentity: QDoneLauncherIcon? = null
-    private var selectedIcon: String? = null
+    private val recents = RecentsIdentity<TaskDescription>(
+        copy = { TaskDescription(it) },
+        decorate = { key, source ->
+            runCatching { launcherIdentity?.recentsDescription(key, source) }
+                .onFailure { Log.w("QDoneIdentity", "Task icon unavailable on this launcher", it) }
+                .getOrNull()
+        },
+        publish = { description ->
+            // A finishing activity or an OEM task manager can reject a card update. It should
+            // never interrupt the launcher selection, widget redraw, or Flutter navigation.
+            runCatching { super.setTaskDescription(description) }
+                .onFailure { Log.w("QDoneIdentity", "Recents refresh deferred", it) }
+        }
+    )
     private fun reflectChoice(key: String) {
-        val switched = selectedIcon != null && selectedIcon != key
-        selectedIcon = key
+        val switched = recents.select(key)
         launcherIdentity?.publishLargeIcon(key)
-        updateRecents()
         if (switched) runCatching {
             // Let the provider rebuild from its existing local snapshot. No Flutter/SQLite sync.
             val component = ComponentName(this, QDoneWidgetProvider::class.java)
@@ -32,10 +44,12 @@ class MainActivity : FlutterActivity() {
         }.onFailure { Log.w("QDoneIdentity", "Widget art refresh deferred", it) }
     }
 
-    private fun updateRecents() {
-        val key = selectedIcon ?: return
-        runCatching { launcherIdentity?.applyToRecents(this, key) }
-            .onFailure { Log.w("QDoneIdentity", "Task icon unavailable on this launcher", it) }
+    /** Flutter's Title widget writes an iconless TaskDescription after route and theme changes.
+     * Decorate every such write, not just resume/pause. A delayed framework message must use the
+     * currently enabled alias, never the icon that was current when that message was enqueued.
+     */
+    override fun setTaskDescription(taskDescription: TaskDescription) {
+        recents.platformUpdate(taskDescription)
     }
 
     override fun onResume() {
@@ -46,9 +60,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
-        // Flutter may have updated the task description on a navigation/theme change.
-        updateRecents()
         super.onPause()
+        recents.refresh()
     }
 
     private var pendingFileResult: MethodChannel.Result? = null
@@ -59,6 +72,7 @@ class MainActivity : FlutterActivity() {
         launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
         configureWidgetHost(flutterEngine)
         QDoneNotificationSettings.bind(this, flutterEngine.dartExecutor.binaryMessenger)
+        AssistantProfileHost.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             HAPTICS_CHANNEL

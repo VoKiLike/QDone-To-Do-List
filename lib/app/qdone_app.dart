@@ -103,6 +103,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
           v?.themeMode,
           v?.widgetTaskLimit,
           v?.widgetShowsCompleted,
+          v?.widgetShowsOverdue,
           v?.compactWidget,
           v?.widgetTransparency,
         );

@@ -6,6 +6,8 @@ import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
+import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 
@@ -78,146 +80,165 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
       padding: const EdgeInsets.all(18),
       blurSigma: 0,
       shadowBlurRadius: 0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.widgets_outlined, color: colors.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Виджет Android',
-                  style: Theme.of(context).textTheme.titleLarge,
+      child: QDoneSettingsInkSurface(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.widgets_outlined, color: colors.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Виджет Android',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _installed == null
-                ? 'Цвета автоматически повторяют тему QDone.'
-                : _installed == 0
-                ? 'Виджет ещё не добавлен. Цвета повторяют тему QDone.'
-                : 'Цвета на домашнем экране повторяют тему QDone.',
-            style: TextStyle(color: colors.subdued),
-          ),
-          const SizedBox(height: 14),
-          if (!_isAndroid)
-            const Text('Виджет доступен на домашнем экране Android.')
-          else ...[
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('План')),
-                ButtonSegment(value: true, label: Text('Фокус')),
               ],
-              selected: {settings.compactWidget},
-              onSelectionChanged: _busy
-                  ? null
-                  : (value) =>
-                        _apply(() => controller.setCompactWidget(value.single)),
             ),
             const SizedBox(height: 8),
             Text(
-              settings.compactWidget
-                  ? 'Одна задача и её время. Для компактного виджета.'
-                  : 'На широком виджете задачи собраны в таблицу. Если все строки не помещаются, нажмите номер страницы в шапке.',
+              _installed == null
+                  ? 'Цвета автоматически повторяют тему QDone.'
+                  : _installed == 0
+                  ? 'Виджет ещё не добавлен. Цвета повторяют тему QDone.'
+                  : 'Цвета на домашнем экране повторяют тему QDone.',
               style: TextStyle(color: colors.subdued),
             ),
-            if (!settings.compactWidget) ...[
+            const SizedBox(height: 14),
+            if (!_isAndroid)
+              const Text('Виджет доступен на домашнем экране Android.')
+            else ...[
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('План')),
+                  ButtonSegment(value: true, label: Text('Фокус')),
+                ],
+                selected: {settings.compactWidget},
+                onSelectionChanged: _busy
+                    ? null
+                    : (value) => _apply(
+                        () => controller.setCompactWidget(value.single),
+                      ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                settings.compactWidget
+                    ? 'Одна задача и её время. Для компактного виджета.'
+                    : 'На широком виджете задачи собраны в таблицу. Если все строки не помещаются, нажмите номер страницы в шапке.',
+                style: TextStyle(color: colors.subdued),
+              ),
+              if (!settings.compactWidget) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Expanded(child: Text('Задач в списке')),
+                    IconButton(
+                      tooltip: 'Меньше задач',
+                      onPressed: _busy || settings.widgetTaskLimit <= 1
+                          ? null
+                          : () => _apply(
+                              () => controller.setWidgetTaskLimit(
+                                settings.widgetTaskLimit - 1,
+                              ),
+                            ),
+                      icon: const Icon(Icons.remove),
+                    ),
+                    Text(settings.widgetTaskLimit.toString()),
+                    IconButton(
+                      tooltip: 'Больше задач',
+                      onPressed: _busy || settings.widgetTaskLimit >= 10
+                          ? null
+                          : () => _apply(
+                              () => controller.setWidgetTaskLimit(
+                                settings.widgetTaskLimit + 1,
+                              ),
+                            ),
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
-              Row(
+              Text('Прозрачность фона: $percent%'),
+              Slider(
+                value: transparency,
+                divisions: 100,
+                label: '$percent%',
+                semanticFormatterCallback: (v) =>
+                    'Прозрачность фона: ${(v * 100).round()}%',
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() => _dragTransparency = v),
+                onChangeEnd: _busy
+                    ? null
+                    : (v) async {
+                        await _apply(
+                          () => controller.setWidgetTransparency(v),
+                          appearanceOnly: true,
+                        );
+                        if (mounted) setState(() => _dragTransparency = null);
+                      },
+              ),
+              Text(
+                'Чем выше значение, тем лучше видны обои. Под текстом остаётся подложка для чтения.',
+                style: TextStyle(color: colors.subdued),
+              ),
+              SwitchListTile(
+                shape: QDoneShape.of(context, radius: 14, cut: 17),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Показывать выполненные'),
+                subtitle: const Text('Только задачи, выполненные сегодня'),
+                value: settings.widgetShowsCompleted,
+                onChanged: _busy
+                    ? null
+                    : (value) => _apply(
+                        () => controller.setWidgetShowsCompleted(value),
+                      ),
+              ),
+              SwitchListTile(
+                shape: QDoneShape.of(context, radius: 14, cut: 17),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Показывать просроченные задачи'),
+                subtitle: const Text('Невыполненные задачи за предыдущие дни'),
+                value: settings.widgetShowsOverdue,
+                onChanged: _busy
+                    ? null
+                    : (value) =>
+                          _apply(() => controller.setWidgetShowsOverdue(value)),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  const Expanded(child: Text('Задач в списке')),
-                  IconButton(
-                    tooltip: 'Меньше задач',
-                    onPressed: _busy || settings.widgetTaskLimit <= 1
-                        ? null
-                        : () => _apply(
-                            () => controller.setWidgetTaskLimit(
-                              settings.widgetTaskLimit - 1,
-                            ),
-                          ),
-                    icon: const Icon(Icons.remove),
+                  NeonActionButton(
+                    onPressed: _busy ? null : _requestPin,
+                    icon: const Icon(Icons.add_to_home_screen_outlined),
+                    label: Text(_canPin ? 'Добавить на экран' : 'Как добавить'),
                   ),
-                  Text(settings.widgetTaskLimit.toString()),
-                  IconButton(
-                    tooltip: 'Больше задач',
-                    onPressed: _busy || settings.widgetTaskLimit >= 10
+                  OutlinedButton.icon(
+                    onPressed: _busy
                         ? null
-                        : () => _apply(
-                            () => controller.setWidgetTaskLimit(
-                              settings.widgetTaskLimit + 1,
-                            ),
-                          ),
-                    icon: const Icon(Icons.add),
+                        : () {
+                            setState(() => _refreshTurns++);
+                            _apply(null);
+                          },
+                    icon: AnimatedRotation(
+                      turns: _refreshTurns.toDouble(),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 460),
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(Icons.sync_rounded),
+                    ),
+                    label: const Text('Обновить'),
                   ),
                 ],
               ),
             ],
-            const SizedBox(height: 12),
-            Text('Прозрачность фона: $percent%'),
-            Slider(
-              value: transparency,
-              divisions: 100,
-              label: '$percent%',
-              semanticFormatterCallback: (v) =>
-                  'Прозрачность фона: ${(v * 100).round()}%',
-              onChanged: _busy
-                  ? null
-                  : (v) => setState(() => _dragTransparency = v),
-              onChangeEnd: _busy
-                  ? null
-                  : (v) async {
-                      await _apply(() => controller.setWidgetTransparency(v));
-                      if (mounted) setState(() => _dragTransparency = null);
-                    },
-            ),
-            Text(
-              'Чем выше значение, тем лучше видны обои. Под текстом остаётся подложка для чтения.',
-              style: TextStyle(color: colors.subdued),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Показывать выполненные'),
-              subtitle: const Text('Только задачи, выполненные сегодня'),
-              value: settings.widgetShowsCompleted,
-              onChanged: _busy
-                  ? null
-                  : (value) =>
-                        _apply(() => controller.setWidgetShowsCompleted(value)),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                NeonActionButton(
-                  onPressed: _busy ? null : _requestPin,
-                  icon: const Icon(Icons.add_to_home_screen_outlined),
-                  label: Text(_canPin ? 'Добавить на экран' : 'Как добавить'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () {
-                          setState(() => _refreshTurns++);
-                          _apply(null);
-                        },
-                  icon: AnimatedRotation(
-                    turns: _refreshTurns.toDouble(),
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 460),
-                    curve: Curves.easeOutCubic,
-                    child: const Icon(Icons.sync_rounded),
-                  ),
-                  label: const Text('Обновить'),
-                ),
-              ],
-            ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -235,12 +256,21 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
     );
   }
 
-  Future<void> _apply(Future<void> Function()? update) async {
+  Future<void> _apply(
+    Future<void> Function()? update, {
+    bool appearanceOnly = false,
+  }) async {
     setState(() => _busy = true);
     try {
       await update?.call();
       if (!mounted) return;
-      await _publish();
+      if (appearanceOnly) {
+        // The native renderer reads this committed setting directly; changing
+        // opacity must not wait for SQLite or publish a stale task list.
+        await ref.read(homeWidgetSyncServiceProvider).redraw();
+      } else {
+        await _publish();
+      }
       if (update == null) {
         await _refreshHost();
         _snack(

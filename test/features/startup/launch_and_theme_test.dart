@@ -146,6 +146,17 @@ void main() {
             .read(settingsControllerProvider)
             .valueOrNull
             ?.selectedStartupBackgroundPath,
+        isNull,
+      );
+      final save = find.byKey(const Key('startup-editor-save'));
+      expect(save, findsOneWidget);
+      await tester.tap(save);
+      await _settle(tester);
+      expect(
+        container
+            .read(settingsControllerProvider)
+            .valueOrNull
+            ?.selectedStartupBackgroundPath,
         path,
       );
       final preview = tester.widget<StartupArtwork>(
@@ -248,7 +259,9 @@ void main() {
           155,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.ensureVisible(chip);
+        // The pinned glass deliberately overlays the first part of the list.
+        // Bring the control into the middle of the unobstructed viewport.
+        await Scrollable.ensureVisible(tester.element(chip), alignment: .5);
         await tester.pump();
         await tester.tap(chip);
         await _settle(tester);

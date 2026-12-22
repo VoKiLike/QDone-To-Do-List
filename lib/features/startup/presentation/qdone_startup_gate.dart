@@ -3,7 +3,10 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/core/widgets/neon_controls.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
+import 'package:qdone/features/startup/domain/startup_composition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/startup/presentation/startup_artwork.dart';
@@ -30,6 +33,9 @@ class QDoneStartupGate extends ConsumerWidget {
     return QDoneStartupSurface(
       ready: (settings.hasValue || settings.hasError) && tasksReady,
       photo: photo,
+      composition:
+          saved?.framingFor(saved.selectedStartupBackgroundPath) ??
+          const StartupComposition(),
       onReleased: onReleased,
       child: child,
     );
@@ -44,11 +50,13 @@ class QDoneStartupSurface extends StatefulWidget {
     required this.ready,
     required this.child,
     this.photo,
+    this.composition = const StartupComposition(),
     this.onReleased,
   });
   final bool ready;
   final Widget child;
   final ImageProvider? photo;
+  final StartupComposition composition;
   final VoidCallback? onReleased;
 
   @override
@@ -164,6 +172,7 @@ class _QDoneStartupSurfaceState extends State<QDoneStartupSurface> {
                     image: true,
                     child: StartupArtwork(
                       photo: !_photoDone || _frameSeen ? photo : null,
+                      composition: widget.composition,
                       animate: true,
                       onPhotoFrame: () => _frame(photo),
                       onPhotoError: () {
@@ -179,26 +188,19 @@ class _QDoneStartupSurfaceState extends State<QDoneStartupSurface> {
                           padding: const EdgeInsets.all(16),
                           child: Material(
                             type: MaterialType.transparency,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                backgroundColor: qdoneStartupInk,
-                                minimumSize: const Size(96, 48),
-                                shape: QDoneShape.of(
-                                  context,
-                                  radius: 16,
-                                  cut: 10,
-                                ),
-                                side: const BorderSide(color: Colors.white54),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                              ),
-                              onPressed: _endPhoto,
-                              icon: const Icon(Icons.skip_next_rounded),
-                              label: const Text('Пропустить'),
-                            ),
+                            child: context.isClassicQDone
+                                ? NeonActionButton(
+                                    onPressed: _endPhoto,
+                                    style: NeonControlStyle.primary,
+                                    icon: const Icon(Icons.skip_next_rounded),
+                                    label: const Text('Пропустить'),
+                                  )
+                                : QDoneActionKey(
+                                    label: 'Пропустить',
+                                    icon: Icons.skip_next_rounded,
+                                    primary: true,
+                                    onPressed: _endPhoto,
+                                  ),
                           ),
                         ),
                       ),

@@ -1,3 +1,5 @@
+import 'package:qdone/core/widgets/qdone_route_masthead.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,8 @@ import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/assistant/presentation/chat_send_arrow.dart';
 import 'package:qdone/features/assistant/data/local_chat_store.dart';
+import 'package:qdone/features/assistant/data/assistant_host.dart';
+import 'package:qdone/features/assistant/presentation/assistant_personalization.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/chat_surfaces.dart';
@@ -61,6 +65,7 @@ class AssistantWorkspace extends StatefulWidget {
   const AssistantWorkspace({
     super.key,
     this.model,
+    this.assistantHost = const AndroidAssistantHost(),
     this.store,
     this.newChatRequest = 0,
     this.onConsumed,
@@ -68,6 +73,7 @@ class AssistantWorkspace extends StatefulWidget {
     this.clock = DateTime.now,
   });
   final LocalConversationModel? model;
+  final AssistantHost assistantHost;
   final LocalChatStore? store;
   final int newChatRequest;
   final ValueChanged<int>? onConsumed;
@@ -221,7 +227,17 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
       final model = widget.model;
       final now = widget.clock().toLocal();
       final LocalReply reply;
-      if (model != null) {
+      if (model is ProfileAwareLocalModel) {
+        final data = (await widget.assistantHost.readProfile()).inferenceData;
+        if (stop.isCancelled || !mounted) return;
+        reply = await model.replyWithProfile(
+          history: history,
+          input: input,
+          localNow: now,
+          stop: stop,
+          profileData: data,
+        );
+      } else if (model != null) {
         reply = await model.reply(
           history: history,
           input: input,
@@ -406,48 +422,58 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
     await showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
+      isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         top: false,
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
-          children: [
-            Text(
-              'Помощник и данные',
-              style: Theme.of(ctx).textTheme.titleLarge,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * .78,
             ),
-            const SizedBox(height: 16),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.memory_rounded),
-              title: Text(
-                widget.model?.displayName ?? 'ИИ-модель не установлена',
-              ),
-              subtitle: Text(
-                widget.model == null
-                    ? 'Доступна запись по шаблону. В этой версии загрузка модели не предусмотрена.'
-                    : 'Модель работает на этом устройстве.',
-              ),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+              children: [
+                Text(
+                  'Помощник и данные',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 16),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.memory_rounded),
+                  title: Text(
+                    widget.model?.displayName ?? 'ИИ-модель не установлена',
+                  ),
+                  subtitle: Text(
+                    widget.model == null
+                        ? 'Доступна запись по шаблону. В этой версии загрузка модели не предусмотрена.'
+                        : 'Модель работает на этом устройстве.',
+                  ),
+                ),
+                AssistantPersonalizationPanel(host: widget.assistantHost),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.lock_outline_rounded),
+                  title: Text('Локальная история'),
+                  subtitle: Text(
+                    'QDone не отправляет переписку на сервер. Удалить диалог можно из истории.',
+                  ),
+                ),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.fact_check_outlined),
+                  title: Text('Добавление в план'),
+                  subtitle: Text(
+                    'Помощник предлагает черновики. Чтобы создать задачу, проверьте поля и подтвердите сохранение в форме.',
+                  ),
+                ),
+              ],
             ),
-            const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.lock_outline_rounded),
-              title: Text('Локальная история'),
-              subtitle: Text(
-                'QDone не отправляет переписку на сервер. Удалить диалог можно из истории.',
-              ),
-            ),
-            const ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.fact_check_outlined),
-              title: Text('Добавление в план'),
-              subtitle: Text(
-                'Помощник предлагает черновики. Чтобы создать задачу, проверьте поля и подтвердите сохранение в форме.',
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -463,172 +489,186 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
       child: LayoutBuilder(
         builder: (context, bounds) {
           final compact = bounds.maxHeight < 360;
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 2, 6, 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Локальный помощник',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: type.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.6,
+          return QDoneRouteMasthead(
+            padding: EdgeInsets.zero,
+            header: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 6, 0),
+                  child: Row(
+                    children: [
+                      const QDoneSidebarButton(),
+                      Expanded(
+                        child: Text(
+                          'Локальный помощник',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: type.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.6,
+                          ),
+                        ),
+                      ),
+                      if (compact)
+                        IconButton(
+                          key: const ValueKey('assistant-model-settings'),
+                          onPressed: _settings,
+                          tooltip: 'Помощник и данные',
+                          icon: const Icon(Icons.memory_rounded),
+                        ),
+                      IconButton(
+                        key: const ValueKey('assistant-history'),
+                        onPressed: _reviewing ? null : _history,
+                        tooltip: 'История диалогов',
+                        icon: const Icon(Icons.history_rounded),
+                      ),
+                      IconButton(
+                        key: const ValueKey('assistant-new-chat'),
+                        onPressed: _reviewing ? null : _newChat,
+                        tooltip: 'Новый чат',
+                        icon: const Icon(Icons.edit_square),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!compact)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 9),
+                      child: TextButton.icon(
+                        key: const ValueKey('assistant-model-settings'),
+                        onPressed: _settings,
+                        icon: Icon(
+                          Icons.memory_rounded,
+                          size: 17,
+                          color: t.subdued,
+                        ),
+                        label: Text(
+                          widget.model?.displayName ??
+                              'ИИ-модель не установлена',
+                          style: type.labelMedium?.copyWith(color: t.subdued),
                         ),
                       ),
                     ),
-                    if (compact)
-                      IconButton(
-                        key: const ValueKey('assistant-model-settings'),
-                        onPressed: _settings,
-                        tooltip: 'Помощник и данные',
-                        icon: const Icon(Icons.memory_rounded),
-                      ),
-                    IconButton(
-                      key: const ValueKey('assistant-history'),
-                      onPressed: _reviewing ? null : _history,
-                      tooltip: 'История диалогов',
-                      icon: const Icon(Icons.history_rounded),
-                    ),
-                    IconButton(
-                      key: const ValueKey('assistant-new-chat'),
-                      onPressed: _reviewing ? null : _newChat,
-                      tooltip: 'Новый чат',
-                      icon: const Icon(Icons.edit_square),
-                    ),
-                  ],
+                  ),
+              ],
+            ),
+            body: (context, top) => Column(
+              children: [
+                Expanded(
+                  child: _thread.turns.isEmpty
+                      ? ChatWelcome(
+                          topInset: top,
+                          onSample: _useText,
+                          hasModel: widget.model != null,
+                        )
+                      : ListView.builder(
+                          key: ValueKey(_thread.id),
+                          controller: _scroll,
+                          reverse: true,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.fromLTRB(16, top + 10, 16, 4),
+                          itemCount: _thread.turns.length,
+                          itemBuilder: (context, index) {
+                            final turn =
+                                _thread.turns[_thread.turns.length - 1 - index];
+                            final enabled = !_reviewing && !generating;
+                            return ChatTurnTile(
+                              key: ValueKey(turn.id),
+                              turn: turn,
+                              latest: index == 0,
+                              onEdit: !enabled
+                                  ? null
+                                  : () => _changeDraft(turn, edit: true),
+                              onReview: !enabled
+                                  ? null
+                                  : () => _changeDraft(turn, edit: false),
+                              onRestore: !enabled || _typed
+                                  ? null
+                                  : () => _useText(turn.input),
+                            );
+                          },
+                        ),
                 ),
-              ),
-              if (!compact)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 9),
-                    child: TextButton.icon(
-                      key: const ValueKey('assistant-model-settings'),
-                      onPressed: _settings,
-                      icon: Icon(
-                        Icons.memory_rounded,
-                        size: 17,
-                        color: t.subdued,
+                if (_problem != null)
+                  Material(
+                    color: t.mutedSurface,
+                    child: ListTile(
+                      dense: true,
+                      title: Semantics(
+                        liveRegion: true,
+                        child: Text(_problem!),
                       ),
-                      label: Text(
-                        widget.model?.displayName ?? 'ИИ-модель не установлена',
-                        style: type.labelMedium?.copyWith(color: t.subdued),
+                      trailing: IconButton(
+                        tooltip: 'Скрыть сообщение',
+                        onPressed: () => setState(() => _problem = null),
+                        icon: const Icon(Icons.close),
                       ),
                     ),
                   ),
-                ),
-              if (_problem != null)
-                Material(
-                  color: t.mutedSurface,
-                  child: ListTile(
-                    dense: true,
-                    title: Semantics(liveRegion: true, child: Text(_problem!)),
-                    trailing: IconButton(
-                      tooltip: 'Скрыть сообщение',
-                      onPressed: () => setState(() => _problem = null),
-                      icon: const Icon(Icons.close),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Material(
+                    color: t.elevatedSurface,
+                    shape: QDoneShape.of(
+                      context,
+                      radius: 25,
+                      cut: 24,
+                      side: BorderSide(color: t.line),
                     ),
-                  ),
-                ),
-              Expanded(
-                child: _thread.turns.isEmpty
-                    ? ChatWelcome(
-                        onSample: _useText,
-                        hasModel: widget.model != null,
-                      )
-                    : ListView.builder(
-                        key: ValueKey(_thread.id),
-                        controller: _scroll,
-                        reverse: true,
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                        itemCount: _thread.turns.length,
-                        itemBuilder: (context, index) {
-                          final turn =
-                              _thread.turns[_thread.turns.length - 1 - index];
-                          final enabled = !_reviewing && !generating;
-                          return ChatTurnTile(
-                            key: ValueKey(turn.id),
-                            turn: turn,
-                            latest: index == 0,
-                            onEdit: !enabled
-                                ? null
-                                : () => _changeDraft(turn, edit: true),
-                            onReview: !enabled
-                                ? null
-                                : () => _changeDraft(turn, edit: false),
-                            onRestore: !enabled || _typed
-                                ? null
-                                : () => _useText(turn.input),
-                          );
-                        },
-                      ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: Material(
-                  color: t.elevatedSurface,
-                  shape: QDoneShape.of(
-                    context,
-                    radius: 25,
-                    cut: 24,
-                    side: BorderSide(color: t.line),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('assistant-note'),
-                            controller: _text,
-                            focusNode: _focus,
-                            readOnly: generating,
-                            minLines: 1,
-                            maxLines: compact ? 1 : 3,
-                            maxLength: TaskSuggestion.maxInputLength,
-                            keyboardType: TextInputType.multiline,
-                            textInputAction: TextInputAction.newline,
-                            style: type.bodyMedium,
-                            onChanged: (s) {
-                              final typed = s.trim().isNotEmpty;
-                              if (typed != _typed) {
-                                setState(() => _typed = typed);
-                              }
-                            },
-                            decoration: const InputDecoration(
-                              hintText: 'Запишите задачу…',
-                              counterText: '',
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              contentPadding: EdgeInsets.symmetric(
-                                vertical: 11,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('assistant-note'),
+                              controller: _text,
+                              focusNode: _focus,
+                              readOnly: generating,
+                              minLines: 1,
+                              maxLines: compact ? 1 : 3,
+                              maxLength: TaskSuggestion.maxInputLength,
+                              keyboardType: TextInputType.multiline,
+                              textInputAction: TextInputAction.newline,
+                              style: type.bodyMedium,
+                              onChanged: (s) {
+                                final typed = s.trim().isNotEmpty;
+                                if (typed != _typed) {
+                                  setState(() => _typed = typed);
+                                }
+                              },
+                              decoration: const InputDecoration(
+                                hintText: 'Запишите задачу…',
+                                counterText: '',
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                contentPadding: EdgeInsets.symmetric(
+                                  vertical: 11,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        ChatSendArrow(
-                          key: const ValueKey('assistant-send'),
-                          stopping: generating,
-                          onPressed: generating
-                              ? _cancel
-                              : (_typed && !_reviewing ? _send : null),
-                        ),
-                      ],
+                          ChatSendArrow(
+                            key: const ValueKey('assistant-send'),
+                            stopping: generating,
+                            onPressed: generating
+                                ? _cancel
+                                : (_typed && !_reviewing ? _send : null),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),

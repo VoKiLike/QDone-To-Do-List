@@ -14,6 +14,19 @@ abstract interface class LocalConversationModel {
   });
 }
 
+/// A native adapter can opt into this capability. Profile data is provided in
+/// a separate bounded field, never mixed into history or persisted in a turn.
+abstract interface class ProfileAwareLocalModel
+    implements LocalConversationModel {
+  Future<LocalReply> replyWithProfile({
+    required List<ChatTurn> history,
+    required String input,
+    required DateTime localNow,
+    required ChatStopToken stop,
+    required String? profileData,
+  });
+}
+
 final class ChatStopToken {
   bool _cancelled = false;
   final List<void Function()> _listeners = [];

@@ -13,6 +13,7 @@ void main() {
       calendarShowRecurring: false,
       widgetTransparency: 0.7,
       widgetShowsCompleted: true,
+      widgetShowsOverdue: false,
       widgetTaskLimit: 7,
       compactWidget: true,
       startupBackgroundPaths: <String>['/tmp/a.jpg', '/tmp/b.jpg'],
@@ -30,6 +31,7 @@ void main() {
     expect(restored.calendarShowRecurring, isFalse);
     expect(restored.widgetTransparency, 0.7);
     expect(restored.widgetShowsCompleted, isTrue);
+    expect(restored.widgetShowsOverdue, isFalse);
     expect(restored.widgetTaskLimit, 7);
     expect(restored.compactWidget, isTrue);
     expect(restored.startupBackgroundPaths, <String>[
@@ -53,6 +55,7 @@ void main() {
     expect(restored.calendarShowOverdue, isTrue);
     expect(restored.calendarShowRecurring, isTrue);
     expect(restored.widgetTaskLimit, 5);
+    expect(restored.widgetShowsOverdue, isTrue);
     expect(restored.startupBackgroundPaths, isEmpty);
     expect(restored.selectedStartupBackgroundPath, isNull);
     expect(restored.startupUseCustomBackground, isFalse);

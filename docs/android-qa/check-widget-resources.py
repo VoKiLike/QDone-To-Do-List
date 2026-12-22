@@ -43,8 +43,21 @@ for p,node in documents.items():
     ids = {x.get(a+"id","")[5:]: x for x in node.iter()}
     check(all(n.tag in {"FrameLayout","LinearLayout","ImageView","TextView"} for n in node.iter()),f"{p.name}: unsupported class")
     row = p.stem.startswith("qdone_widget_row")
-    required = ("widget_task_content","widget_task_done","widget_rule","widget_task_title","widget_task_meta") if row else ("widget_body_back","widget_header_rule","widget_launch","widget_open_menu","widget_open_app","widget_more","widget_status")
-    check(all(id_ in ids for id_ in required),f"{p.name}: missing mandatory views")
+    required = ("widget_task_content", "widget_task_done", "widget_rule", "widget_task_title",
+                "widget_task_meta", "widget_task_title_back", "widget_task_meta_back") if row else (
+                "widget_back", "widget_header_rule", "widget_launch", "widget_open_menu", "widget_open_app",
+                "widget_more", "widget_status", "widget_headline_back", "widget_day_label_back",
+                "widget_more_ink", "widget_status_ink", "widget_open_menu_ink", "widget_launch_ink")
+    check(all(id_ in ids for id_ in required), f"{p.name}: missing {set(required)-ids.keys()}")
+    check("widget_body_back" not in ids, f"{p.name}: double-painted global plate would hide wallpaper")
+    if p.stem.endswith("_table"):
+        for stem in ("widget_task_time", "widget_task_category"):
+            check(stem in ids and stem+"_back" in ids, f"{p.name}: missing {stem} and backing")
+    if not row:
+        for i in ("widget_status","widget_more","widget_launch","widget_open_menu"):
+            check(i+"_ink" in ids and ids[i+"_ink"].tag == (
+                "TextView" if i in ("widget_status","widget_more") else "ImageView"),
+                f"{p.name}: ink-target class mismatch on {i}")
     if row:
         check(ids["widget_task_done"].get(a+"layout_width") == "48dp",f"{p.name}: inconsistent toggle width")
         check("widget_row_back" not in ids, f"{p.name}: unexpected row card")

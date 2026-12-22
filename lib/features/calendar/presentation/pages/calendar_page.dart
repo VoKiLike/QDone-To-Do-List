@@ -1,3 +1,5 @@
+import 'package:qdone/core/widgets/qdone_route_masthead.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/qdone_appearance.dart';
@@ -113,235 +115,243 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final selectedTasks = _selected;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
-            sliver: SliverList.list(
-              children: [
-                _CalendarHeader(
-                  onToday: () {
-                    final today = DateUtils.dateOnly(DateTime.now());
-                    _selectDay(today, today);
-                  },
-                ),
-                const SizedBox(height: 16),
-                GlassPanel(
-                  borderRadius: 30,
-                  child: TableCalendar<CalendarMark>(
-                    locale: 'ru_RU',
-                    startingDayOfWeek: StartingDayOfWeek.monday,
-                    availableGestures: AvailableGestures.horizontalSwipe,
-                    pageAnimationEnabled: !reduceMotion,
-                    // Chevron navigation requires a nonzero PageController duration.
-                    pageAnimationDuration: Duration(
-                      milliseconds: reduceMotion ? 1 : 300,
-                    ),
-                    formatAnimationDuration: Duration(
-                      milliseconds: reduceMotion ? 0 : 200,
-                    ),
-                    daysOfWeekHeight: textScaler
-                        .scale(16)
-                        .clamp(16, double.infinity),
-                    focusedDay: _focusedMonth,
-                    firstDay: first,
-                    lastDay: last,
-                    onCalendarCreated: (controller) => _months = controller,
-                    selectedDayPredicate: (day) => isSameDay(day, selectedDay),
-                    eventLoader: (day) => _index!
-                        .marks(day)
-                        .where(
-                          (m) => switch (m) {
-                            CalendarMark.overdue =>
-                              settings.calendarShowOverdue,
-                            CalendarMark.completed =>
-                              settings.calendarShowCompleted,
-                            CalendarMark.recurring =>
-                              settings.calendarShowRecurring,
-                            CalendarMark.active => true,
-                          },
-                        )
-                        .toList(growable: false),
-                    onDaySelected: _selectDay,
-                    onPageChanged: (focused) {
-                      setState(() => _focusedMonth = focused);
-                    },
-                    headerStyle: HeaderStyle(
-                      leftChevronVisible: classic,
-                      rightChevronVisible: classic,
-                      titleCentered: true,
-                      formatButtonVisible: false,
-                      titleTextFormatter: _calendarTitle,
-                      leftChevronIcon: const Icon(Icons.chevron_left_rounded),
-                      rightChevronIcon: const Icon(Icons.chevron_right_rounded),
-                    ),
-                    daysOfWeekStyle: DaysOfWeekStyle(
-                      weekdayStyle: mutedInk,
-                      weekendStyle: weekendInk,
-                    ),
-                    calendarStyle: CalendarStyle(
-                      defaultTextStyle: dayInk,
-                      weekendTextStyle: weekendInk,
-                      outsideTextStyle: mutedInk,
-                      disabledTextStyle: TextStyle(
-                        color: Color.lerp(
-                          palette.surface,
-                          palette.subdued,
-                          .66,
+      body: QDoneRouteMasthead(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        header: _CalendarHeader(
+          onToday: () {
+            final today = DateUtils.dateOnly(DateTime.now());
+            _selectDay(today, today);
+          },
+        ),
+        body: (context, top) => CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(18, top + 8, 18, 0),
+              sliver: SliverList.list(
+                children: [
+                  GlassPanel(
+                    borderRadius: 30,
+                    child: TableCalendar<CalendarMark>(
+                      locale: 'ru_RU',
+                      startingDayOfWeek: StartingDayOfWeek.monday,
+                      availableGestures: AvailableGestures.horizontalSwipe,
+                      pageAnimationEnabled: !reduceMotion,
+                      // Chevron navigation requires a nonzero PageController duration.
+                      pageAnimationDuration: Duration(
+                        milliseconds: reduceMotion ? 1 : 300,
+                      ),
+                      formatAnimationDuration: Duration(
+                        milliseconds: reduceMotion ? 0 : 200,
+                      ),
+                      daysOfWeekHeight: textScaler
+                          .scale(16)
+                          .clamp(16, double.infinity),
+                      focusedDay: _focusedMonth,
+                      firstDay: first,
+                      lastDay: last,
+                      onCalendarCreated: (controller) => _months = controller,
+                      selectedDayPredicate: (day) =>
+                          isSameDay(day, selectedDay),
+                      eventLoader: (day) => _index!
+                          .marks(day)
+                          .where(
+                            (m) => switch (m) {
+                              CalendarMark.overdue =>
+                                settings.calendarShowOverdue,
+                              CalendarMark.completed =>
+                                settings.calendarShowCompleted,
+                              CalendarMark.recurring =>
+                                settings.calendarShowRecurring,
+                              CalendarMark.active => true,
+                            },
+                          )
+                          .toList(growable: false),
+                      onDaySelected: _selectDay,
+                      onPageChanged: (focused) {
+                        setState(() => _focusedMonth = focused);
+                      },
+                      headerStyle: HeaderStyle(
+                        leftChevronVisible: classic,
+                        rightChevronVisible: classic,
+                        titleCentered: true,
+                        formatButtonVisible: false,
+                        titleTextFormatter: _calendarTitle,
+                        leftChevronIcon: const Icon(Icons.chevron_left_rounded),
+                        rightChevronIcon: const Icon(
+                          Icons.chevron_right_rounded,
                         ),
                       ),
-                      todayTextStyle: dayInk.copyWith(
-                        fontWeight: FontWeight.w700,
+                      daysOfWeekStyle: DaysOfWeekStyle(
+                        weekdayStyle: mutedInk,
+                        weekendStyle: weekendInk,
                       ),
-                      selectedTextStyle: TextStyle(
-                        color: palette.accentForeground,
-                        fontWeight: FontWeight.w700,
+                      calendarStyle: CalendarStyle(
+                        defaultTextStyle: dayInk,
+                        weekendTextStyle: weekendInk,
+                        outsideTextStyle: mutedInk,
+                        disabledTextStyle: TextStyle(
+                          color: Color.lerp(
+                            palette.surface,
+                            palette.subdued,
+                            .66,
+                          ),
+                        ),
+                        todayTextStyle: dayInk.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        selectedTextStyle: TextStyle(
+                          color: palette.accentForeground,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        todayDecoration: BoxDecoration(
+                          color: AppColors.primaryFor(
+                            context,
+                          ).withValues(alpha: 0.22),
+                          shape: BoxShape.circle,
+                        ),
+                        selectedDecoration: BoxDecoration(
+                          gradient: AppColors.liquidGradientFor(context),
+                          shape: BoxShape.circle,
+                        ),
+                        markerDecoration: BoxDecoration(
+                          color: AppColors.primaryFor(context),
+                          shape: BoxShape.circle,
+                        ),
+                        outsideDaysVisible: false,
                       ),
-                      todayDecoration: BoxDecoration(
-                        color: AppColors.primaryFor(
-                          context,
-                        ).withValues(alpha: 0.22),
-                        shape: BoxShape.circle,
-                      ),
-                      selectedDecoration: BoxDecoration(
-                        gradient: AppColors.liquidGradientFor(context),
-                        shape: BoxShape.circle,
-                      ),
-                      markerDecoration: BoxDecoration(
-                        color: AppColors.primaryFor(context),
-                        shape: BoxShape.circle,
-                      ),
-                      outsideDaysVisible: false,
-                    ),
-                    calendarBuilders: CalendarBuilders<CalendarMark>(
-                      headerTitleBuilder: classic
-                          ? null
-                          : (context, month) {
-                              final monthIndex = month.year * 12 + month.month;
-                              return Row(
-                                children: [
-                                  QDoneActionKey(
-                                    label: 'Предыдущий месяц',
-                                    icon: Icons.chevron_left_rounded,
-                                    iconOnly: true,
-                                    onPressed:
-                                        monthIndex <=
-                                            first.year * 12 + first.month
-                                        ? null
-                                        : () => _stepMonth(-1),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Semantics(
-                                      header: true,
-                                      child: Text(
-                                        _calendarTitle(month, 'ru_RU'),
-                                        textAlign: TextAlign.center,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                      calendarBuilders: CalendarBuilders<CalendarMark>(
+                        headerTitleBuilder: classic
+                            ? null
+                            : (context, month) {
+                                final monthIndex =
+                                    month.year * 12 + month.month;
+                                return Row(
+                                  children: [
+                                    QDoneActionKey(
+                                      label: 'Предыдущий месяц',
+                                      icon: Icons.chevron_left_rounded,
+                                      iconOnly: true,
+                                      onPressed:
+                                          monthIndex <=
+                                              first.year * 12 + first.month
+                                          ? null
+                                          : () => _stepMonth(-1),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Semantics(
+                                        header: true,
+                                        child: Text(
+                                          _calendarTitle(month, 'ru_RU'),
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
+                                    QDoneActionKey(
+                                      label: 'Следующий месяц',
+                                      icon: Icons.chevron_right_rounded,
+                                      iconOnly: true,
+                                      onPressed:
+                                          monthIndex >=
+                                              last.year * 12 + last.month
+                                          ? null
+                                          : () => _stepMonth(1),
+                                    ),
+                                  ],
+                                );
+                              },
+                        markerBuilder: (context, day, events) {
+                          final markers = events;
+                          if (markers.isEmpty) {
+                            return null;
+                          }
+                          return Positioned(
+                            bottom: 6,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: markers.map((marker) {
+                                return Container(
+                                  width: 5,
+                                  height: 5,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 1.5,
                                   ),
-                                  const SizedBox(width: 8),
-                                  QDoneActionKey(
-                                    label: 'Следующий месяц',
-                                    icon: Icons.chevron_right_rounded,
-                                    iconOnly: true,
-                                    onPressed:
-                                        monthIndex >=
-                                            last.year * 12 + last.month
-                                        ? null
-                                        : () => _stepMonth(1),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: marker.colorFor(context),
                                   ),
-                                ],
-                              );
-                            },
-                      markerBuilder: (context, day, events) {
-                        final markers = events;
-                        if (markers.isEmpty) {
-                          return null;
-                        }
-                        return Positioned(
-                          bottom: 6,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: markers.map((marker) {
-                              return Container(
-                                width: 5,
-                                height: 5,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 1.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: marker.colorFor(context),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        );
-                      },
+                                );
+                              }).toList(),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
-                ),
-                if (rangeState.isLoading)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: LinearProgressIndicator(minHeight: 2),
+                  if (rangeState.isLoading)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                  const SizedBox(height: 16),
+                  _SelectedDayPanel(
+                    day: selectedDay,
+                    empty: selectedTasks.isEmpty,
+                    onAdd: () => TaskFormModal.show(
+                      context,
+                      ref,
+                      initialDate: selectedDay,
+                      initialTime: const TimeOfDay(hour: 9, minute: 0),
+                    ),
                   ),
-                const SizedBox(height: 16),
-                _SelectedDayPanel(
-                  day: selectedDay,
-                  empty: selectedTasks.isEmpty,
-                  onAdd: () => TaskFormModal.show(
-                    context,
-                    ref,
-                    initialDate: selectedDay,
-                    initialTime: const TimeOfDay(hour: 9, minute: 0),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              18,
-              14,
-              18,
-              MediaQuery.paddingOf(context).bottom + 16,
-            ),
-            sliver: SliverList.builder(
-              itemCount: selectedTasks.length,
-              itemBuilder: (context, i) {
-                final task = selectedTasks[i];
-                return _CalendarTaskTile(
-                  task: task,
-                  onDone: () => task.isCompleted
-                      ? ref.read(tasksControllerProvider.notifier).restore(task)
-                      : ref
-                            .read(tasksControllerProvider.notifier)
-                            .complete(task),
-                  onDelete: () =>
-                      ref.read(tasksControllerProvider.notifier).delete(task),
-                  onSnooze: () => ref
-                      .read(tasksControllerProvider.notifier)
-                      .snooze(task, const Duration(minutes: 15)),
-                  onEdit: () => TaskFormModal.show(
-                    context,
-                    ref,
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                14,
+                18,
+                MediaQuery.paddingOf(context).bottom + 16,
+              ),
+              sliver: SliverList.builder(
+                itemCount: selectedTasks.length,
+                itemBuilder: (context, i) {
+                  final task = selectedTasks[i];
+                  return _CalendarTaskTile(
                     task: task,
-                    initialDate: selectedDay,
-                    initialTime: const TimeOfDay(hour: 9, minute: 0),
-                  ),
-                );
-              },
+                    onDone: () => task.isCompleted
+                        ? ref
+                              .read(tasksControllerProvider.notifier)
+                              .restore(task)
+                        : ref
+                              .read(tasksControllerProvider.notifier)
+                              .complete(task),
+                    onDelete: () =>
+                        ref.read(tasksControllerProvider.notifier).delete(task),
+                    onSnooze: () => ref
+                        .read(tasksControllerProvider.notifier)
+                        .snooze(task, const Duration(minutes: 15)),
+                    onEdit: () => TaskFormModal.show(
+                      context,
+                      ref,
+                      task: task,
+                      initialDate: selectedDay,
+                      initialTime: const TimeOfDay(hour: 9, minute: 0),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -385,11 +395,13 @@ class _CalendarHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = QDoneLocalizations.of(context);
     return _HeadingWithAction(
-      heading: Text(
-        strings.text('calendar'),
-        style: Theme.of(
-          context,
-        ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
+      heading: QDoneSidebarTitle(
+        child: Text(
+          strings.text('calendar'),
+          style: Theme.of(
+            context,
+          ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
+        ),
       ),
       action: _CalendarButton(
         onPressed: onToday,

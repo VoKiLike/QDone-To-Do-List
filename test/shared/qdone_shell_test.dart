@@ -1,5 +1,7 @@
 import '../support/painted_transition.dart';
-import 'dart:ui' as ui show Tristate;
+import 'dart:math' as math;
+import 'dart:ui' as ui show Tristate, ImageByteFormat;
+import 'package:flutter/rendering.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -7,12 +9,14 @@ import 'package:qdone/shared/components/qdone_destinations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/shared/components/qdone_shell.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 
 GoRouter _router([
   DockStyle style = DockStyle.liquid,
   ValueListenable<DockStyle>? dynamicStyle,
   VoidCallback? onNewChat,
+  Widget? backdrop,
 ]) => GoRouter(
   initialLocation: '/tasks',
   routes: [
@@ -37,13 +41,15 @@ GoRouter _router([
             routes: [
               GoRoute(
                 path: '/$name',
-                builder: (_, _) => Center(child: Text('page:$name')),
+                builder: (_, _) =>
+                    backdrop ?? Center(child: Text('page:$name')),
                 routes: [
                   if (name == 'tasks')
                     GoRoute(
                       path: 'detail',
-                      builder: (_, _) =>
-                          const Center(child: Text('task details')),
+                      builder: (_, _) => const Center(
+                        child: QDoneSidebarTitle(child: Text('task details')),
+                      ),
                     ),
                 ],
               ),
@@ -139,17 +145,90 @@ void main() {
             final renderClip = tester.widget<ClipPath>(
               find.byKey(const ValueKey('wave-dock-surface')),
             );
-            final bounds = renderClip.clipper!
-                .getClip(const Size(320, 72))
-                .getBounds();
+            final curve = renderClip.clipper!.getClip(const Size(320, 72));
+            final bounds = curve.getBounds();
             expect(bounds.left, greaterThanOrEqualTo(-.01));
             expect(bounds.right, lessThanOrEqualTo(320.01));
+            // Four identical seats including both endpoints. A 58dp orb is
+            // raised 4dp above the rim; the radial gap stays 4dp, even when
+            // large text makes the surface taller.
+            final ball = tester.getRect(find.byType(ClipOval).last);
+            final top = tester
+                .getRect(find.byKey(const ValueKey('wave-dock-surface')))
+                .top;
+            final pole = Offset(ball.center.dx, ball.center.dy - top);
+            expect(pole.dy, closeTo(-4, .01));
+            for (final a in [.55, .90, math.pi / 2, 2.25, 2.58]) {
+              final dir = Offset(math.cos(a), math.sin(a));
+              expect(
+                curve.contains(pole + dir * (ball.width / 2 + 3)),
+                isFalse,
+              );
+              expect(curve.contains(pole + dir * (ball.width / 2 + 5)), isTrue);
+            }
           }
         }
         expect(tester.takeException(), isNull);
       },
     );
   }
+
+  testWidgets(
+    'Frost restores actual page contrast continuously over the entire 34dp feather',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final frame = GlobalKey();
+      final router = _router(
+        DockStyle.frost,
+        null,
+        null,
+        const CustomPaint(painter: _StripeBackdrop()),
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: frame,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpRouteFrames();
+      final rim = tester
+          .getRect(find.byKey(const ValueKey('frost-feathered-glass')))
+          .top
+          .round();
+      final contrasts = (await tester.runAsync(() async {
+        final image =
+            await (frame.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          int red(int x, int y) => bytes.getUint8(4 * (image.width * y + x));
+          return [
+            for (var y = rim - 2; y <= rim + 38; y++)
+              (red(2, y) - red(6, y)).abs(),
+          ];
+        } finally {
+          image.dispose();
+        }
+      }))!;
+      expect(contrasts.first, greaterThan(240));
+      expect(contrasts.last, lessThan(10));
+      for (var i = 1; i < contrasts.length; i++) {
+        expect(
+          contrasts[i] - contrasts[i - 1],
+          inInclusiveRange(-22, 3),
+          reason: 'visible sharpness discontinuity at row ${i - 2}: $contrasts',
+        );
+      }
+      expect(contrasts[18], inInclusiveRange(80, 190));
+    },
+  );
 
   testWidgets(
     'rapid navigation follows every tap, even while the curve moves',
@@ -336,4 +415,19 @@ void main() {
     );
     expect(find.text('page:calendar'), findsOneWidget);
   });
+}
+
+class _StripeBackdrop extends CustomPainter {
+  const _StripeBackdrop();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawColor(Colors.black, BlendMode.src);
+    final white = Paint()..color = Colors.white;
+    for (double x = 0; x < size.width; x += 8) {
+      canvas.drawRect(Rect.fromLTWH(x, 0, 4, size.height), white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StripeBackdrop old) => false;
 }
