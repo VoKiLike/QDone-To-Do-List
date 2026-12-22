@@ -42,6 +42,7 @@ class HomeWidgetSyncService {
       'tasks': [for (final row in payload.tasks) row.toJson()],
       'compact': settings.compactWidget,
       'showCompleted': settings.widgetShowsCompleted,
+      'showOverdue': settings.widgetShowsOverdue,
       'taskLimit': settings.widgetTaskLimit,
       'theme': settings.themeMode.name,
       'transparency': settings.widgetTransparency,
@@ -63,12 +64,12 @@ class HomeWidgetSyncService {
       local.day + 3,
     ).subtract(const Duration(microseconds: 1));
     final limit = settings.widgetTaskLimit.clamp(1, 10);
-    final backlog = await taskRepository.readSectionPage(
-      TaskSectionKind.overdue,
-      limit: limit,
-    );
     final candidates = [
-      ...backlog.tasks,
+      if (settings.widgetShowsOverdue)
+        ...(await taskRepository.readSectionPage(
+          TaskSectionKind.overdue,
+          limit: limit,
+        )).tasks,
       ...await taskRepository.readForRange(today, through),
       if (settings.widgetShowsCompleted)
         ...await taskRepository.readCompletedPage(limit: limit),
@@ -118,7 +119,7 @@ class HomeWidgetSyncService {
         final key = occurrenceKey(task);
         if (!completedKeys.contains(key) &&
             (DateUtils.isSameDay(baseDue, day) ||
-                task.isOverdueAt(reference))) {
+                (settings.widgetShowsOverdue && task.isOverdueAt(reference)))) {
           visible[key] = WidgetTask.fromTask(task.effectiveStatus(reference));
         }
       }
@@ -143,6 +144,7 @@ class HomeWidgetSyncService {
       'days': buckets,
       'compact': settings.compactWidget,
       'showCompleted': settings.widgetShowsCompleted,
+      'showOverdue': settings.widgetShowsOverdue,
       'taskLimit': settings.widgetTaskLimit,
       'theme': settings.themeMode.name,
       'transparency': settings.widgetTransparency,
@@ -157,6 +159,10 @@ class HomeWidgetSyncService {
         true) {
       throw StateError('Widget snapshot was not saved');
     }
+    await redraw();
+  }
+
+  Future<void> redraw() async {
     if (await HomeWidget.updateWidget(
           // The preview has another applicationId, not another Kotlin namespace.
           qualifiedAndroidName: 'com.volkoweb.qdone.QDoneWidgetProvider',
@@ -217,7 +223,7 @@ class HomeWidgetSyncService {
     if (task.isArchived || task.status == TaskStatus.archived) return false;
     final dueToday = DateUtils.isSameDay(task.dueDate, today);
     if (!task.isCompleted) {
-      return dueToday || task.isOverdueAt(today);
+      return dueToday || (settings.widgetShowsOverdue && task.isOverdueAt(today));
     }
     if (!settings.widgetShowsCompleted) {
       return false;

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
+import 'package:flutter/gestures.dart';
+import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
 
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/app_colors.dart';
@@ -30,23 +31,34 @@ class QDoneSidebarHost extends StatefulWidget {
   State<QDoneSidebarHost> createState() => _QDoneSidebarHostState();
 }
 
-class _QDoneSidebarHostState extends State<QDoneSidebarHost> {
+class _QDoneSidebarHostState extends State<QDoneSidebarHost>
+    with SingleTickerProviderStateMixin {
   _SidePanelRoute? _route;
 
-  Future<void> _open() async {
+  late final _pull = AnimationController(
+    vsync: this,
+    duration: _motionTime,
+    reverseDuration: const Duration(milliseconds: 150),
+  );
+  bool _pulling = false;
+  Color get _scrim => Colors.black.withValues(
+    alpha: Theme.of(context).brightness == Brightness.dark ? .32 : .18,
+  );
+
+  Future<void> _open([double from = 0]) async {
     if (!widget.enabled || _route != null) return;
     final nav = Navigator.of(context, rootNavigator: true);
     final route = _SidePanelRoute(
       index: widget.currentIndex,
       reduced: MediaQuery.disableAnimationsOf(context),
       capturedThemes: InheritedTheme.capture(from: context, to: nav.context),
-      scrim: Colors.black.withValues(
-        alpha: Theme.of(context).brightness == Brightness.dark ? .32 : .18,
-      ),
+      scrim: _scrim,
+      from: from,
     );
     FocusManager.instance.primaryFocus?.unfocus();
     _route = route;
     final result = nav.push<int>(route);
+    _pull.value = 0;
     setState(() {});
     final index = await result;
     if (mounted && widget.enabled && index != null) {
@@ -81,48 +93,260 @@ class _QDoneSidebarHostState extends State<QDoneSidebarHost> {
   @override
   void didUpdateWidget(QDoneSidebarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled && oldWidget.enabled) _removeRoute(_route);
+    if (!widget.enabled && oldWidget.enabled) {
+      _pulling = false;
+      _pull.value = 0;
+      _removeRoute(_route);
+    }
   }
 
   @override
   void dispose() {
     _removeRoute(_route);
+    _pull.dispose();
     super.dispose();
   }
+
+  Map<Type, GestureRecognizerFactory> _openGestures(
+    double width,
+    bool noMotion, {
+    Rect? area,
+    double slopFactor = 1,
+  }) => {
+    _OpenSwipe: GestureRecognizerFactoryWithHandlers<_OpenSwipe>(
+      _OpenSwipe.new,
+      (g) {
+        g.area = area;
+        g.slopFactor = slopFactor;
+        g.onDistance = (distance) {
+          if (_route != null || !widget.enabled) return;
+          _pulling = true;
+          _pull.value = (distance / width).clamp(0, 1);
+        };
+        g.onEnd = (velocity, cancelled) {
+          if (!_pulling) return;
+          _pulling = false;
+          final v = _pull.value;
+          if (!cancelled &&
+              (velocity > 470 || (velocity >= -470 && v >= .32))) {
+            _open(noMotion ? 0 : v);
+          } else if (noMotion) {
+            _pull.value = 0;
+          } else {
+            _pull.reverse();
+          }
+        };
+      },
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
     final noMotion = MediaQuery.disableAnimationsOf(context);
     return _DrawerScope(
       open: widget.enabled ? _open : null,
-      child: AnimatedBuilder(
-        animation: _route?.animation ?? kAlwaysDismissedAnimation,
-        child: Column(
-          children: [
-            if (widget.enabled)
-              _PinnedNavigationHeader(index: widget.currentIndex),
-            Expanded(
-              key: const ValueKey('stable-sidebar-page'),
-              // The header consumes the status inset once; every branch
-              // otherwise receives its original insets and navigation tree.
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: widget.enabled,
-                child: widget.child,
-              ),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final insets = MediaQuery.viewPaddingOf(context);
+          final width = _panelWidth(bounds.maxWidth, insets.left);
+          // The narrow edge band inside Android Back has first priority for
+          // intentional opening swipes. In the rest of the usable viewport
+          // the enclosing recognizer waits twice as long for intent, so
+          // horizontal controls inside the page can win the gesture arena.
+          final sys = MediaQuery.systemGestureInsetsOf(context);
+          final start = math.max(insets.left, sys.left) + 3;
+          return RawGestureDetector(
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.translucent,
+            gestures: widget.enabled && _route == null
+                ? _openGestures(
+                    width,
+                    noMotion,
+                    area: Rect.fromLTRB(
+                      start + 36,
+                      insets.top,
+                      bounds.maxWidth - math.max(sys.right, insets.right) - 3,
+                      bounds.maxHeight - math.max(insets.bottom, sys.bottom),
+                    ),
+                    slopFactor: 2.2,
+                  )
+                : const {},
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedBuilder(
+                  animation: Listenable.merge([_pull, _route?.animation]),
+                  child: widget.child,
+                  builder: (_, child) => Transform.translate(
+                    offset: Offset(
+                      noMotion
+                          ? 0
+                          : 20 * (_route?.animation?.value ?? _pull.value),
+                      0,
+                    ),
+                    child: child,
+                  ),
+                ),
+                if (widget.enabled && _route == null) ...[
+                  AnimatedBuilder(
+                    animation: _pull,
+                    child: _SidePanel(
+                      index: widget.currentIndex,
+                      onClose: ([int? _]) {},
+                    ),
+                    builder: (context, panel) {
+                      final v = _pull.value;
+                      if (v == 0 || noMotion) return const SizedBox.shrink();
+                      // Do not push an OverlayRoute halfway through a touch.
+                      // Navigator cancels pointers on push. Preview the same panel
+                      // under the finger, then transfer to the true modal on release.
+                      return IgnorePointer(
+                        child: ExcludeSemantics(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColoredBox(
+                                color: Color.lerp(
+                                  Colors.transparent,
+                                  _scrim,
+                                  Curves.ease.transform(v),
+                                )!,
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Transform.translate(
+                                  offset: Offset((v - 1) * width, 0),
+                                  child: SizedBox(
+                                    width: width,
+                                    height: double.infinity,
+                                    child: panel,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  Positioned(
+                    left: start,
+                    top: insets.top,
+                    bottom: insets.bottom,
+                    width: 36,
+                    child: RawGestureDetector(
+                      key: const ValueKey('qdone-sidebar-swipe-zone'),
+                      excludeFromSemantics: true,
+                      // Translucent, no child: underlying controls still receive tap,
+                      // vertical drags and swipes rejected for direction.
+                      behavior: HitTestBehavior.translucent,
+                      gestures: _openGestures(width, noMotion),
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
-        ),
-        builder: (_, child) => Transform.translate(
-          offset: Offset(
-            noMotion ? 0 : 20 * (_route?.animation?.value ?? 0),
-            0,
-          ),
-          child: child,
-        ),
+          );
+        },
       ),
     );
   }
+}
+
+double _panelWidth(double viewport, double inset) =>
+    math.min(viewport - math.min(56, viewport * .16), 352.0 + inset);
+
+// A positive, predominantly horizontal drag recognizer. An ordinary
+// HorizontalDragGestureRecognizer would claim *both* directions even when
+// the drawer should not open. Do not select or unfocus on a cancelled pull.
+class _OpenSwipe extends OneSequenceGestureRecognizer {
+  Rect? area;
+  double slopFactor = 1;
+  ValueChanged<double>? onDistance;
+  void Function(double velocity, bool cancelled)? onEnd;
+  int? _pointer;
+  Offset _origin = Offset.zero, _delta = Offset.zero;
+  bool _accepted = false, _intent = false, _began = false;
+  VelocityTracker? _tracker;
+  @override
+  String get debugDescription => 'QDone open sidebar';
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (_pointer != null ||
+        (area != null && !area!.contains(event.localPosition))) {
+      return;
+    }
+    _pointer = event.pointer;
+    _origin = event.position;
+    _delta = Offset.zero;
+    _accepted = _intent = _began = false;
+    _tracker = VelocityTracker.withKind(event.kind)
+      ..addPosition(event.timeStamp, event.position);
+    startTrackingPointer(event.pointer, event.transform);
+  }
+
+  void _emit() {
+    if (!_accepted || !_intent) return;
+    _began = true;
+    onDistance?.call(math.max(0, _delta.dx));
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    if (_pointer != pointer) return;
+    _accepted = true;
+    _emit();
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    if (_pointer == pointer) _finish(0, true);
+  }
+
+  void _finish(double velocity, bool cancelled) {
+    final pointer = _pointer;
+    if (pointer == null) return;
+    final began = _began;
+    _pointer = null;
+    _tracker = null;
+    stopTrackingPointer(pointer);
+    if (began) onEnd?.call(velocity, cancelled);
+  }
+
+  @override
+  void handleEvent(PointerEvent e) {
+    if (_pointer != e.pointer) return;
+    if (e is PointerMoveEvent) {
+      _tracker?.addPosition(e.timeStamp, e.position);
+      _delta = e.position - _origin;
+      if (!_intent) {
+        final slop = computeHitSlop(e.kind, gestureSettings);
+        if (_delta.dx < -slop ||
+            (_delta.dy.abs() > slop && _delta.dy.abs() > _delta.dx.abs())) {
+          resolve(GestureDisposition.rejected);
+          _finish(0, true);
+          return;
+        }
+        if (_delta.dx <= slop * slopFactor ||
+            _delta.dx <= _delta.dy.abs() * 1.35) {
+          return;
+        }
+        _intent = true;
+        resolve(GestureDisposition.accepted);
+      }
+      _emit();
+    } else if (e is PointerUpEvent || e is PointerCancelEvent) {
+      if (!_intent) resolve(GestureDisposition.rejected);
+      _finish(
+        _tracker?.getVelocity().pixelsPerSecond.dx ?? 0,
+        e is PointerCancelEvent,
+      );
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
 }
 
 class _DrawerScope extends InheritedWidget {
@@ -133,72 +357,53 @@ class _DrawerScope extends InheritedWidget {
       (open == null) != (oldWidget.open == null);
 }
 
-/// Opening is explicit (no full-height edge listener stealing Android Back
-/// or swipes in Calendar). Once presented the panel follows a closing swipe.
-class _QDoneSidebarHostButton extends StatelessWidget {
-  const _QDoneSidebarHostButton();
+/// Inline slot in the page's own masthead. No extra row or status inset.
+class QDoneSidebarButton extends StatelessWidget {
+  const QDoneSidebarButton({super.key});
+  static bool isVisible(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DrawerScope>()?.open != null;
   @override
   Widget build(BuildContext context) {
     final open = context
         .dependOnInheritedWidgetOfExactType<_DrawerScope>()
         ?.open;
     if (open == null) return const SizedBox.shrink();
-    return IconButton(
-      key: const ValueKey('qdone-sidebar-open'),
-      tooltip: 'Открыть боковую панель',
-      onPressed: open,
-      style: IconButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        foregroundColor: AppColors.foreground(context),
-        shape: QDoneShape.of(context, radius: 14, cut: 9),
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 4),
+      child: IconButton(
+        key: const ValueKey('qdone-sidebar-open'),
+        tooltip: 'Открыть боковую панель',
+        onPressed: open,
+        style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          foregroundColor: AppColors.foreground(context),
+          shape: QDoneShape.of(context, radius: 14, cut: 9),
+        ),
+        icon: const Icon(Icons.menu_rounded),
       ),
-      icon: const Icon(Icons.menu_rounded),
     );
   }
+}
+
+/// Shrink-wraps inside a calendar OverflowBar, but lets the title wrap or
+/// ellipsize when constrained (e.g. nested AppBars retaining a Back button).
+class QDoneSidebarTitle extends StatelessWidget {
+  const QDoneSidebarTitle({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => QDoneSidebarButton.isVisible(context)
+      ? Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const QDoneSidebarButton(),
+            Flexible(child: child),
+          ],
+        )
+      : child;
 }
 
 const _newChat = -1;
 const _motionTime = Duration(milliseconds: 280);
-
-class _PinnedNavigationHeader extends StatelessWidget {
-  const _PinnedNavigationHeader({required this.index});
-  final int index;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = AppColors.tokens(context);
-    return Material(
-      color: t.surface.withValues(
-        alpha: MediaQuery.highContrastOf(context) ? 1 : .84,
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            children: [
-              const _QDoneSidebarHostButton(),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  QDoneDestination.values[index].label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppFonts.text,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    color: t.subdued,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// A real modal route means system Back closes navigation before a nested
 /// page, accessibility focus is trapped inside it, and outside taps cannot
@@ -209,12 +414,14 @@ class _SidePanelRoute extends PopupRoute<int> {
     required this.reduced,
     required this.capturedThemes,
     required this.scrim,
+    required this.from,
   });
 
   final int index;
   bool reduced;
   final CapturedThemes capturedThemes;
   final Color scrim;
+  final double from;
   bool _dragging = false;
 
   @override
@@ -283,10 +490,7 @@ class _SidePanelRoute extends PopupRoute<int> {
       builder: (context, constraints) {
         final insets = MediaQuery.viewPaddingOf(context);
         // Keep a real tappable strip outside, including on compact phones.
-        final panelWidth = math.min(
-          constraints.maxWidth - math.min(56, constraints.maxWidth * .16),
-          352.0 + insets.left,
-        );
+        final panelWidth = _panelWidth(constraints.maxWidth, insets.left);
         return Align(
           alignment: Alignment.centerLeft,
           child: AnimatedBuilder(
@@ -326,9 +530,10 @@ class _SidePanelRoute extends PopupRoute<int> {
   @override
   TickerFuture didPush() {
     super.didPush();
+    if (from > 0) controller!.value = from;
     return controller!.animateTo(
       1,
-      duration: transitionDuration,
+      duration: transitionDuration * (1 - from),
       curve: Curves.easeOutCubic,
     );
   }
@@ -352,7 +557,7 @@ class _SidePanelState extends State<_SidePanel> {
     widget.onClose(index);
   }
 
-  static const _feather = 22.0;
+  static const _feather = 48.0;
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +575,7 @@ class _SidePanelState extends State<_SidePanel> {
             child: IgnorePointer(child: _SidebarGlass(feather: _feather)),
           ),
           Positioned.fill(
-            right: _feather,
+            right: 24,
             child: Material(
               color: Colors.transparent,
               child: ListView(
@@ -436,60 +641,16 @@ class _SidebarGlass extends StatelessWidget {
   const _SidebarGlass({required this.feather});
   final double feather;
 
-  static final _blur = ImageFilter.blur(sigmaX: 9, sigmaY: 9);
-
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
-    if (MediaQuery.highContrastOf(context)) {
-      return ColoredBox(color: t.surface);
-    }
-    // Leave the page visible without allowing its glyphs to compete with the
-    // controls. Light surfaces need more tint over dark, high-contrast ink.
-    final tint = t.surface.withValues(alpha: t.isLight ? .68 : .56);
-    return ClipRect(
-      child: BackdropFilter(
-        key: const ValueKey('qdone-sidebar-glass'),
-        filter: _blur,
-        child: CustomPaint(painter: _GlassCoat(tint, feather)),
-      ),
+    return QDoneFeatheredGlass(
+      key: const ValueKey('qdone-sidebar-glass'),
+      edge: AxisDirection.right,
+      feather: feather,
+      tint: t.surface.withValues(alpha: t.isLight ? .68 : .56),
     );
   }
-}
-
-/// BackdropFilter already isolates the sampled pixels in its own layer. Draw
-/// the mask directly into that layer: both the tint *and* the blur dissolve
-/// into the untouched page. ShaderMask/Opacity would allocate an extra layer.
-class _GlassCoat extends CustomPainter {
-  const _GlassCoat(this.tint, this.feather);
-  final Color tint;
-  final double feather;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    canvas.drawRect(Offset.zero & size, Paint()..color = tint);
-    final edge = Rect.fromLTRB(
-      math.max(0, size.width - feather),
-      0,
-      size.width,
-      size.height,
-    );
-    const mask = LinearGradient(
-      colors: [Colors.white, Color(0x88FFFFFF), Color(0x00FFFFFF)],
-      stops: [0, .48, 1],
-    );
-    canvas.drawRect(
-      edge,
-      Paint()
-        ..shader = mask.createShader(edge)
-        ..blendMode = BlendMode.dstIn,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_GlassCoat old) =>
-      old.tint != tint || old.feather != feather;
 }
 
 class _PanelKey extends StatelessWidget {

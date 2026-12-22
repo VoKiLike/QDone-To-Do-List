@@ -201,6 +201,233 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'Preview 7 inline drawer opens by page swipe; real calendar retains its month gesture',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.systemGestureInsets = const FakeViewPadding(
+        left: 20,
+        right: 20,
+      );
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetSystemGestureInsets);
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetPadding);
+      SharedPreferences.setMockInitialValues({
+        WidgetStorageContract.settingsKey: jsonEncode(
+          const UserSettings(
+            dockStyle: DockStyle.sidebar,
+            themeMode: AppThemeMode.indigo,
+          ).toJson(),
+        ),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          taskRepositoryProvider.overrideWithValue(_Tasks()),
+          notificationSchedulerProvider.overrideWithValue(_QuietScheduler()),
+        ],
+      );
+      final frame = GlobalKey();
+      appRouter.go('/tasks');
+      const hamburger = ValueKey('qdone-sidebar-open');
+      const panel = ValueKey('qdone-sidebar-panel');
+      Future<void> settle() async {
+        await tester.pumpRouteFrames();
+        await tester.pumpRouteFrames();
+        expect(tester.takeException(), isNull);
+      }
+
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: RepaintBoundary(key: frame, child: const QDoneApp()),
+          ),
+        );
+        await settle();
+        for (final (route, label) in [
+          ('/tasks', 'Задачи'),
+          ('/assistant', 'Помощник'),
+          ('/menu', 'Меню'),
+          ('/calendar', 'Календарь'),
+        ]) {
+          appRouter.go(route);
+          await settle();
+          final trigger = find.byKey(hamburger);
+          expect(trigger, findsOneWidget, reason: route);
+          final rect = tester.getRect(trigger);
+          expect(rect.height, greaterThanOrEqualTo(48));
+          expect(
+            rect.top,
+            inInclusiveRange(24, 56),
+            reason: '$label has no second toolbar',
+          );
+          if (route == '/tasks') {
+            await _capture(tester, frame, '07-home-inline');
+            // Free area, away from system Back and the narrow opening band.
+            await tester.dragFrom(const Offset(90, 250), const Offset(185, 7));
+            await settle();
+            expect(find.byKey(panel), findsOneWidget);
+            await _capture(tester, frame, '08-sidebar-open');
+            await tester.binding.handlePopRoute();
+            await settle();
+          }
+        }
+        final pager = find.byType(PageView);
+        expect(pager, findsOneWidget);
+        final months = tester.widget<PageView>(pager).controller!;
+        final previous = months.page!;
+        // Rightward, same direction as opening. Month takes precedence when
+        // gesture starts inside the actual calendar, not just in a test ListView.
+        final center = tester.getCenter(pager);
+        await tester.timedDragFrom(
+          center,
+          const Offset(230, 2),
+          const Duration(milliseconds: 260),
+        );
+        await settle();
+        expect(find.byKey(panel), findsNothing);
+        expect(months.page, lessThan(previous));
+        // Going back inside the month strip must also stay a calendar gesture.
+        await tester.timedDragFrom(
+          center,
+          const Offset(-230, -1),
+          const Duration(milliseconds: 260),
+        );
+        await settle();
+        expect(months.page, closeTo(previous, .01));
+        expect(find.byKey(panel), findsNothing);
+        appRouter.go('/tasks');
+        await settle();
+        final settings = container.read(settingsControllerProvider.notifier);
+        for (final (style, id) in [
+          (DockStyle.liquid, '09-wave'),
+          (DockStyle.frost, '10-glass'),
+        ]) {
+          await settings.update(
+            container
+                .read(settingsControllerProvider)
+                .requireValue
+                .copyWith(dockStyle: style),
+          );
+          await settle();
+          expect(find.byKey(hamburger), findsNothing);
+          await _capture(tester, frame, id);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        container.dispose();
+      }
+    },
+  );
+  testWidgets(
+    'Customization glass covers status inset, pins Back on scroll and keeps both theme palettes; menu sections preserve return',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 700);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 27, bottom: 22);
+      tester.view.viewPadding = const FakeViewPadding(top: 27, bottom: 22);
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({
+        WidgetStorageContract.settingsKey: jsonEncode(
+          const UserSettings(
+            dockStyle: DockStyle.frost,
+            themeMode: AppThemeMode.indigo,
+          ).toJson(),
+        ),
+      });
+      final frame = GlobalKey();
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          taskRepositoryProvider.overrideWithValue(_Tasks()),
+          notificationSchedulerProvider.overrideWithValue(_QuietScheduler()),
+        ],
+      );
+      appRouter.go('/menu');
+      Future<void> step() async {
+        await tester.pumpRouteFrames();
+        await tester.pumpRouteFrames();
+        expect(tester.takeException(), isNull);
+      }
+
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: RepaintBoundary(key: frame, child: const QDoneApp()),
+          ),
+        );
+        await step();
+        await tester.tap(find.text('Кастомизация'));
+        await step();
+        final layer = find.byKey(const ValueKey('route-masthead-feather'));
+        final back = find.byType(BackButton);
+        final title = find.text('Кастомизация');
+        final reference = tester.getRect(title);
+        expect(tester.getRect(layer).top, 0);
+        expect(tester.getRect(back).top, greaterThanOrEqualTo(27));
+        expect(
+          find.descendant(of: layer, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+        await tester.dragFrom(const Offset(170, 520), const Offset(0, -325));
+        await step();
+        for (final theme in [AppThemeMode.indigo, AppThemeMode.light]) {
+          final notifier = container.read(settingsControllerProvider.notifier);
+          await notifier.update(
+            container
+                .read(settingsControllerProvider)
+                .requireValue
+                .copyWith(themeMode: theme),
+          );
+          await step();
+          expect(tester.getRect(title), reference);
+          expect(
+            find.descendant(of: layer, matching: find.byType(BackdropFilter)),
+            findsOneWidget,
+          );
+          await _capture(
+            tester,
+            frame,
+            '11-customization-pinned-${theme.name}',
+          );
+        }
+        await tester.tap(back);
+        await step();
+        await tester.tap(find.text('Напоминания').first);
+        await step();
+        expect(find.text('Напоминания'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey('frost-feathered-glass')),
+          findsNothing,
+          reason: 'fullscreen section remains fullscreen in dock mode',
+        );
+        expect(tester.getRect(layer).top, 0);
+        await tester.tap(find.byType(BackButton));
+        await step();
+        expect(find.text('Кастомизация'), findsOneWidget);
+        await tester.tap(find.text('Виджет Android'));
+        await step();
+        expect(tester.getRect(layer).top, 0);
+        expect(find.byType(BackButton), findsOneWidget);
+        await tester.tap(find.byType(BackButton));
+        await step();
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        container.dispose();
+      }
+    },
+  );
 }
 
 Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {

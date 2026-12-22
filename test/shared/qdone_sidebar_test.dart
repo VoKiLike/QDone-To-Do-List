@@ -53,7 +53,19 @@ Widget _subject({
     currentIndex: current,
     onSelect: onSelect,
     onNewChat: onNew,
-    child: child,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        const Align(
+          alignment: Alignment.topLeft,
+          child: Material(
+            type: MaterialType.transparency,
+            child: QDoneSidebarButton(),
+          ),
+        ),
+      ],
+    ),
   ),
 );
 
@@ -398,6 +410,93 @@ void main() {
     },
   );
 
+  testWidgets(
+    'start band tracks opening pull, cancels short pull and leaves system edge alone',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 720);
+      tester.view.devicePixelRatio = 1;
+      tester.view.systemGestureInsets = const FakeViewPadding(left: 20);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetSystemGestureInsets);
+      var changes = 0;
+      await tester.pumpWidget(
+        _subject(onSelect: (_) => changes++, onNew: () => changes++),
+      );
+      final zone = find.byKey(const ValueKey('qdone-sidebar-swipe-zone'));
+      final edge = tester.getRect(zone);
+      expect(edge.left, greaterThan(20));
+      expect(edge.width, lessThanOrEqualTo(40));
+      await tester.dragFrom(const Offset(6, 250), const Offset(225, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      final start = Offset(edge.center.dx, 250);
+      final first = await tester.startGesture(start);
+      await first.moveBy(const Offset(54, 2));
+      await tester.pump();
+      expect(find.text('Новый чат'), findsOneWidget);
+      expect(
+        find.byKey(panel),
+        findsNothing,
+        reason: 'gesture is preview, not a blocking popup yet',
+      );
+      await first.cancel();
+      await tester.pumpAndSettle();
+      expect(find.text('Новый чат'), findsNothing);
+      final second = await tester.startGesture(start);
+      await second.moveBy(const Offset(160, 1));
+      await tester.pump();
+      final near = tester.getTopLeft(find.text('Новый чат')).dx;
+      await second.moveBy(const Offset(44, 1));
+      await tester.pump();
+      expect(
+        tester.getTopLeft(find.text('Новый чат')).dx - near,
+        closeTo(44, .1),
+      );
+      await second.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsOneWidget);
+      expect(tester.getTopLeft(find.byKey(panel)).dx, 0);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(panel), findsNothing);
+      expect(changes, 0);
+    },
+  );
+
+  testWidgets(
+    'edge taps and mostly vertical gestures still reach underlying list',
+    (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      var taps = 0;
+      await tester.pumpWidget(
+        _subject(
+          onSelect: (_) {},
+          onNew: () {},
+          child: ListView.builder(
+            controller: scroll,
+            itemExtent: 64,
+            itemCount: 90,
+            itemBuilder: (_, i) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => taps++,
+              child: Text('Строка $i'),
+            ),
+          ),
+        ),
+      );
+      final x = tester
+          .getCenter(find.byKey(const ValueKey('qdone-sidebar-swipe-zone')))
+          .dx;
+      await tester.tapAt(Offset(x, 280));
+      expect(taps, 1);
+      await tester.dragFrom(Offset(x, 280), const Offset(12, -130));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(50));
+      expect(find.byKey(panel), findsNothing);
+    },
+  );
   testWidgets(
     'keeps system back strip open on small screens; respects large type and reduced motion',
     (tester) async {

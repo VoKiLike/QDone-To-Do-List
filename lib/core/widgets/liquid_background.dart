@@ -7,9 +7,14 @@ import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 
 class LiquidBackground extends StatelessWidget {
-  const LiquidBackground({super.key, required this.child});
+  const LiquidBackground({
+    super.key,
+    required this.child,
+    this.limitDecorativeMotion = false,
+  });
 
   final Widget child;
+  final bool limitDecorativeMotion;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +35,7 @@ class LiquidBackground extends StatelessWidget {
           child: IgnorePointer(
             child: RepaintBoundary(
               child: AmbientLayer(
+                decorativePaintHz: limitDecorativeMotion ? 30 : null,
                 period: Duration(
                   seconds: switch (variant) {
                     AmbientBackgroundStyle.grid => 18,

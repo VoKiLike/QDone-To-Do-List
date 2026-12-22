@@ -10,19 +10,34 @@ def by_id(t,name): return next(e for e in t.iter() if attr(e,"id")=="@+id/"+name
 def layout(name): return ET.parse(RES/"layout"/(name+".xml")).getroot()
 
 class SurfaceContracts(TestCase):
-    def test_body_has_one_plate(self):
-        tree = layout("qdone_widget")
-        body = next(e for e in tree.iter() if by_id(tree,"widget_body_back") in list(e))
+    def test_single_surface_and_tight_ink_backings(self):
+        for file in sorted((RES/"layout").glob("qdone_widget*.xml")):
+            tree = layout(file.stem)
+            parents = {child:parent for parent in tree.iter() for child in list(parent)}
+            for el in tree.iter():
+                id_ = attr(el,"id") or ""
+                self.assertNotEqual(id_, "@+id/widget_body_back")
+                if id_.endswith("_back") and id_ != "@+id/widget_back":
+                    box = parents[el]
+                    self.assertIn(attr(box,"layout_width"), ("wrap_content","30dp"))
+                    self.assertIn(attr(box,"layout_height"), ("wrap_content","30dp"))
+                    self.assertEqual(attr(el,"importantForAccessibility"),"no")
+                    self.assertTrue(any(x.tag in ("TextView","ImageView") and x != el for x in box))
+        root = layout("qdone_widget")
         for name in ("widget_rows","widget_status","widget_more","widget_table_labels"):
-            el = by_id(body,name)
-            self.assertIsNone(attr(el,"background"))
-        self.assertEqual(attr(by_id(body,"widget_body_back"),"importantForAccessibility"),"no")
+            self.assertIsNone(attr(by_id(root,name),"background"))
+    def test_ink_and_touch_actions_target_real_view_types(self):
+        tree = layout("qdone_widget")
+        for name in ("widget_open_menu", "widget_launch", "widget_more", "widget_status"):
+            self.assertEqual(attr(by_id(tree,name),"clickable"),"true")
+            self.assertEqual(attr(by_id(tree,name),"importantForAccessibility"),"yes")
+            self.assertEqual(by_id(tree,name+"_ink").tag,
+                "ImageView" if name in ("widget_open_menu","widget_launch") else "TextView")
     def test_artwork_does_not_fill_empty_launcher_space(self):
         tree = layout("qdone_widget")
         surface = by_id(tree, "widget_surface")
         self.assertEqual(attr(surface, "layout_height"), "wrap_content")
         self.assertIsNotNone(by_id(surface, "widget_back"))
-        self.assertIsNotNone(by_id(surface, "widget_body_back"))
         self.assertIsNone(attr(tree, "background"))
 
     def test_pager_shares_header_instead_of_consuming_a_task_row(self):

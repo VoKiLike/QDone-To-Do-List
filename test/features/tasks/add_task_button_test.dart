@@ -15,6 +15,8 @@ import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
 import 'package:qdone/app/qdone_app.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
+import 'package:qdone/core/widgets/neon_controls.dart';
+import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
 import 'package:qdone/features/home_widget/data/widget_storage_contract.dart';
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
 import 'package:qdone/features/tasks/data/datasources/task_local_data_source.dart';
@@ -141,27 +143,195 @@ void main() {
     expect(_add.hitTestable(), findsOneWidget);
     expect(find.byKey(const ValueKey('home-masthead-frost')), findsOneWidget);
     final feather = find.byKey(const ValueKey('home-masthead-feather'));
-    expect(tester.getSize(feather).height, 16);
-    final decoration =
-        tester
-                .widget<DecoratedBox>(
-                  find.descendant(
-                    of: feather,
-                    matching: find.byType(DecoratedBox),
-                  ),
-                )
-                .decoration
-            as BoxDecoration;
+    final glass = tester.widget<QDoneFeatheredGlass>(feather);
+    expect(glass.edge, AxisDirection.down);
+    expect(glass.feather, greaterThanOrEqualTo(36));
     expect(
-      decoration.gradient!.colors.last.a,
-      0,
-      reason: 'The header tint must fade out, not end in a solid edge.',
+      find.descendant(of: feather, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+      reason: 'One continuous coat, not two abutting blur bands.',
     );
     await _screen(tester, 'wave-home-pinned');
     await tester.tap(_add);
     await tester.pumpRouteFrames();
     expect(find.byType(TaskFormSheet), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'sidebar opener shares the pinned brand/CTA row and survives scroll',
+    (tester) async {
+      await _openTasks(
+        tester,
+        dock: 'sidebar',
+        mode: AppThemeMode.light,
+        size: const Size(390, 600),
+        demoTasks: true,
+      );
+      final open = find.byKey(const ValueKey('qdone-sidebar-open'));
+      final brand = find.text('QDONE').first;
+      expect(open, findsOneWidget);
+      final menuRect = tester.getRect(open);
+      expect(menuRect.size.shortestSide, greaterThanOrEqualTo(48));
+      expect(
+        (menuRect.center.dy - tester.getCenter(brand).dy).abs(),
+        lessThan(2),
+      );
+      expect(
+        (menuRect.center.dy - tester.getCenter(_add).dy).abs(),
+        lessThan(2),
+      );
+      expect(menuRect.right, lessThan(tester.getRect(brand).left));
+      await _screen(tester, 'sidebar-inline-light-home');
+      await tester.drag(
+        find.byKey(const PageStorageKey<String>('tasks-scroll')),
+        const Offset(0, -460),
+      );
+      await tester.pumpRouteFrames();
+      expect(tester.getRect(open), menuRect);
+      await _screen(tester, 'sidebar-inline-light-scrolled');
+      await tester.tap(open);
+      await tester.pumpRouteFrames();
+      expect(find.text('Новый чат'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'classic home restores the single legacy plus and its real sweep',
+    (tester) async {
+      await _openTasks(tester, classic: true, mode: AppThemeMode.indigo);
+      final button = tester.widget<NeonActionButton>(
+        find.byKey(const ValueKey('home-classic-add')),
+      );
+      expect(button.attentionGlow, isTrue);
+      expect(button.height, 48);
+      expect(
+        find.descendant(of: _add, matching: find.text('+')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('add-task-cut-sign')), findsNothing);
+      final frame = await _frame(tester);
+      await tester.pump(const Duration(milliseconds: 720));
+      final next = await _frame(tester);
+      var changed = 0;
+      for (var byte = 0; byte < frame.pixels.length; byte += 4) {
+        if (_pixelChanged(frame, next, byte)) changed++;
+      }
+      expect(changed, greaterThan(100), reason: 'Legacy invitation is painted');
+      await _screen(tester, 'classic-home-restored');
+      final at = tester.getCenter(_add);
+      await tester.tapAt(at);
+      await tester.tapAt(at);
+      await tester.pumpRouteFrames();
+      expect(find.byType(TaskFormSheet, skipOffstage: false), findsOneWidget);
+    },
+  );
+
+  testWidgets('classic plus remains still under reduced motion at 200% type', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await _openTasks(
+      tester,
+      classic: true,
+      dock: 'sidebar',
+      size: const Size(320, 720),
+    );
+    expect(tester.getSize(_add).shortestSide, greaterThanOrEqualTo(48));
+    final frame = await _frame(tester);
+    await tester.pump(const Duration(milliseconds: 720));
+    expect(listEquals((await _frame(tester)).pixels, frame.pixels), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('masthead feather restores backdrop detail without visible bands', (
+    tester,
+  ) async {
+    final canvas = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: RepaintBoundary(
+            key: canvas,
+            child: SizedBox(
+              width: 128,
+              height: 108,
+              child: Stack(
+                children: [
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: SizedBox.expand(),
+                        ),
+                      ),
+                      Expanded(
+                        child: ColoredBox(
+                          color: Colors.white,
+                          child: SizedBox.expand(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 80,
+                    child: QDoneFeatheredGlass(
+                      edge: AxisDirection.down,
+                      feather: 40,
+                      tint: Color(0xD12F343C),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(canvas),
+    );
+    final contrast = (await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      try {
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        int red(int x, int y) => bytes.getUint8(4 * (y * image.width + x));
+        // At each y, measure original sharp detail across a 1px vertical edge.
+        // Measuring just the colour of the tint misses a hard backdrop cutoff.
+        return [for (var y = 30; y <= 82; y++) red(64, y) - red(63, y)];
+      } finally {
+        image.dispose();
+      }
+    }))!;
+    expect(contrast.first, lessThan(25));
+    expect(contrast.last, greaterThan(245));
+    final biggestStep = [
+      for (var i = 1; i < contrast.length; i++)
+        (contrast[i] - contrast[i - 1]).abs(),
+    ].reduce(math.max);
+    expect(
+      biggestStep,
+      lessThan(32),
+      reason: 'No single row should reveal a seam.',
+    );
+    expect(
+      contrast.toSet().length,
+      greaterThan(18),
+      reason: 'Gradual recovery over the fade.',
+    );
   });
 
   for (final dock in ['liquid', 'frost']) {
@@ -434,6 +604,7 @@ Future<void> _openTasks(
   ValueNotifier<bool>? block,
   bool demoTasks = false,
   String dock = 'liquid',
+  bool classic = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -443,6 +614,7 @@ Future<void> _openTasks(
     WidgetStorageContract.settingsKey: jsonEncode({
       'themeMode': mode.name,
       'dockStyle': dock,
+      'interfaceStyle': classic ? 'classic' : 'modern',
     }),
   });
   final prefs = await SharedPreferences.getInstance();

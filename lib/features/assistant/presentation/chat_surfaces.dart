@@ -27,15 +27,17 @@ class ChatWelcome extends StatelessWidget {
     super.key,
     required this.onSample,
     required this.hasModel,
+    this.topInset = 0,
   });
   final ValueChanged<String> onSample;
   final bool hasModel;
+  final double topInset;
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
     final type = Theme.of(context).textTheme;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, topInset + 18, 20, 20),
       children: [
         Align(
           alignment: AlignmentDirectional.centerStart,

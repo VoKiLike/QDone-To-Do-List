@@ -21,7 +21,6 @@ import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 
 class QDoneWidgetProvider : HomeWidgetProvider() {
     override fun onUpdate(
@@ -87,13 +86,19 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             val raw = runCatching { widgetData.getString(SNAPSHOT_KEY, null) }.getOrNull()
             val now = LocalDateTime.now()
             val snapshot = WidgetDaySnapshot.read(raw, now.toLocalDate().toString())
-            val transparency = snapshot?.transparency ?: WidgetDaySnapshot.lastTransparency(raw)
+            val settings = runCatching {
+                context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    .getString("flutter.qdone.settings.v1", null)
+            }.getOrNull()
+            val display = WidgetDisplayPrefs.read(settings, raw)
+            val ink = WidgetInk.from(display.transparency)
             val selected = snapshot?.theme ?: WidgetDaySnapshot.lastTheme(raw)
             val systemLight = (context.resources.configuration.uiMode and
                 Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
             val palette = WidgetPalette.forTheme(if (selected == "system" && systemLight) "light" else selected)
             val rows = snapshot?.rows?.let { values ->
                 (0 until values.length()).map { WidgetTask.fromJson(values.getJSONObject(it), now) }
+                    .filter { display.showOverdue || !it.overdue }
             }
             val largeText = context.resources.configuration.fontScale >= 1.45f
             val paging = context.getSharedPreferences(PAGING_PREFS, Context.MODE_PRIVATE)
@@ -112,10 +117,11 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                     height >= 133 && !largeText
                 val page = if (paging.getString("day$id", null) == snapshot?.day)
                     paging.getInt("page$id", 0) else 0
-                val fit = WidgetLayoutFit.rows(height - (if (table) 18 else 0),
+                val fit = WidgetLayoutFit.rows(height,
                     rows?.size ?: 0, snapshot?.compact == true, if (width >= 225) page else 0)
+                val labels = table && fit.fitsLegend(height)
                 manager.updateAppWidget(id, buildViews(
-                    context, id, snapshot, rows, fit, palette, now, width >= 225, largeText, table, transparency, identity
+                    context, id, snapshot, rows, fit, palette, now, width >= 225, largeText, table, labels, ink, identity
                 ))
             }
             WidgetClockReceiver.scheduleMidnight(context)
@@ -132,22 +138,25 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             wide: Boolean,
             largeText: Boolean,
             table: Boolean,
-            transparency: Double,
+            labels: Boolean,
+            ink: WidgetInk,
             identity: Int?
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.qdone_widget)
-            val frameAlpha = ((1.0 - transparency) * 255).roundToInt()
-            // Keep a contrast floor under type even with a fully clear outer frame.
-            val density = 1.0 - transparency
-            val inkPlateAlpha = (178 + 77 * density * density * density).roundToInt()
-            // At high transparency prefer full-contrast ink; status still has a label.
-            val inkPalette = if (inkPlateAlpha < 215) palette.copy(
-                muted = palette.text, warning = palette.text, success = palette.text
+            // On a very bright or dark wallpaper every label keeps contrast.
+            // Empty space is not backed a second time (including empty/focus).
+            val inkPalette = if (ink.backingAlpha < 215) palette.copy(
+                muted = palette.text, warning = palette.text, success = palette.text, accent = palette.text
             ) else palette
-            background(views, R.id.widget_back, palette.frame, frameAlpha)
+            background(views, R.id.widget_back, palette.frame, ink.frameAlpha)
+            for (id in intArrayOf(R.id.widget_headline_back, R.id.widget_day_label_back,
+                R.id.widget_status_back, R.id.widget_more_back, R.id.widget_launch_back,
+                R.id.widget_open_menu_back, R.id.widget_col_time_back, R.id.widget_col_title_back,
+                R.id.widget_col_category_back)) {
+                contrastPlate(views, id, palette.fill, ink.backingAlpha)
+            }
             views.setInt(R.id.widget_header_rule, "setBackgroundColor", (palette.text and 0x00FFFFFF) or 0x30000000)
-            background(views, R.id.widget_body_back, palette.tile, inkPlateAlpha)
-            views.setViewVisibility(R.id.widget_table_labels, if (table) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_table_labels, if (labels) View.VISIBLE else View.GONE)
             if (table) {
                 for (id in intArrayOf(R.id.widget_col_time, R.id.widget_col_category, R.id.widget_col_title))
                     views.setTextColor(id, palette.text)
@@ -156,21 +165,23 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 R.id.widget_status, R.id.widget_more)) {
                 views.setInt(id, "setBackgroundResource", palette.action)
             }
-            views.setInt(R.id.widget_launch, "setColorFilter", palette.text)
+            views.setInt(R.id.widget_launch_ink, "setColorFilter", palette.text)
             views.setTextColor(R.id.widget_headline, palette.text)
             views.setTextColor(R.id.widget_day_label, inkPalette.muted)
-            views.setTextColor(R.id.widget_status, palette.text)
-            views.setTextColor(R.id.widget_more, palette.accent)
+            views.setTextColor(R.id.widget_status_ink, palette.text)
+            views.setTextColor(R.id.widget_more_ink, inkPalette.accent)
             views.setViewVisibility(R.id.widget_title, if (wide && !largeText) View.VISIBLE else View.GONE)
             views.setImageViewResource(R.id.widget_title,
                 identity ?: if (palette.isLight) R.drawable.qdone_widget_q_mark_light else R.drawable.qdone_widget_q_mark)
-            views.setImageViewResource(R.id.widget_open_menu, R.drawable.qdone_material_settings)
-            views.setInt(R.id.widget_open_menu, "setColorFilter", palette.text)
+            views.setImageViewResource(R.id.widget_open_menu_ink, R.drawable.qdone_material_settings)
+            views.setInt(R.id.widget_open_menu_ink, "setColorFilter", palette.text)
             views.setTextViewText(R.id.widget_headline, context.getString(
                 if (snapshot?.compact == true) R.string.widget_focus else R.string.widget_today
             ))
             views.setTextViewText(R.id.widget_day_label, dayFormatter.format(now))
             views.setViewVisibility(R.id.widget_day_label, if (largeText) View.GONE else View.VISIBLE)
+
+            views.setViewVisibility(R.id.widget_day_label_back, if (largeText) View.GONE else View.VISIBLE)
 
             val openPlan = open(context, Uri.parse("qdone://home"))
             views.setOnClickPendingIntent(R.id.widget_open_app, openPlan)
@@ -183,9 +194,10 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 views.setViewVisibility(R.id.widget_rows, View.GONE)
                 views.setViewVisibility(R.id.widget_more, View.GONE)
                 views.setViewVisibility(R.id.widget_status, View.VISIBLE)
-                views.setTextViewText(R.id.widget_status, context.getString(
-                    if (snapshot == null) R.string.widget_refresh_today else R.string.widget_empty_today
-                ))
+                val message = context.getString(
+                    if (snapshot == null) R.string.widget_refresh_today else R.string.widget_empty_today)
+                views.setTextViewText(R.id.widget_status_ink, message)
+                views.setContentDescription(R.id.widget_status, message)
                 return views
             }
 
@@ -197,7 +209,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             views.setViewVisibility(R.id.widget_more, if (paged) View.VISIBLE else View.GONE)
             if (paged) {
                 val nextPage = (fit.page + 1) % fit.pages
-                views.setTextViewText(R.id.widget_more, "${fit.page + 1}/${fit.pages} ›")
+                views.setTextViewText(R.id.widget_more_ink, "${fit.page + 1}/${fit.pages} ›")
                 views.setContentDescription(R.id.widget_more,
                     context.getString(R.string.widget_page_action, fit.page + 1, fit.pages, nextPage + 1))
                 val intent = Intent(context, QDoneWidgetProvider::class.java).apply {
@@ -215,7 +227,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             val visibleRows = rows.drop(fit.start).take(fit.visible)
             visibleRows.forEachIndexed { index, item ->
                 views.addView(R.id.widget_rows, buildRow(context, item, snapshot, inkPalette, palette, wide,
-                    largeText, table, index < visibleRows.lastIndex))
+                    largeText, table, index < visibleRows.lastIndex, ink))
             }
             return views
         }
@@ -229,7 +241,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             wide: Boolean,
             largeText: Boolean,
             table: Boolean,
-            showDivider: Boolean
+            showDivider: Boolean,
+            ink: WidgetInk
         ): RemoteViews {
             val row = RemoteViews(context.packageName,
                 when {
@@ -237,6 +250,12 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                     snapshot.compact -> R.layout.qdone_widget_row_compact
                     else -> R.layout.qdone_widget_row
                 })
+            contrastPlate(row, R.id.widget_task_title_back, palette.fill, ink.backingAlpha)
+            contrastPlate(row, R.id.widget_task_meta_back, palette.fill, ink.backingAlpha)
+            if (table) {
+                contrastPlate(row, R.id.widget_task_time_back, palette.fill, ink.backingAlpha)
+                contrastPlate(row, R.id.widget_task_category_back, palette.fill, ink.backingAlpha)
+            }
             val state = when {
                 item.done -> context.getString(R.string.widget_task_completed)
                 item.overdue -> context.getString(R.string.widget_task_overdue)
@@ -259,8 +278,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 else -> trim.accent
             }
             row.setInt(R.id.widget_state_mark, "setBackgroundColor", trimInk)
-            row.setInt(R.id.widget_toggle_disc, "setColorFilter", trimInk)
-            row.setInt(R.id.widget_toggle_disc, "setImageAlpha", 58)
+            row.setInt(R.id.widget_toggle_disc, "setColorFilter", if (ink.backingAlpha < 215) palette.fill else trimInk)
+            row.setInt(R.id.widget_toggle_disc, "setImageAlpha", if (ink.backingAlpha < 215) ink.backingAlpha else 58)
             row.setTextViewText(R.id.widget_task_meta, visibleMeta)
             if (table) {
                 row.setTextViewText(R.id.widget_task_time, item.time)
@@ -280,6 +299,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             row.setViewVisibility(R.id.widget_rule, if (showDivider) View.VISIBLE else View.GONE)
             row.setContentDescription(R.id.widget_task_content, listOf(item.title, meta).joinToString(". "))
             row.setViewVisibility(R.id.widget_task_meta, if (largeText || visibleMeta.isBlank()) View.GONE else View.VISIBLE)
+            row.setViewVisibility(R.id.widget_task_meta_back, if (largeText || visibleMeta.isBlank()) View.GONE else View.VISIBLE)
             row.setOnClickPendingIntent(
                 R.id.widget_task_content,
                 open(context, Uri.Builder().scheme("qdone").authority("focus").appendPath(item.id).build())
@@ -297,6 +317,12 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 row.setOnClickPendingIntent(R.id.widget_task_done, toggleIntent(context, item, snapshot.day))
             }
             return row
+        }
+
+        private fun contrastPlate(views: RemoteViews, id: Int, fill: Int, alpha: Int) {
+            views.setImageViewResource(id, R.drawable.qdone_widget_ink_plate)
+            views.setInt(id, "setColorFilter", fill)
+            views.setInt(id, "setImageAlpha", alpha)
         }
 
         private fun background(views: RemoteViews, viewId: Int, drawable: Int, alpha: Int) {
@@ -346,7 +372,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
     private data class WidgetPalette(
         val isLight: Boolean,
         val frame: Int,
-        val tile: Int,
+        val fill: Int,
         val action: Int,
         val text: Int,
         val muted: Int,
@@ -359,16 +385,16 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
 
             fun forTheme(theme: String) = when (theme) {
                 "light" -> WidgetPalette(true,
-                    R.drawable.qdone_widget_light_frame, R.drawable.qdone_widget_light_tile, R.drawable.qdone_widget_light_action,
+                    R.drawable.qdone_widget_light_frame, c("F5F4F1"), R.drawable.qdone_widget_light_action,
                     c("1B1B1D"), c("515151"), c("242426"), c("873C19"), c("17664B"))
                 "indigo" -> WidgetPalette(false,
-                    R.drawable.qdone_widget_indigo_frame, R.drawable.qdone_widget_indigo_tile, R.drawable.qdone_widget_indigo_action,
+                    R.drawable.qdone_widget_indigo_frame, c("171128"), R.drawable.qdone_widget_indigo_action,
                     c("F7F3FC"), c("C3B9D8"), c("C8B3FF"), c("F3A66B"), c("67D7B2"))
                 "turquoise" -> WidgetPalette(false,
-                    R.drawable.qdone_widget_turquoise_frame, R.drawable.qdone_widget_turquoise_tile, R.drawable.qdone_widget_turquoise_action,
+                    R.drawable.qdone_widget_turquoise_frame, c("0B2026"), R.drawable.qdone_widget_turquoise_action,
                     c("F0F9FA"), c("B0CBD0"), c("7CE6E0"), c("F1A261"), c("61D5A9"))
                 else -> WidgetPalette(false,
-                    R.drawable.qdone_widget_graphite_frame, R.drawable.qdone_widget_graphite_tile, R.drawable.qdone_widget_graphite_action,
+                    R.drawable.qdone_widget_graphite_frame, c("111828"), R.drawable.qdone_widget_graphite_action,
                     c("F3F6FC"), c("ADB8D0"), c("80D9F6"), c("F2A05B"), c("5DD6AC"))
             }
         }

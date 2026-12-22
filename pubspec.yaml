@@ -1,7 +1,7 @@
 name: qdone
 description: "QDone, an offline task planner by QBiX."
 publish_to: 'none'
-version: 0.6.0-preview.6+2062
+version: 0.6.0-preview.7+2063
 
 environment:
   sdk: ^3.10.3
@@ -45,10 +45,18 @@ flutter:
     - assets/images/launcher/
     - assets/fonts/OFL-Orbitron.txt
     - assets/fonts/OFL-Onest.txt
+    - assets/fonts/OFL-Caveat.txt
+    - assets/fonts/OFL-Unbounded.txt
   fonts:
     - family: QDoneBrand
       fonts:
         - asset: assets/fonts/Orbitron-VariableFont_wght.ttf
+    - family: QDoneUnbounded
+      fonts:
+        - asset: assets/fonts/Unbounded.ttf
+    - family: QDoneHand
+      fonts:
+        - asset: assets/fonts/Caveat.ttf
     - family: QDoneText
       fonts:
         - asset: assets/fonts/Onest-400.ttf

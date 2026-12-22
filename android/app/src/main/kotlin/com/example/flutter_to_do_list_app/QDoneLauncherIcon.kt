@@ -1,6 +1,5 @@
 package com.volkoweb.qdone
 
-import android.app.Activity
 import android.app.ActivityManager.TaskDescription
 import android.content.ComponentName
 import android.content.Context
@@ -58,26 +57,40 @@ internal class QDoneLauncherIcon(private val context: Context) {
         return selected()
     }
 
-    /** Reapply before the activity becomes a Recents card (Flutter can set its own task title). */
+    // Keep at most one small bitmap per Activity/controller on older Android. Never recycle it:
+    // Android may still retain the previous TaskDescription after a switch.
+    private var legacyRecentsIcon: Pair<Int, Bitmap>? = null
+
     @Suppress("DEPRECATION")
-    fun applyToRecents(activity: Activity, key: String) {
+    fun recentsDescription(key: String, platform: TaskDescription?): TaskDescription? {
         val res = icons.getValue(key)
-        val title = context.applicationInfo.loadLabel(manager).toString()
-        val description = when {
+        val title = platform?.label?.takeIf { it.isNotBlank() }
+            ?: context.applicationInfo.loadLabel(manager).toString()
+        val primary = platform?.primaryColor ?: 0
+        return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-                TaskDescription.Builder().setLabel(title).setIcon(res).build()
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> TaskDescription(title, res)
+                TaskDescription.Builder().setLabel(title).setIcon(res).apply {
+                    if (primary != 0) setPrimaryColor(primary)
+                    if (platform != null) {
+                        if (platform.backgroundColor != 0) setBackgroundColor(platform.backgroundColor)
+                        setStatusBarColor(platform.statusBarColor)
+                        setNavigationBarColor(platform.navigationBarColor)
+                    }
+                }.build()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> TaskDescription(title, res, primary)
             else -> {
-                // Older versions require pixels; adaptive icons may not be BitmapDrawables.
-                val drawable = context.getDrawable(res) ?: return
-                val size = 96
-                val pixels = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                drawable.setBounds(0, 0, size, size)
-                drawable.draw(Canvas(pixels))
-                TaskDescription(title, pixels)
+                val pixels = legacyRecentsIcon?.takeIf { it.first == res }?.second ?: run {
+                    val drawable = context.getDrawable(res) ?: return null
+                    val size = 96
+                    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                    drawable.setBounds(0, 0, size, size)
+                    drawable.draw(Canvas(bitmap))
+                    legacyRecentsIcon = res to bitmap
+                    bitmap
+                }
+                TaskDescription(title, pixels, primary)
             }
         }
-        activity.setTaskDescription(description)
     }
 
     /** A single app-private PNG path survives ordinary restarts. Already scheduled requests

@@ -1,3 +1,4 @@
+import 'package:qdone/features/startup/domain/startup_composition.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 
 /// Visual presentation only: both modes read and write the very same tasks.
@@ -44,11 +45,13 @@ class UserSettings {
     this.calendarShowRecurring = true,
     this.widgetTransparency = 0.62,
     this.widgetShowsCompleted = false,
+    this.widgetShowsOverdue = true,
     this.widgetTaskLimit = 5,
     this.compactWidget = false,
     this.startupBackgroundPaths = const <String>[],
     this.selectedStartupBackgroundPath,
     this.startupUseCustomBackground = false,
+    this.startupCompositions = const {},
   });
 
   final InterfaceStyle interfaceStyle;
@@ -64,11 +67,15 @@ class UserSettings {
   final bool calendarShowRecurring;
   final double widgetTransparency;
   final bool widgetShowsCompleted;
+  final bool widgetShowsOverdue;
   final int widgetTaskLimit;
   final bool compactWidget;
   final List<String> startupBackgroundPaths;
   final String? selectedStartupBackgroundPath;
   final bool startupUseCustomBackground;
+  final Map<String, StartupComposition> startupCompositions;
+  StartupComposition framingFor(String? path) =>
+      startupCompositions[path] ?? const StartupComposition();
 
   UserSettings copyWith({
     AppThemeMode? themeMode,
@@ -84,12 +91,14 @@ class UserSettings {
     bool? calendarShowRecurring,
     double? widgetTransparency,
     bool? widgetShowsCompleted,
+    bool? widgetShowsOverdue,
     int? widgetTaskLimit,
     bool? compactWidget,
     List<String>? startupBackgroundPaths,
     String? selectedStartupBackgroundPath,
     bool clearSelectedStartupBackgroundPath = false,
     bool? startupUseCustomBackground,
+    Map<String, StartupComposition>? startupCompositions,
   }) {
     return UserSettings(
       dockStyle: dockStyle ?? this.dockStyle,
@@ -109,6 +118,7 @@ class UserSettings {
           calendarShowRecurring ?? this.calendarShowRecurring,
       widgetTransparency: widgetTransparency ?? this.widgetTransparency,
       widgetShowsCompleted: widgetShowsCompleted ?? this.widgetShowsCompleted,
+      widgetShowsOverdue: widgetShowsOverdue ?? this.widgetShowsOverdue,
       widgetTaskLimit: widgetTaskLimit ?? this.widgetTaskLimit,
       compactWidget: compactWidget ?? this.compactWidget,
       startupBackgroundPaths:
@@ -116,6 +126,7 @@ class UserSettings {
       selectedStartupBackgroundPath: clearSelectedStartupBackgroundPath
           ? null
           : selectedStartupBackgroundPath ?? this.selectedStartupBackgroundPath,
+      startupCompositions: startupCompositions ?? this.startupCompositions,
       startupUseCustomBackground:
           startupUseCustomBackground ?? this.startupUseCustomBackground,
     );
@@ -135,11 +146,15 @@ class UserSettings {
     'calendarShowRecurring': calendarShowRecurring,
     'widgetTransparency': widgetTransparency,
     'widgetShowsCompleted': widgetShowsCompleted,
+    'widgetShowsOverdue': widgetShowsOverdue,
     'widgetTaskLimit': widgetTaskLimit,
     'compactWidget': compactWidget,
     'startupBackgroundPaths': startupBackgroundPaths,
     'selectedStartupBackgroundPath': selectedStartupBackgroundPath,
     'startupUseCustomBackground': startupUseCustomBackground,
+    'startupCompositions': startupCompositions.map(
+      (k, v) => MapEntry(k, v.toJson()),
+    ),
   };
 
   factory UserSettings.fromJson(Map<String, dynamic> json) {
@@ -174,9 +189,16 @@ class UserSettings {
       widgetTransparency:
           (json['widgetTransparency'] as num?)?.toDouble() ?? 0.62,
       widgetShowsCompleted: json['widgetShowsCompleted'] as bool? ?? false,
+      widgetShowsOverdue: json['widgetShowsOverdue'] as bool? ?? true,
       widgetTaskLimit: json['widgetTaskLimit'] as int? ?? 5,
       compactWidget: json['compactWidget'] as bool? ?? false,
       startupBackgroundPaths: _stringList(json['startupBackgroundPaths']),
+      startupCompositions: {
+        if (json['startupCompositions'] case final Map frames)
+          for (final path in _stringList(json['startupBackgroundPaths']))
+            if (frames[path] is Map)
+              path: StartupComposition.fromJson(frames[path]),
+      },
       selectedStartupBackgroundPath:
           json['selectedStartupBackgroundPath'] as String?,
       startupUseCustomBackground:

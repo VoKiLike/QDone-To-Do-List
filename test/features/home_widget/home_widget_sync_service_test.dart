@@ -15,6 +15,32 @@ import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('hidden backlog never displaces today in plan, focus or cached tomorrow', () async {
+    const service = HomeWidgetSyncService();
+    final now = DateTime(2026, 12, 21, 23, 59);
+    final old = _task(id: 'old', title: 'old', date: DateTime(2026, 12, 20));
+    final current = _task(id: 'today', title: 'today', date: now);
+    final next = _task(id: 'next', title: 'next', date: DateTime(2026, 12, 22));
+    final done = _task(id: 'done', title: 'done', date: DateTime(2026, 12, 20),
+        completedAt: now, status: TaskStatus.completed);
+    for (final compact in [false, true]) {
+      final settings = UserSettings(widgetShowsOverdue: false,
+          compactWidget: compact, widgetTaskLimit: 1);
+      final repo = _WidgetRepo([old], [old, current, next]);
+      final snapshot = jsonDecode(await service.buildRollingSnapshot(
+          taskRepository: repo, settings: settings, asOf: now));
+      expect(snapshot['showOverdue'], false);
+      expect(repo.pages, isEmpty); // No needless backlog query.
+      expect(snapshot['tasks'].single['id'], 'today'); // Already past due minute.
+      expect(snapshot['days']['2026-12-22'].single['id'], 'next'); // Midnight.
+      expect(snapshot['days']['2026-12-23'], isEmpty);
+      final today = jsonDecode(service.buildSnapshot(
+        tasks: [old, current, next, done], settings: settings.copyWith(
+            widgetTaskLimit: 4, widgetShowsCompleted: true), asOf: now));
+      expect((today['tasks'] as List).map((t) => t['id']), ['today', 'done']);
+    }
+  });
+
   test('both native envelopes preserve the selected transparency', () {
     const service = HomeWidgetSyncService();
     final now = DateTime(2026, 12, 21, 12);

@@ -1,3 +1,6 @@
+import 'package:qdone/core/widgets/liquid_background.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
+import 'package:qdone/core/widgets/qdone_route_masthead.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
@@ -14,19 +17,20 @@ import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
-import 'package:qdone/core/widgets/liquid_background.dart';
 import 'package:qdone/core/widgets/modal_glass_surface.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_brand_text.dart';
-import 'package:qdone/core/widgets/qdone_close_button.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
+import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
 import 'package:qdone/features/home_widget/presentation/widget_settings.dart';
 import 'package:qdone/features/settings/data/backup_file_service.dart';
 import 'package:qdone/features/settings/domain/qdone_backup.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/startup/presentation/startup_artwork.dart';
+import 'package:qdone/features/startup/presentation/startup_editor.dart';
+import 'package:qdone/features/startup/domain/startup_composition.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
@@ -40,44 +44,38 @@ class MenuPage extends ConsumerWidget {
     final strings = QDoneLocalizations.of(context);
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          18,
-          18,
-          MediaQuery.paddingOf(context).bottom + 16,
+      body: QDoneRouteMasthead(
+        header: QDoneRouteHeading(strings.text('menu'), large: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            top + 8,
+            18,
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
+          children: [
+            _MenuLink(
+              Icons.tune_rounded,
+              'Кастомизация',
+              'Интерфейс, фон, иконка и навигация',
+              () => context.push('/menu/customization'),
+            ),
+            _MenuLink(
+              Icons.chat_bubble_outline_rounded,
+              'Локальный помощник',
+              'Диалоги и черновики задач на устройстве',
+              () => context.go('/assistant'),
+            ),
+            for (final section in _MenuArea.values)
+              _MenuLink(section.icon, section.title, section.subtitle, () {
+                if (section == _MenuArea.widget) {
+                  context.push('/menu/widget');
+                  return;
+                }
+                _pushMenuSection(context, _AreaPage(section));
+              }),
+          ],
         ),
-        children: [
-          Text(
-            strings.text('menu'),
-            style: Theme.of(
-              context,
-            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
-          ),
-          const SizedBox(height: 18),
-          _MenuLink(
-            Icons.tune_rounded,
-            'Кастомизация',
-            'Интерфейс, фон, иконка и навигация',
-            () => context.push('/menu/customization'),
-          ),
-          _MenuLink(
-            Icons.chat_bubble_outline_rounded,
-            'Локальный помощник',
-            'Диалоги и черновики задач на устройстве',
-            () => context.go('/assistant'),
-          ),
-          for (final section in _MenuArea.values)
-            _MenuLink(section.icon, section.title, section.subtitle, () {
-              if (section == _MenuArea.widget) {
-                context.push('/menu/widget');
-                return;
-              }
-              Navigator.of(context, rootNavigator: true).push(
-                MaterialPageRoute<void>(builder: (_) => _AreaPage(section)),
-              );
-            }),
-        ],
       ),
     );
   }
@@ -95,21 +93,15 @@ class _ClassicMenu extends ConsumerWidget {
         const UserSettings();
     final bottom = MediaQuery.paddingOf(context).bottom;
     final panels = <WidgetBuilder>[
-      (c) => Text(
-        QDoneLocalizations.of(c).text('menu'),
-        style: Theme.of(
-          c,
-        ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
-      ),
       (c) => _SettingsSection(
         children: [
           _ThemeSelector(settings: settings),
           const Divider(height: 24),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
+          QDoneSettingsEntry(
+            padding: EdgeInsets.zero,
             leading: const Icon(Icons.tune_rounded),
-            title: const Text('Кастомизация'),
-            subtitle: const Text('Интерфейс, фон, иконка и навигация'),
+            title: 'Кастомизация',
+            subtitle: 'Интерфейс, фон, иконка и навигация',
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => c.push('/menu/customization'),
           ),
@@ -127,9 +119,7 @@ class _ClassicMenu extends ConsumerWidget {
       (c) => _CalendarSettings(settings: settings),
       (c) => WidgetSettings(settings: settings),
       (c) => GlassPanel(
-        onTap: () => Navigator.of(c, rootNavigator: true).push(
-          MaterialPageRoute<void>(builder: (_) => const _KnowledgeBasePage()),
-        ),
+        onTap: () => _pushMenuSection(c, const _KnowledgeBasePage()),
         child: const _SectionTitle(
           icon: Icons.auto_stories_outlined,
           title: 'Библиотека знаний',
@@ -153,13 +143,19 @@ class _ClassicMenu extends ConsumerWidget {
     ];
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ListView.separated(
-        key: const PageStorageKey('menu-classic'),
-        cacheExtent: 0,
-        padding: EdgeInsets.fromLTRB(18, 18, 18, bottom + 16),
-        itemCount: panels.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 14),
-        itemBuilder: (c, i) => panels[i](c),
+      body: QDoneRouteMasthead(
+        header: QDoneRouteHeading(
+          QDoneLocalizations.of(context).text('menu'),
+          large: true,
+        ),
+        body: (context, top) => ListView.separated(
+          key: const PageStorageKey('menu-classic'),
+          cacheExtent: 0,
+          padding: EdgeInsets.fromLTRB(18, top + 8, 18, bottom + 16),
+          itemCount: panels.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 14),
+          itemBuilder: (c, i) => panels[i](c),
+        ),
       ),
     );
   }
@@ -192,6 +188,7 @@ class _AppearanceSelector extends ConsumerWidget {
           children: [
             for (final style in InterfaceStyle.values)
               ChoiceChip(
+                color: qDoneChoiceInk(context),
                 label: Text(style.label),
                 selected: style == settings.interfaceStyle,
                 onSelected: (on) {
@@ -212,6 +209,7 @@ class _AppearanceSelector extends ConsumerWidget {
           children: [
             for (final style in AmbientBackgroundStyle.values)
               ChoiceChip(
+                color: qDoneChoiceInk(context),
                 label: Text(style.label),
                 selected: style == settings.ambientBackgroundStyle,
                 onSelected: (on) {
@@ -233,8 +231,7 @@ class _MenuLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      QDoneSettingsEntry(
         leading: QDoneShape.isAngular(context)
             ? Icon(icon)
             : DecoratedBox(
@@ -251,8 +248,8 @@ class _MenuLink extends StatelessWidget {
                   ),
                 ),
               ),
-        title: Text(title),
-        subtitle: Text(subtitle),
+        title: title,
+        subtitle: subtitle,
         trailing: const Icon(Icons.arrow_forward_rounded, size: 19),
         onTap: open,
       ),
@@ -295,6 +292,19 @@ enum _MenuArea {
   final IconData icon;
 }
 
+// Keep the original full-screen subpages in dock mode. With sidebar routing,
+  // keep its navigation gesture/scope and page-level back button available.
+void _pushMenuSection(BuildContext context, Widget page) {
+  final fullscreen = !QDoneSidebarButton.isVisible(context);
+  Navigator.of(context, rootNavigator: fullscreen).push(
+    MaterialPageRoute<void>(
+      builder: (_) => fullscreen
+          ? LiquidBackground(child: SafeArea(top: false, bottom: false, child: page))
+          : page,
+    ),
+  );
+}
+
 class AndroidWidgetPreferencesPage extends StatelessWidget {
   const AndroidWidgetPreferencesPage({super.key});
   @override
@@ -330,26 +340,21 @@ class _AreaPage extends ConsumerWidget {
       ),
       _MenuArea.knowledge => const SizedBox.shrink(),
     };
-    final inShell = area == _MenuArea.widget;
-    final page = Scaffold(
+    return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(area.title),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          18,
-          18,
-          inShell ? MediaQuery.paddingOf(context).bottom + 16 : 18,
+      body: QDoneRouteMasthead(
+        header: QDoneRouteHeading(area.title, back: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            top + 8,
+            18,
+            MediaQuery.paddingOf(context).bottom + 18,
+          ),
+          children: [body],
         ),
-        children: [body],
       ),
     );
-    // The widget preferences live inside the tab shell for deep links. Do
-    // not draw a second ambient surface underneath that route.
-    return inShell ? page : LiquidBackground(child: page);
   }
 }
 
@@ -362,46 +367,46 @@ class CustomizationPage extends ConsumerWidget {
         const UserSettings();
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('Кастомизация'),
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          8,
-          18,
-          MediaQuery.paddingOf(context).bottom + 24,
+      body: QDoneRouteMasthead(
+        header: const QDoneRouteHeading('Кастомизация', back: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            top + 8,
+            18,
+            MediaQuery.paddingOf(context).bottom + 24,
+          ),
+          children: [
+            _ThemeSelector(settings: settings),
+            const Divider(height: 36),
+            const _SectionTitle(
+              icon: Icons.view_week_outlined,
+              title: 'Навигация',
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final s in DockStyle.values)
+                  ChoiceChip(
+                    color: qDoneChoiceInk(context),
+                    label: Text(s.label),
+                    selected: s == settings.dockStyle,
+                    onSelected: (_) => ref
+                        .read(settingsControllerProvider.notifier)
+                        .update(settings.copyWith(dockStyle: s)),
+                  ),
+              ],
+            ),
+            const Divider(height: 36),
+            _AppearanceSelector(settings: settings),
+            const Divider(height: 36),
+            const _LauncherOptions(),
+            const Divider(height: 36),
+            _StartupScreenSettings(settings: settings),
+          ],
         ),
-        children: [
-          _ThemeSelector(settings: settings),
-          const Divider(height: 36),
-          const _SectionTitle(
-            icon: Icons.view_week_outlined,
-            title: 'Навигация',
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final s in DockStyle.values)
-                ChoiceChip(
-                  label: Text(s.label),
-                  selected: s == settings.dockStyle,
-                  onSelected: (_) => ref
-                      .read(settingsControllerProvider.notifier)
-                      .update(settings.copyWith(dockStyle: s)),
-                ),
-            ],
-          ),
-          const Divider(height: 36),
-          _AppearanceSelector(settings: settings),
-          const Divider(height: 36),
-          const _LauncherOptions(),
-          const Divider(height: 36),
-          _StartupScreenSettings(settings: settings),
-        ],
       ),
     );
   }
@@ -496,6 +501,7 @@ class _LauncherOptionsState extends State<_LauncherOptions> {
           children: [
             for (final e in choices.entries)
               ChoiceChip(
+                color: qDoneChoiceInk(context),
                 label: Text(e.value),
                 avatar: Image.asset(
                   'assets/images/launcher/${e.key}.png',
@@ -904,17 +910,22 @@ class _StartupScreenSettings extends ConsumerWidget {
               cut: 24,
             ),
           ),
-          child: SizedBox(
-            height: 124,
-            width: double.infinity,
-            child: Semantics(
-              image: true,
-              label: hasCustom
-                  ? 'Предпросмотр выбранного фото'
-                  : 'Предпросмотр знака QBiX',
-              child: StartupArtwork(
-                photo: startupPhoto(context, hasCustom ? selectedPath : null),
-                markWidth: 48,
+          child: Center(
+            child: SizedBox(
+              height: 154,
+              width: (154 * MediaQuery.sizeOf(context).aspectRatio)
+                  .clamp(72.0, 320.0)
+                  .toDouble(),
+              child: Semantics(
+                image: true,
+                label: hasCustom
+                    ? 'Предпросмотр выбранного фото'
+                    : 'Предпросмотр знака QBiX',
+                child: StartupArtwork(
+                  photo: startupPhoto(context, hasCustom ? selectedPath : null),
+                  composition: settings.framingFor(selectedPath),
+                  markWidth: 48,
+                ),
               ),
             ),
           ),
@@ -929,6 +940,27 @@ class _StartupScreenSettings extends ConsumerWidget {
               icon: const Icon(Icons.add_photo_alternate_rounded),
               label: const Text('Выбрать фон'),
             ),
+            if (hasCustom)
+              NeonActionButton(
+                icon: const Icon(Icons.crop_free_rounded),
+                label: const Text('Кадр и надпись'),
+                onPressed: () async {
+                  final controller = ref.read(
+                    settingsControllerProvider.notifier,
+                  );
+                  final edit = await editStartupPhoto(
+                    context,
+                    selectedPath,
+                    settings.framingFor(selectedPath),
+                  );
+                  if (edit != null) {
+                    await controller.applyStartupComposition(
+                      selectedPath,
+                      edit,
+                    );
+                  }
+                },
+              ),
             NeonActionButton(
               onPressed: hasCustom
                   ? () => ref
@@ -979,7 +1011,11 @@ class _StartupScreenSettings extends ConsumerWidget {
     try {
       final added = await ref
           .read(settingsControllerProvider.notifier)
-          .addStartupBackground();
+          .addStartupBackground(
+            edit: (path) async => context.mounted
+                ? editStartupPhoto(context, path, const StartupComposition())
+                : null,
+          );
       if (added && context.mounted) {
         _showSnack(context, 'Фон экрана запуска обновлён');
       }
@@ -1672,39 +1708,19 @@ class _KnowledgeBasePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.paddingOf(context).bottom + 24;
-    return LiquidBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(18, 18, 18, bottomPadding),
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.menu_book_rounded,
-                    color: AppColors.primaryFor(context),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Библиотека знаний',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  QDoneCloseButton(onPressed: () => Navigator.pop(context)),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Значки сгруппированы по смыслу. Цвет и контекст могут меняться, но действие остается тем же.',
-              ),
-              const SizedBox(height: 16),
-              ..._groups.map((group) => _KnowledgeGroupView(group: group)),
-            ],
-          ),
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: QDoneRouteMasthead(
+        header: const QDoneRouteHeading('Библиотека знаний', back: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(18, top + 8, 18, bottomPadding),
+          children: <Widget>[
+            const Text(
+              'Значки сгруппированы по смыслу. Цвет и контекст могут меняться, но действие остается тем же.',
+            ),
+            const SizedBox(height: 16),
+            ..._groups.map((group) => _KnowledgeGroupView(group: group)),
+          ],
         ),
       ),
     );
@@ -2508,6 +2524,7 @@ class _QDoneOptionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onSelected != null;
+    final still = MediaQuery.disableAnimationsOf(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final primary = AppColors.primaryFor(context);
     final secondary = AppColors.secondaryFor(context);
@@ -2539,13 +2556,13 @@ class _QDoneOptionChip extends StatelessWidget {
             : baseFill;
         final border = tapped ? primary : baseBorder;
         return AnimatedScale(
-          scale: tapped && enabled ? 0.98 : 1,
-          duration: const Duration(milliseconds: 130),
+          scale: tapped && enabled && !still ? 0.98 : 1,
+          duration: still ? Duration.zero : const Duration(milliseconds: 130),
           curve: Curves.easeOutCubic,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
+            duration: still ? Duration.zero : const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 42),
+            constraints: BoxConstraints(minHeight: enabled ? 48 : 42),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: QDoneShape.surface(
               context,
