@@ -8,7 +8,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 root = Path(__file__).resolve().parents[2]
-files = [root / "README.md", root / "CHANGELOG.md", root / "tool/brand/README.md"]
+files = [root / "README.md", root / "CHANGELOG.md", root / "AGENTS.md",
+         root / "AGENT_ENTRYPOINT_RU.md", root / "tool/brand/README.md"]
 files += sorted((root / "docs").rglob("*.md"))
 errors = []
 total = 0
