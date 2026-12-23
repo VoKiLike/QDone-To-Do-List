@@ -20,6 +20,7 @@ import 'package:qdone/features/startup/presentation/startup_artwork.dart';
 import 'package:qdone/features/settings/data/startup_background_repository.dart';
 import 'package:qdone/features/settings/data/settings_local_data_source.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:qdone/features/settings/presentation/widgets/developer_details.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Always exercises the real MaterialApp.router, home screen, navigation bar,
@@ -184,8 +185,22 @@ void main() {
           125,
           scrollable: find.byType(Scrollable).first,
         );
-        await Scrollable.ensureVisible(tester.element(about), alignment: .5);
+        final aboutContext = tester.element(about);
+        await Scrollable.ensureVisible(aboutContext, alignment: .5);
         await tester.pump();
+        // Bundle decoding, like FileImage I/O, must start outside fake time.
+        // Otherwise the screenshot could show an empty space for the wordmark.
+        Object? logoError;
+        await tester.runAsync(
+          () => precacheImage(
+            DeveloperDetails.wordmarkFor(aboutContext),
+            aboutContext,
+            onError: (e, _) {
+              logoError = e;
+            },
+          ).timeout(const Duration(seconds: 8)),
+        );
+        expect(logoError, isNull);
         await tester.tap(about);
         await _settle(tester);
         expect(find.text('qbixteam.ru'), findsOneWidget);

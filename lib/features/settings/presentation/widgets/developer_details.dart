@@ -9,6 +9,18 @@ import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
 class DeveloperDetails extends StatefulWidget {
   const DeveloperDetails({super.key});
 
+  // The original 1712 × 504 wordmark has transparent margins. Reserve its
+  // true aspect ratio before decoding, and never cache a 3.3 MiB full raster
+  // just to draw an 18 dp footer mark on the phone.
+  static double wordmarkHeight(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(18);
+  static ImageProvider wordmarkFor(BuildContext context) => ResizeImage(
+    const AssetImage('assets/images/qbix_wordmark.png'),
+    height: (wordmarkHeight(context) * MediaQuery.devicePixelRatioOf(context))
+        .ceil()
+        .clamp(1, 504),
+  );
+
   @override
   State<DeveloperDetails> createState() => _DeveloperDetailsState();
 }
@@ -90,9 +102,10 @@ class _DeveloperDetailsState extends State<DeveloperDetails> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('Разработчик:', style: Theme.of(context).textTheme.labelLarge),
-            Image.asset(
-              'assets/images/qbix_wordmark.png',
-              height: MediaQuery.textScalerOf(context).scale(18),
+            Image(
+              image: DeveloperDetails.wordmarkFor(context),
+              width: DeveloperDetails.wordmarkHeight(context) * 1712 / 504,
+              height: DeveloperDetails.wordmarkHeight(context),
               color: AppColors.foreground(context),
               colorBlendMode: BlendMode.srcIn,
               filterQuality: FilterQuality.medium,
