@@ -73,6 +73,7 @@ class _DraftSheetState extends State<_DraftSheet> {
     try {
       final result = TaskSuggestion(
         title: _title.text,
+        keeper: widget.draft.keeper?.next(),
         notes: _notes.text,
         localDue: _due,
         checklist: _steps.text

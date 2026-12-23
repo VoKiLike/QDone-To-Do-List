@@ -97,6 +97,7 @@ class MainActivity : FlutterActivity() {
         launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
         configureWidgetHost(flutterEngine)
         QDoneNotificationSettings.bind(this, flutterEngine.dartExecutor.binaryMessenger)
+        registerKeeperPreview(flutterEngine)
         AssistantProfileHost.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

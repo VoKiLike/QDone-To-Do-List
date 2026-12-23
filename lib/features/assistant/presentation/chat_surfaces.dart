@@ -1,3 +1,4 @@
+import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
@@ -128,11 +129,13 @@ class ChatTurnTile extends StatelessWidget {
     required this.onEdit,
     required this.onReview,
     required this.onRestore,
+    this.onDiscard,
     required this.latest,
+    this.current = true,
   });
   final ChatTurn turn;
-  final VoidCallback? onEdit, onReview, onRestore;
-  final bool latest;
+  final VoidCallback? onEdit, onReview, onRestore, onDiscard;
+  final bool latest, current;
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
@@ -238,7 +241,13 @@ class ChatTurnTile extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            turn.saved ? 'Добавлено в план' : 'Черновик задачи',
+                            turn.saved
+                                ? 'Добавлено в план'
+                                : turn.discarded
+                                ? 'Черновик отброшен'
+                                : draft.keeper != null && !current
+                                ? 'Старая версия карточки'
+                                : 'Черновик задачи',
                             style: type.labelMedium?.copyWith(
                               color: t.subdued,
                               fontWeight: FontWeight.w600,
@@ -255,6 +264,9 @@ class ChatTurnTile extends StatelessWidget {
                         height: 1.13,
                       ),
                     ),
+                    if (draft.keeper case final fields?)
+                      for (final e in fields.values.entries)
+                        Text('${KeeperFields.labels[e.key]}: ${e.value}'),
                     if (draft.notes.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
@@ -268,7 +280,9 @@ class ChatTurnTile extends StatelessWidget {
                         Icon(Icons.event_outlined, size: 16, color: t.subdued),
                         Text(
                           due == null
-                              ? 'Без срока'
+                              ? (draft.keeper == null
+                                    ? 'Без срока'
+                                    : 'Точная дата и время проверяются в форме')
                               : '${l10n.formatShortDate(due)} · ${l10n.formatTimeOfDay(TimeOfDay.fromDateTime(due), alwaysUse24HourFormat: true)}',
                           style: type.bodyMedium?.copyWith(color: t.subdued),
                         ),
@@ -301,18 +315,27 @@ class ChatTurnTile extends StatelessWidget {
                           style: type.bodySmall?.copyWith(color: t.subdued),
                         ),
                       ),
-                    if (!turn.saved) ...[
+                    if (!turn.saved &&
+                        !turn.discarded &&
+                        (draft.keeper == null || current)) ...[
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (onDiscard != null)
+                            TextButton(
+                              onPressed: onDiscard,
+                              child: const Text('Отбросить'),
+                            ),
                           QDoneActionKey(
                             key: latest
                                 ? const ValueKey('assistant-review')
                                 : null,
-                            label: 'Добавить в план',
+                            label: draft.keeper == null
+                                ? 'Добавить в план'
+                                : 'Проверить и сохранить',
                             icon: Icons.playlist_add_check_rounded,
                             primary: true,
                             onPressed: onReview,

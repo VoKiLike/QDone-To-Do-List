@@ -1,9 +1,12 @@
+import 'package:qdone/features/assistant/domain/keeper_fields.dart';
+
 /// Data, not a command. An adapter may propose a new task but gets no
 /// repository, notification service, file paths or permission to write.
 final class TaskSuggestion {
   TaskSuggestion({
     required String title,
     String notes = '',
+    this.keeper,
     DateTime? localDue,
     Iterable<String> checklist = const [],
   }) : title = title.trim(),
@@ -25,6 +28,7 @@ final class TaskSuggestion {
   }
 
   static const int maxInputLength = 2000;
+  final KeeperFields? keeper;
   final String title;
   final String notes;
   final DateTime? localDue;

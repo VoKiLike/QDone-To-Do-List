@@ -1,3 +1,7 @@
+import 'package:qdone/features/assistant/data/keeper_lite.dart';
+import 'package:qdone/features/assistant/presentation/keeper_review.dart';
+import 'package:qdone/features/tasks/domain/entities/task_category.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
 import 'package:qdone/core/widgets/qdone_route_masthead.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'dart:async';
@@ -19,7 +23,16 @@ import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 import 'package:uuid/uuid.dart';
 
 /// Null means no weights or runtime, not a secretly hosted model.
-final localChatModelProvider = Provider<LocalConversationModel?>((_) => null);
+final _keeperStatus = FutureProvider.autoDispose<KeeperAvailability>((ref) {
+  const bridge = KeeperBridge();
+  ref.onDispose(() => unawaited(bridge.release()));
+  return bridge.status();
+});
+final localChatModelProvider = Provider.autoDispose<LocalConversationModel?>(
+  (ref) => ref.watch(_keeperStatus).valueOrNull == KeeperAvailability.ready
+      ? const KeeperLiteModel(KeeperBridge())
+      : null,
+);
 final localChatStoreProvider = Provider<LocalChatStore>(
   (ref) => LocalChatStore(ref.watch(sharedPreferencesProvider)),
 );
@@ -33,6 +46,15 @@ class LocalAssistantPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return AssistantWorkspace(
       model: ref.watch(localChatModelProvider),
+      availability: ref.watch(_keeperStatus).valueOrNull,
+      manage: (remove) async {
+        const bridge = KeeperBridge();
+        try {
+          return await (remove ? bridge.remove() : bridge.install());
+        } finally {
+          if (context.mounted) ref.invalidate(_keeperStatus);
+        }
+      },
       store: ref.watch(localChatStoreProvider),
       newChatRequest: ref.watch(assistantNewChatSignalProvider),
       onConsumed: (id) {
@@ -42,13 +64,37 @@ class LocalAssistantPage extends ConsumerWidget {
       onReview: (draft) async {
         var saved = false;
         final due = draft.localDue;
+        final fields = draft.keeper;
+        final reviewed = fields == null
+            ? null
+            : await reviewKeeper(context, fields);
+        if (!context.mounted || (fields != null && reviewed == null)) {
+          return false;
+        }
+        final name = reviewed?.category;
+        final category = name == null
+            ? null
+            : TaskFormCategories.presets
+                      .where((c) => c.name == name)
+                      .firstOrNull ??
+                  TaskCategory(
+                    id: 'custom',
+                    name: name,
+                    colorValue: TaskFormCategories.personal.colorValue,
+                  );
         await TaskFormModal.show(
           context,
           ref,
           initialTitle: draft.title,
           initialDescription: draft.notes,
-          initialDate: due,
-          initialTime: due == null ? null : TimeOfDay.fromDateTime(due),
+          initialPriority: reviewed?.priority,
+          initialCategory: category,
+          initialRepeat: reviewed?.repeat,
+          initialReminderMinutes: reviewed?.minutes,
+          initialDate: reviewed?.date ?? due,
+          initialTime:
+              reviewed?.time ??
+              (due == null ? null : TimeOfDay.fromDateTime(due)),
           initialSubtasks: [
             for (final s in draft.checklist)
               TaskSubtask(id: const Uuid().v4(), title: s),
@@ -65,6 +111,8 @@ class AssistantWorkspace extends StatefulWidget {
   const AssistantWorkspace({
     super.key,
     this.model,
+    this.availability,
+    this.manage,
     this.assistantHost = const AndroidAssistantHost(),
     this.store,
     this.newChatRequest = 0,
@@ -73,6 +121,8 @@ class AssistantWorkspace extends StatefulWidget {
     this.clock = DateTime.now,
   });
   final LocalConversationModel? model;
+  final KeeperAvailability? availability;
+  final Future<bool> Function(bool remove)? manage;
   final AssistantHost assistantHost;
   final LocalChatStore? store;
   final int newChatRequest;
@@ -83,7 +133,8 @@ class AssistantWorkspace extends StatefulWidget {
   State<AssistantWorkspace> createState() => _AssistantWorkspaceState();
 }
 
-class _AssistantWorkspaceState extends State<AssistantWorkspace> {
+class _AssistantWorkspaceState extends State<AssistantWorkspace>
+    with WidgetsBindingObserver {
   late final _store = widget.store ?? LocalChatStore.memory();
   late ChatThread _thread;
   final _text = TextEditingController();
@@ -97,6 +148,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     try {
       _thread = _store.load(_store.active) ?? ChatThread.empty();
     } on FormatException catch (e) {
@@ -124,6 +176,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stop?.cancel();
     _text.dispose();
     _scroll.dispose();
@@ -141,6 +194,14 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
               'Не удалось сохранить историю на устройстве. Проверьте свободное место.',
         );
       }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && widget.model is KeeperLiteModel) {
+      _cancel();
+      unawaited(const KeeperBridge().release());
     }
   }
 
@@ -291,7 +352,12 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
   }
 
   Future<void> _changeDraft(ChatTurn turn, {required bool edit}) async {
-    if (turn.saved || _reviewing || turn.draft == null || _pending != null) {
+    if (turn.saved ||
+        _reviewing ||
+        turn.draft == null ||
+        _pending != null ||
+        (turn.draft!.keeper != null &&
+            (!_thread.isCurrent(turn) || turn.draft!.keeper!.locked))) {
       return;
     }
     final id = _thread.id;
@@ -417,6 +483,48 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
     }
   }
 
+  Future<void> _manageModel(bool remove) async {
+    if (remove) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Удалить Кипер Lite?'),
+          content: const Text('Удалятся только файлы модели.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Назад'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Удалить'),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
+    try {
+      final ok = await widget.manage!(remove);
+      if (mounted && ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              remove ? 'Модель удалена.' : 'Кипер Lite установлен и проверен.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _problem =
+              'Не удалось изменить установку. Проверьте комплект .qkeeper версии 0.9.',
+        );
+      }
+    }
+  }
+
   Future<void> _settings() async {
     _focus.unfocus();
     await showModalBottomSheet<void>(
@@ -450,10 +558,46 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
                   ),
                   subtitle: Text(
                     widget.model == null
-                        ? 'Доступна запись по шаблону. В этой версии загрузка модели не предусмотрена.'
+                        ? (widget.availability == KeeperAvailability.absent
+                              ? 'Доступен ручной ввод. Можно установить закрытый комплект Кипера Lite с телефона.'
+                              : widget.availability ==
+                                    KeeperAvailability.invalid
+                              ? 'Комплект не открылся. Замените или удалите его; ручной ввод доступен.'
+                              : 'Доступна запись по шаблону. Для Кипера нужна закрытая сборка с локальным движком.')
                         : 'Модель работает на этом устройстве.',
                   ),
                 ),
+                if (widget.manage != null &&
+                    {
+                      KeeperAvailability.ready,
+                      KeeperAvailability.absent,
+                      KeeperAvailability.invalid,
+                    }.contains(widget.availability)) ...[
+                  if (widget.availability != KeeperAvailability.ready)
+                    ListTile(
+                      leading: const Icon(Icons.file_open_outlined),
+                      title: const Text('Установить Кипер Lite из файла'),
+                      subtitle: const Text(
+                        'Только закрытый пакет .qkeeper версии 0.9. Интернет не нужен.',
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        unawaited(_manageModel(false));
+                      },
+                    ),
+                  if (widget.availability != KeeperAvailability.absent)
+                    ListTile(
+                      leading: const Icon(Icons.delete_outline),
+                      title: const Text('Удалить модель с устройства'),
+                      subtitle: const Text(
+                        'Задачи и история чатов сохранятся.',
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        unawaited(_manageModel(true));
+                      },
+                    ),
+                ],
                 AssistantPersonalizationPanel(host: widget.assistantHost),
                 const ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -575,15 +719,43 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace> {
                           itemBuilder: (context, index) {
                             final turn =
                                 _thread.turns[_thread.turns.length - 1 - index];
-                            final enabled = !_reviewing && !generating;
+                            final enabled =
+                                !_reviewing &&
+                                !generating &&
+                                (turn.draft?.keeper == null ||
+                                    _thread.isCurrent(turn));
                             return ChatTurnTile(
                               key: ValueKey(turn.id),
                               turn: turn,
                               latest: index == 0,
-                              onEdit: !enabled
+                              current: _thread.isCurrent(turn),
+                              onDiscard:
+                                  turn.draft?.keeper == null ||
+                                      !enabled ||
+                                      turn.saved
+                                  ? null
+                                  : () {
+                                      if (!_thread.isCurrent(turn) ||
+                                          _reviewing ||
+                                          _pending != null) {
+                                        return;
+                                      }
+                                      setState(
+                                        () => _thread = _thread.replace(
+                                          turn.update(
+                                            kind: ChatTurnKind.reply,
+                                            discarded: true,
+                                          ),
+                                        ),
+                                      );
+                                      unawaited(_record(_store.save(_thread)));
+                                    },
+                              onEdit:
+                                  !enabled || turn.draft?.keeper?.locked == true
                                   ? null
                                   : () => _changeDraft(turn, edit: true),
-                              onReview: !enabled
+                              onReview:
+                                  !enabled || turn.draft?.keeper?.locked == true
                                   ? null
                                   : () => _changeDraft(turn, edit: false),
                               onRestore: !enabled || _typed
