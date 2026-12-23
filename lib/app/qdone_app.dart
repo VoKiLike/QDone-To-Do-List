@@ -136,6 +136,20 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
       }),
       (_, _) => _syncHomeWidget(ref),
     );
+    // A native/slow preferences load can outlast the splash watchdog. Retry
+    // when the user's preference becomes known rather than waiting for re-entry.
+    ref.listen(
+      settingsControllerProvider.select(
+        (s) => s.valueOrNull?.notificationsEnabled,
+      ),
+      (_, enabled) {
+        if (enabled == true && _startupReleased && !_checkedForegroundAccess) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _checkForegroundNotificationAccess();
+          });
+        }
+      },
+    );
     ref.listen(tasksControllerProvider, (_, _) => _syncHomeWidget(ref));
     return MaterialApp.router(
       title: AppConstants.appName,
