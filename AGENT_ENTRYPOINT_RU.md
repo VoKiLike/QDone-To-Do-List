@@ -1,0 +1,42 @@
+# QDone: точка входа для разработчиков и ИИ-агентов
+
+Этот файл служит навигацией, а не заменой исходного кода. Перед правкой проверьте реальный HEAD, откройте указанный символ и найдите его тесты. После своей работы обновите затронутую строку и статус проверки. Интегратор обновляет общую карту и собирает отдельные заметки субагентов.
+
+## Контекст и канонические источники
+
+- Продукт: Android-first, Flutter/Dart, Drift/SQLite; Kotlin для системных функций, RemoteViews и локального помощника. Одна база для классического и нового интерфейсов.
+- Рабочая ветка: `preview/qdone-0.6`; пакет `com.volkoweb.qdone.preview.v3`. Main остаётся прежней 0.5.12+62 (reference SHA `7a7f7881b4f11cda9a896bb55f84300a5bda84c8`).
+- База текущей модернизации: Preview 9 (`770cfbbc90f695503871a2953b35bf11e2650810`); номер кандидата проверять в `pubspec.yaml`.
+- [Архитектура](docs/ARCHITECTURE_RU.md), [дизайн](docs/DESIGN_SYSTEM_RU.md), [сборка](docs/PREVIEW_GIT_WORKFLOW_RU.md), [приёмка](docs/RELEASE_READINESS_RU.md), [индекс документации](docs/README.md).
+
+## Карта точек входа
+
+| Область | Основные файлы и символы | Инварианты, проверка |
+|---|---|---|
+| Запуск / жизненный цикл | `lib/main.dart`, `lib/app/qdone_app.dart`, `lib/app/app_providers.dart`, `lib/app/day_rollover.dart` | Восстановление настроек, полночь, внешние действия. Разрешения не должны задерживать запуск базы. |
+| Навигация | `lib/app/app_router.dart`, `lib/shared/components/qdone_shell.dart`, `qdone_sidebar.dart`, `qdone_destinations.dart` | Четыре ветви, состояние сохраняется, deep links имеют приоритет. Форма/ритм Wave из main, другие панели не регрессируют. |
+| Стекло / стиль | `lib/core/widgets/qdone_feathered_glass.dart`, `qdone_route_masthead.dart`, `qdone_tap_feedback.dart`, `lib/core/theme/qdone_shape.dart` | Один ограниченный blur, плавный край, доступность, мягкий срез по CTA. |
+| Задачи | `lib/features/tasks/presentation/pages/tasks_page.dart`, `widgets/task_card.dart`, `widgets/task_form_modal.dart`, `widgets/task_form_sheet.dart`, `controllers/tasks_controller.dart` | Дата/время/категория/приоритет/повтор, подзадачи и второй сигнал. Просрочка только после следующей местной полуночи. |
+| День / повторы | `lib/features/tasks/domain/services/recurrence_service.dart`, `task_calendar_service.dart`, `task_mutation_service.dart`, `presentation/widgets/daily_pulse_card.dart` | Запись факта выполнения слота, сверхплан и отмена; таймер уведомления не завершает задачу. |
+| Хранение / импорт | `lib/features/tasks/data/database/qdone_database.dart`, `data/repositories/local_task_repository.dart`, `lib/features/settings/domain/qdone_backup.dart` | JSON v4, SQLite v2; старый 0.5.12 JSON проверяется до замены, не терять подзадачи. |
+| Напоминания | `lib/core/notifications/notification_scheduler.dart`, `notification_service.dart`, `notification_background_worker.dart`, `reminder_permission_gate.dart`, `QDoneScheduleRepairReceiver.kt` | Разрешение показа и точный будильник независимо. Ночная доставка проверяется до открытия QDone, на телефоне. |
+| Android-идентичность | `android/app/src/main/AndroidManifest.xml`, `MainActivity.kt`, `QDoneLauncherIcon.kt`, `RecentsIdentity.kt` | Рабочий стол, Recents, уведомление — отдельные поверхности ОС. Виджет и нормальный запуск должны читать один выбор. Не обещать управление кэшем OEM. |
+| Виджет | `lib/features/home_widget/data/`, `presentation/`, `QDoneWidgetProvider.kt`, `QDoneWidgetRowsService.kt`, `WidgetInk.kt`, `WidgetRowActionActivity.kt` | Единственная БД, стабильные ID, прокручиваемый план, Фокус, прозрачность, контраст, обратная связь. |
+| Настройки / заставка | `lib/features/settings/domain/user_settings.dart`, `presentation/pages/`, `lib/features/startup/` | Настройки устойчивы к перезапуску; изображение/кадр/фраза локально. |
+| Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
+| Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
+| KEEPER | `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite v0.9, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только пользовательская проверка и сохранение. Не публиковать веса и корпус. |
+
+Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/`; файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
+
+## Приёмка
+
+- `flutter analyze`, `flutter test`, проверочные скрипты в `docs/android-qa/`.
+- Обязательное измерение: Huawei Pura 70 / P30 Pro и другой Android; чистая установка, перенос старых задач, ночной режим, повтор, второй сигнал, удаление из Recents, перезапуск телефона; на виджете сравнить время от тапа до DB/перерисовки, всё до открытия приложения.
+- 74 задачи, все палитры, 0/62/100% прозрачности, большой шрифт, Reduce Motion, живой фон и стекло; частота кадров только по измерению, а не по скорости unit-теста.
+- Кипер: проверка SHA и tokenizer parity, русский текст с правками и отрицаниями, без сети, несколько задач; любое текстовое подтверждение не записывает задачу; проверка и сохранение одной карточки.
+- Приложение нельзя выпускать в main или объявлять 1.0.0 до реальной приёмки и явной команды владельца.
+
+## Журнал изменений текущей итерации
+
+Интеграционный отчёт добавляется после сведения коммитов и фактических проверок. Исторический отчёт Preview 9: [PREVIEW_9_RU.md](docs/android-qa/PREVIEW_9_RU.md). 
