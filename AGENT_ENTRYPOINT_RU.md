@@ -39,4 +39,12 @@
 
 ## Журнал изменений текущей итерации
 
-Интеграционный отчёт добавляется после сведения коммитов и фактических проверок. Исторический отчёт Preview 9: [PREVIEW_9_RU.md](docs/android-qa/PREVIEW_9_RU.md).
+Preview 10, 0.6.0-preview.10+2066; интеграция из шести областей. Смотрите актуальные узкие карты — в них символы и тесты:
+- [Уведомления/иконки](docs/preview/NOTIFICATIONS_ICONS_NEXT_RU.md): NotificationScheduler, ReminderPermissionGate, ReminderTap, QDoneLauncherIcon. Ночная доставка не подтверждена физическим испытанием.
+- [Виджет](docs/preview/WIDGET_NEXT_RU.md): TaskMutationService.onCommitted, WidgetCommitSignal, WidgetPublishQueue, QDoneWidgetProvider; свежая БД до публикации и осторожная работа с повторной галочкой.
+- [Навигация](docs/preview/NAV_NEXT_RU.md): createAppRouter, UserSettings.startupPage, QDoneShell; восстановлена геометрия оригинальной «Волны», внешний URI сильнее стартовой настройки.
+- [Интерфейс](docs/preview/UI_NEXT_RU.md): QDoneStartupSurface, DeveloperDetails, TaskFormAddAction и оптимизация DailyPulseCard.
+- [Кипер](docs/preview/KEEPER_INTEGRATION_NEXT_RU.md): KeeperBridge, KeeperLiteModel, KeeperFields, keeper_review.dart, закрытый нативный KeeperPlugin, KeeperTokens/Session/Pack. Публичный исходник содержит только код интеграции, веса отдельно. В мобильный Preview не перенесена вся Python-машина состояний.
+- [Независимая приёмка](docs/preview/QA_NEXT_RU.md): сценарии и анализ трассы виджета. Исторический [отчёт Preview 9](docs/android-qa/PREVIEW_9_RU.md) не используется как подтверждение Preview 10.
+
+Обновление после фактического прогона должно указывать проверенный SHA и результат сборки/тестов; не присваивать статус успешно, пока тест не выполнен.
