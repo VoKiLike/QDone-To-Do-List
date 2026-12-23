@@ -116,7 +116,7 @@ class NotificationService {
 
   static const _settingsChannel = MethodChannel('qdone/notification_settings');
 
-  /// OS-version and per-install prompt history. Read only on a user action,
+  /// OS-version and per-install prompt history. Read only in the foreground,
   /// never by the headless scheduler.
   Future<NotificationPromptInfo> notificationPromptInfo() async {
     final info = await _settingsChannel.invokeMapMethod<String, bool>(
