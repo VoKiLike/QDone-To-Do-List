@@ -32,8 +32,8 @@ class ReminderAccessResult {
   };
 }
 
-/// Coordinates only deliberate foreground actions; checking capabilities,
-/// importing tasks, starting the app and background workers never prompt.
+/// Foreground entry or a deliberate user action may request access. Merely
+/// inspecting capabilities, importing tasks or running a worker never prompts.
 class ReminderPermissionGate {
   ReminderPermissionGate(this._service);
 
@@ -56,7 +56,7 @@ class ReminderPermissionGate {
     }
   }
 
-  /// First valid save with a reminder may ask once per install. Further
+  /// Foreground entry or the first save may ask once per install. Further
   /// requests are possible only via an explicit Enable button and if Android
   /// says a rationale/retry is possible. Settings opens only on a separate tap.
   Future<ReminderAccessResult> check({bool explicit = false}) {
@@ -73,8 +73,9 @@ class ReminderPermissionGate {
           (info.attempted && !(explicit && info.rationale))) {
         return initial;
       }
-      if (!await _service.markNotificationPromptAttempt()) {
-        return const ReminderAccessResult(ReminderAccessStatus.unavailable);
+      if (!info.attempted && !await _service.markNotificationPromptAttempt()) {
+        // Another foreground gate already claimed this install prompt.
+        return initial;
       }
       await _service.requestPermissions();
       // The OS sheet may have been dismissed, or the task channel disabled;

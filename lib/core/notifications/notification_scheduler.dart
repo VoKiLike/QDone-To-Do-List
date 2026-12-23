@@ -37,7 +37,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
 
   static const int maxPendingNotifications = 48;
   // A single hourly task must not run dry after four hours. The global
-  // ceiling still protects AlarmManager; chronological selection wins.
+  // ceiling still protects AlarmManager; reserve independent near-term tasks.
   static const int maxNotificationsPerTask = maxPendingNotifications;
   static const Duration pendingGrace = Duration(hours: 24);
   static const Duration planningHorizon = Duration(days: 30);
@@ -57,6 +57,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   final DateTime Function() _clock;
   final Future<void> Function(Duration)? adjustRefill;
   static const _refillCadenceKey = 'notifications.refill_minutes.v1';
+  static const _iconKey = 'notifications.small_icon.v1';
   // A writer may save a task after the running pass has read its candidates.
   // Never attach that writer to an already-running snapshot. Callers that
   // arrive before the next snapshot can safely share one pass and one reset.
@@ -126,29 +127,31 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
       now,
       horizon,
     );
-    // Keep at most twice the global bound in memory while merging. Do not
-    // allocate up to 48 objects per task across a whole large task list.
+    // A dense repeat can occupy all 48 slots before the next morning. A
+    // delayed WorkManager refresh must not be required for a different task's
+    // first alarm in the next 24 h. Keep two bounded prefixes (not all events).
     final desired = <_PlannedNotification>[];
+    final protected = <_PlannedNotification>[];
+    final reserveUntil = now.add(const Duration(hours: 24));
     for (final task in tasks) {
-      final cutoff = desired.length == maxPendingNotifications
+      final last = desired.length == maxPendingNotifications
           ? desired.last.scheduledAt
           : horizon;
-      desired.addAll(
-        _planForTask(
-          task,
-          from: now,
-          to: cutoff,
-          exactAlarmsEnabled: capability.exactAlarmsEnabled,
-          completedOccurrences: done,
-        ),
-      );
-      desired.sort((a, b) {
-        final time = a.scheduledAt.compareTo(b.scheduledAt);
-        return time != 0 ? time : a.id.compareTo(b.id);
-      });
-      if (desired.length > maxPendingNotifications) {
-        desired.removeRange(maxPendingNotifications, desired.length);
+      final cutoff = last.isBefore(reserveUntil) ? reserveUntil : last;
+      final sequence = _planForTask(
+        task,
+        from: now,
+        to: cutoff,
+        exactAlarmsEnabled: capability.exactAlarmsEnabled,
+        completedOccurrences: done,
+      ).toList();
+      if (sequence.isEmpty) continue;
+      if (!sequence.first.scheduledAt.isAfter(reserveUntil)) {
+        protected.add(sequence.first);
+        _boundQueue(protected);
       }
+      desired.addAll(sequence);
+      _boundQueue(desired);
     }
 
     final pending = await _notificationService.pendingRequests();
@@ -197,7 +200,16 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
       }
     }
     final freeSlots = maxPendingNotifications - retained.length;
-    final bounded = desired.take(freeSlots).toList(growable: false);
+    final reserved = protected.take(freeSlots).toList();
+    final reservedIds = reserved.map((item) => item.id).toSet();
+    final bounded = [
+      ...reserved,
+      ...desired
+          .where((item) => !reservedIds.contains(item.id))
+          .take(freeSlots - reserved.length),
+    ]..sort(_byTime);
+    final glyphChanged =
+        await _database.metadata(_iconKey) != capability.smallIcon;
     final desiredIds = {
       for (final item in [...retained, ...bounded]) item.id,
     };
@@ -213,6 +225,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
       final previous = storedById[item.id];
       final unchanged =
           !_freshInstance &&
+          !glyphChanged &&
           previous?.fingerprint == item.fingerprint &&
           pendingById.containsKey(item.id);
       if (!unchanged) {
@@ -220,7 +233,9 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
           // The plugin replaces the same PendingIntent/id. Do not first
           // cancel a working alarm if re-registration might be rejected.
           try {
-            await _notificationService.schedule(item.delivery);
+            await _notificationService.schedule(
+              item.delivery.withIcon(capability.smallIcon),
+            );
           } on PlatformException catch (error) {
             if (item.androidScheduleMode !=
                     AndroidScheduleMode.exactAllowWhileIdle ||
@@ -228,7 +243,9 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
               rethrow;
             }
             item = item.asInexact();
-            await _notificationService.schedule(item.delivery);
+            await _notificationService.schedule(
+              item.delivery.withIcon(capability.smallIcon),
+            );
           }
         } catch (_) {
           failedCount++;
@@ -238,15 +255,27 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
       scheduled.add(item);
     }
 
+    if (failedCount == 0 && glyphChanged) {
+      await _database.setMetadata(_iconKey, capability.smallIcon);
+    }
     final status = await _record(scheduled, failedCount: failedCount);
     // WorkManager refills, it never delivers the alert. For a dense 48-slot
     // queue shorten the watchdog; for ordinary workloads avoid frequent wakes.
     final saturated = desired.isNotEmpty && desired.length >= freeSlots;
-    final remaining = !saturated
+    var remaining = !saturated
         ? planningHorizon
         : bounded.isEmpty
         ? Duration.zero
         : bounded.last.scheduledAt.difference(now);
+    // If reserving tomorrow's independent alarm displaced a nearer frequent
+    // repeat, refill according to that earlier gap, not the last reserved date.
+    for (final item in desired) {
+      if (!desiredIds.contains(item.id)) {
+        final gap = item.scheduledAt.difference(now);
+        if (gap < remaining) remaining = gap;
+        break;
+      }
+    }
     final cadence = failedCount > 0 || remaining <= const Duration(hours: 2)
         ? const Duration(minutes: 15)
         : remaining <= const Duration(hours: 24)
@@ -470,6 +499,21 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   Duration _reminderOffset(Task task, Reminder reminder) {
     final offset = reminder.dateTime.difference(task.dueDateTime);
     return offset.isNegative ? offset : Duration.zero;
+  }
+}
+
+int _byTime(_PlannedNotification a, _PlannedNotification b) {
+  final time = a.scheduledAt.compareTo(b.scheduledAt);
+  return time != 0 ? time : a.id.compareTo(b.id);
+}
+
+void _boundQueue(List<_PlannedNotification> queue) {
+  queue.sort(_byTime);
+  if (queue.length > NotificationScheduler.maxPendingNotifications) {
+    queue.removeRange(
+      NotificationScheduler.maxPendingNotifications,
+      queue.length,
+    );
   }
 }
 

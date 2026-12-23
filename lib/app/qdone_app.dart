@@ -11,6 +11,7 @@ import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/app/app_router.dart';
 import 'package:qdone/app/day_rollover.dart';
 import 'package:qdone/core/widgets/palette_ripple.dart';
+import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/core/widgets/qdone_system_bars.dart';
 import 'package:qdone/core/constants/app_constants.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
@@ -39,6 +40,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   final _widgetCheckpoint = WidgetSyncCheckpoint();
   bool _homeWidgetSyncQueued = false;
   bool _startupReleased = false;
+  bool _checkedForegroundAccess = false;
   bool _homeWidgetSyncPending = false;
 
   @override
@@ -67,6 +69,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _scheduleMidnight();
+      _checkForegroundNotificationAccess();
       unawaited(_reloadExternalState());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -164,11 +167,40 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
       return;
     }
     _startupReleased = true;
+    _checkForegroundNotificationAccess();
     ref.read(tasksControllerProvider.notifier).scheduleNotificationRefresh();
     if (_homeWidgetSyncPending) {
       _homeWidgetSyncPending = false;
       _syncHomeWidget(ref);
     }
+  }
+
+  // The actual, visible app owns the install prompt, not the optional tour,
+  // worker, widget callback or an automatic trip to Android settings.
+  void _checkForegroundNotificationAccess() {
+    if (_checkedForegroundAccess ||
+        !_startupReleased ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ref
+                .read(settingsControllerProvider)
+                .valueOrNull
+                ?.notificationsEnabled !=
+            true) {
+      return;
+    }
+    _checkedForegroundAccess = true;
+    final gate = ref.read(reminderPermissionGateProvider);
+    unawaited(
+      gate.check().then((access) {
+        if (mounted && access.status == ReminderAccessStatus.ready) {
+          ref
+              .read(tasksControllerProvider.notifier)
+              .scheduleNotificationRefresh();
+        }
+      }),
+    );
   }
 
   Future<void> _reloadExternalState() async {

@@ -25,6 +25,7 @@ import '../tasks/subtask_storage_test.dart' show QuietScheduler;
 
 class _Gate extends Fake implements ReminderPermissionGate {
   int prompts = 0;
+  int launchChecks = 0;
   bool allow = false;
   @override
   Future<ReminderAccessResult> inspect() async => ReminderAccessResult(
@@ -32,8 +33,11 @@ class _Gate extends Fake implements ReminderPermissionGate {
   );
   @override
   Future<ReminderAccessResult> check({bool explicit = false}) async {
-    expect(explicit, isTrue);
-    prompts++;
+    if (explicit) {
+      prompts++;
+    } else {
+      launchChecks++;
+    }
     return inspect();
   }
 }
@@ -163,6 +167,27 @@ void main() {
       await (FontLoader(family)..addFont(rootBundle.load(path))).load();
     }
   });
+  testWidgets(
+    'foreground install check runs without starting the tour or opening a task',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final h = await _open(t);
+      try {
+        expect(h.gate.launchChecks, 1);
+        expect(h.gate.prompts, 0);
+        await _tap(t, find.byKey(const ValueKey('tour-dismiss-invitation')));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _settle(t);
+        expect(h.gate.launchChecks, 1);
+      } finally {
+        await h.stop(t);
+        await h.db.close();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   testWidgets(
     'invite dismisses once and classic or modern Menu can always replay spotlight in live Home',
     (t) async {

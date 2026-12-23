@@ -474,13 +474,13 @@ class CustomizationPage extends ConsumerWidget {
   }
 }
 
-class _LauncherOptions extends StatefulWidget {
+class _LauncherOptions extends ConsumerStatefulWidget {
   const _LauncherOptions();
   @override
-  State<_LauncherOptions> createState() => _LauncherOptionsState();
+  ConsumerState<_LauncherOptions> createState() => _LauncherOptionsState();
 }
 
-class _LauncherOptionsState extends State<_LauncherOptions> {
+class _LauncherOptionsState extends ConsumerState<_LauncherOptions> {
   static const channel = MethodChannel('qdone/launcher_icon');
   static const choices = {
     'original': 'Оригинал',
@@ -530,7 +530,11 @@ class _LauncherOptionsState extends State<_LauncherOptions> {
     setState(() => waiting = true);
     try {
       final actual = await channel.invokeMethod<String>('set', id);
-      if (mounted) setState(() => active = actual);
+      if (mounted) {
+        setState(() => active = actual);
+        // Reinstall future alarms with the new status glyph, never clear them.
+        ref.read(tasksControllerProvider.notifier).scheduleNotificationRefresh();
+      }
     } on PlatformException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

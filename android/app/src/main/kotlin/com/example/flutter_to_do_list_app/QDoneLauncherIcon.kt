@@ -3,19 +3,23 @@ package com.volkoweb.qdone
 import android.app.ActivityManager.TaskDescription
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
 import android.system.Os
 import android.util.Log
-import io.flutter.FlutterInjector
-import java.io.File
 import java.util.concurrent.Executors
+import java.io.File
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** Launcher aliases are authoritative; never disable the real activity or the deep-link target. */
+/** Persist desired identity separately; Android package aliases still determine which one can launch. */
 internal class QDoneLauncherIcon(private val context: Context) {
     private val manager get() = context.packageManager
 
@@ -24,27 +28,74 @@ internal class QDoneLauncherIcon(private val context: Context) {
         "com.volkoweb.qdone.Launcher${aliases.getValue(key)}"
     )
 
+    private val savedKey = File(context.filesDir, "qdone-launcher-v2.key")
+    private fun saved(): String? = runCatching {
+        savedKey.readText().takeIf { it in aliases }
+    }.getOrNull()
+
+    private fun writeKey(key: String) {
+        val temp = File.createTempFile("launcher-", ".tmp", context.filesDir)
+        try {
+            temp.outputStream().use { out -> out.write(key.toByteArray(Charsets.UTF_8)); out.fd.sync() }
+            Os.rename(temp.absolutePath, savedKey.absolutePath)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun enabled(key: String) = when (manager.getComponentEnabledSetting(component(key))) {
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+        PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> key == ORIGINAL
+        else -> false
+    }
+
     internal fun selected(): String {
-        // Prefer a selected alternate if a legacy launcher switch was interrupted before
-        // the app had time to disable the default component.
-        return aliases.keys.firstOrNull {
-            manager.getComponentEnabledSetting(component(it)) ==
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        } ?: ORIGINAL
+        val wanted = saved()
+        return wanted?.takeIf(::enabled) ?: aliases.keys.firstOrNull(::enabled) ?: ORIGINAL
+    }
+
+    // Migrate an existing Preview choice from the actual enabled alias, never
+    // use the activity that opened this task as the choice. Repair interrupted
+    // pre-33 sequential switches without publishing the previous key.
+    fun restore(onReady: (String) -> Unit) {
+        worker.execute {
+            runCatching { select(saved() ?: selected()) }
+                .onSuccess { key -> main.post { onReady(key) } }
+                .onFailure { Log.w("QDoneIdentity", "Could not reconcile launcher aliases", it) }
+        }
     }
 
     private fun select(key: String): String {
         require(key in aliases) { "Unknown QDone launcher icon." }
+        val previous = saved()
+        // Record intent first: if an OEM interrupts the sequential switch,
+        // next foreground entry finishes the requested switch, not the old one.
+        if (previous != key) writeKey(key)
+        try {
+            setComponents(key)
+        } catch (e: Exception) {
+            if (previous != null && previous != key) {
+                runCatching { writeKey(previous); setComponents(previous) }
+            }
+            throw e
+        }
+        return key
+    }
+
+    private fun setComponents(key: String) {
         val ordered = listOf(key) + aliases.keys.filterNot { it == key }
         val flags = PackageManager.DONT_KILL_APP
         val desired = ordered.map {
             component(it) to if (it == key) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        }.filter { (component, state) ->
-            manager.getComponentEnabledSetting(component) != state
+        }.filter { (c, state) ->
+            val actual = manager.getComponentEnabledSetting(c)
+            val effective = if (actual != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) actual
+                else if (c == component(ORIGINAL)) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            effective != state
         }
-        if (desired.isEmpty()) return key
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (desired.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             manager.setComponentEnabledSettings(desired.map { (component, state) ->
                 PackageManager.ComponentEnabledSetting(component, state, flags)
             })
@@ -54,7 +105,7 @@ internal class QDoneLauncherIcon(private val context: Context) {
                 manager.setComponentEnabledSetting(component, state, flags)
             }
         }
-        return selected()
+        check(enabled(key)) { "Android did not enable the selected alias." }
     }
 
     // Keep at most one small bitmap per Activity/controller on older Android. Never recycle it:
@@ -93,36 +144,22 @@ internal class QDoneLauncherIcon(private val context: Context) {
         }
     }
 
-    /** A single app-private PNG path survives ordinary restarts. Already scheduled requests
-     * store its PATH, not pixels, so future alerts can reflect later icon switches.
-     * Replace by rename so a background alarm never decodes a partly written image.
-     */
-    fun publishLargeIcon(key: String) {
-        val app = context
-        writer.execute {
-            runCatching {
-                val output = File(app.filesDir, NOTIFICATION_FILE)
-                val preferences = app.getSharedPreferences("qdone_identity_v1", Context.MODE_PRIVATE)
-                if (preferences.getString("rendered_key_v1", null) != key || !output.isFile) {
-                    val tmp = File.createTempFile("qdone-identity-", ".tmp", app.filesDir)
-                    try {
-                        val asset = FlutterInjector.instance().flutterLoader()
-                            .getLookupKeyForAsset("assets/images/launcher/$key.png")
-                        app.assets.open(asset).use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                        Os.rename(tmp.absolutePath, output.absolutePath)
-                        preferences.edit().putString("rendered_key_v1", key).apply()
-                    } finally {
-                        tmp.delete()
-                    }
-                }
-            }.onFailure { Log.w("QDoneIdentity", "Could not update notification artwork", it) }
-        }
-    }
-
     companion object {
         private const val ORIGINAL = "original"
-        private const val NOTIFICATION_FILE = "qdone-notification-icon.png"
-        private val writer = Executors.newSingleThreadExecutor()
+        // Serialize restore and switches across Activity instances. Neither
+        // fsync nor PackageManager batch work belongs on Flutter's UI thread.
+        private val worker = Executors.newSingleThreadExecutor()
+        private val main = Handler(Looper.getMainLooper())
+
+        /** Resolve at click time. A widget PendingIntent itself must not target
+         * a seasonal alias that a later icon selection may disable. */
+        fun widgetLaunchIntent(context: Context, uri: Uri): Intent {
+            val controller = QDoneLauncherIcon(context)
+            return Intent(HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION, uri).apply {
+                component = controller.component(controller.selected())
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+        }
         private val icons = mapOf(
             ORIGINAL to R.mipmap.ic_launcher,
             "inverse" to R.mipmap.ic_launcher_inverse, "winter" to R.mipmap.ic_launcher_winter,
@@ -164,12 +201,16 @@ internal class QDoneLauncherIcon(private val context: Context) {
                         if (key == null || key !in aliases) {
                             result.error("launcher_icon_unknown", "Unknown QDone launcher icon.", null)
                         } else {
-                            runCatching { controller.select(key) }
-                                .onSuccess { actual ->
-                                    onSelected(actual)
-                                    result.success(actual)
-                                }
-                                .onFailure { result.error("launcher_icon_change_failed", it.localizedMessage, null) }
+                            worker.execute {
+                                runCatching { controller.select(key) }
+                                    .onSuccess { actual -> main.post {
+                                        onSelected(actual)
+                                        result.success(actual)
+                                    } }
+                                    .onFailure { error -> main.post {
+                                        result.error("launcher_icon_change_failed", error.localizedMessage, null)
+                                    } }
+                            }
                         }
                     }
                     else -> result.notImplemented()

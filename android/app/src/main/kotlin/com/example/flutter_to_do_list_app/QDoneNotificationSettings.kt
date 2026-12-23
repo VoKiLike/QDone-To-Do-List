@@ -23,7 +23,7 @@ internal object QDoneNotificationSettings {
                 runCatching {
                     val marker = File(activity.noBackupFilesDir, "qdone-notifications-prompt-v1")
                     if (call.method == "markPromptAttempt") {
-                        marker.createNewFile() || marker.isFile
+                        marker.createNewFile()
                     } else {
                         val runtime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                         val permission = Manifest.permission.POST_NOTIFICATIONS
