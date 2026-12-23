@@ -42,6 +42,9 @@ void main() {
   testWidgets('choose launch page, restart, and honor explicit widget intent', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final prefs = await _prefs();
     final initial = UserSettings.fromJson({});
     expect(initial.startupPage, StartupPage.tasks);
@@ -83,8 +86,13 @@ void main() {
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      await t.ensureVisible(assistant);
-      await t.tap(assistant);
+      // The list intentionally extends beneath the dock. A just-visible chip
+      // can be under the dock (or pinned glass header), so scroll it fully
+      // into the usable middle of the viewport, then prove it is actionable.
+      await Scrollable.ensureVisible(t.element(assistant), alignment: .5);
+      await t.pump();
+      expect(assistant.hitTestable(), findsOneWidget);
+      await t.tap(assistant, warnIfMissed: true);
       await _settle(t);
       expect(
         route(),
