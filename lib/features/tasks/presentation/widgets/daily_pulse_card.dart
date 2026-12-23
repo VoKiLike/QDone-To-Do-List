@@ -476,6 +476,23 @@ class _ItineraryInk extends CustomPainter {
   final Color extraColor;
   final bool accent, accentExtra;
   final _pen = Paint()..isAntiAlias = true;
+  // The marks depend on the plan's task count, never on this frame's %
+  // or on the screen dimensions (the canvas is scaled as a unit). During
+  // a 660 ms completion sweep, don't perform up to 12 native tangent lookups
+  // on every display refresh. Storage stays bounded even for a long list.
+  late final List<({int slot, Offset position})> _marks = _measureMarks();
+  List<({int slot, Offset position})> _measureMarks() {
+    final count = stops.clamp(0, 12);
+    final metric = _RouteMap.metric;
+    final marks = <({int slot, Offset position})>[];
+    for (var i = 1; i <= count; i++) {
+      final slot = (i * stops / count).ceil();
+      final tangent = metric.getTangentForOffset(metric.length * slot / stops);
+      if (tangent != null) marks.add((slot: slot, position: tangent.position));
+    }
+    return marks;
+  }
+
   late final _surface = LinearGradient(
     begin: Alignment.bottomLeft,
     end: Alignment.topRight,
@@ -534,18 +551,14 @@ class _ItineraryInk extends CustomPainter {
     }
     // Draw selected task milestones. At large counts, retain representative
     // real task boundaries; avoid 100 overlapping dots on a short rail.
-    final count = stops.clamp(0, 12);
     final finished = progress * stops;
-    for (var i = 1; i <= count; i++) {
-      final actual = (i * stops / count).ceil();
-      final pos = m.getTangentForOffset(m.length * actual / stops)?.position;
-      if (pos == null) continue;
+    for (final mark in _marks) {
       _pen
         ..style = PaintingStyle.fill
-        ..color = actual <= finished + 1e-6 ? tokens.primary : tokens.line;
-      canvas.drawCircle(pos, 4.2, _pen);
+        ..color = mark.slot <= finished + 1e-6 ? tokens.primary : tokens.line;
+      canvas.drawCircle(mark.position, 4.2, _pen);
       _pen.color = tokens.surface;
-      canvas.drawCircle(pos, 1.9, _pen);
+      canvas.drawCircle(mark.position, 1.9, _pen);
     }
     // With no plan, this is a quiet outline. No artificial progress or
     // active location is presented.

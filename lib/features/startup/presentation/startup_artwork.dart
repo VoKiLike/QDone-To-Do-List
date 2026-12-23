@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/features/startup/domain/startup_composition.dart';
 
+const startupCaptionBacking = Color(0xB518191B);
 const qdoneStartupInk = Color(0xFF171719);
 
 ImageProvider? startupPhoto(BuildContext context, String? path) {
@@ -172,7 +173,7 @@ class _Caption extends StatelessWidget {
                   ),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0xB518191B),
+                      color: startupCaptionBacking,
                       borderRadius: BorderRadius.circular(9 * unit),
                     ),
                     child: Padding(

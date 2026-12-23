@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/core/widgets/ambient_phase.dart';
 import 'package:qdone/features/startup/presentation/qdone_startup_gate.dart';
 import 'package:qdone/features/startup/presentation/startup_artwork.dart';
@@ -13,9 +15,11 @@ void main() {
     bool ready = true,
     ImageProvider? image,
     bool reduced = false,
+    ThemeData? theme,
     required VoidCallback released,
     Widget? child,
   }) => MaterialApp(
+    theme: theme,
     home: MediaQuery(
       data: MediaQueryData(disableAnimations: reduced),
       child: QDoneStartupSurface(
@@ -121,6 +125,45 @@ void main() {
       expect(clock.value, greaterThan(0));
     },
   );
+  for (final (label, theme) in [
+    ('modern/indigo', AppTheme.indigo()),
+    ('classic/light', AppTheme.light(InterfaceStyle.classic)),
+  ]) {
+    testWidgets(
+      'skip is a compact photo caption with a full tap target: $label',
+      (tester) async {
+        final photo = _ControlledPhoto();
+        var releases = 0;
+        await tester.pumpWidget(
+          mount(image: photo, theme: theme, released: () => releases++),
+        );
+        photo.show();
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        final target = find.byKey(const ValueKey('startup-skip-target'));
+        final caption = find.byKey(const ValueKey('startup-skip-caption'));
+        final hit = tester.getRect(target);
+        final painted = tester.getRect(caption);
+        expect(hit.height, greaterThanOrEqualTo(48));
+        expect(hit.width, greaterThanOrEqualTo(48));
+        expect(painted.height, lessThan(hit.height));
+        final decoration =
+            tester.widget<AnimatedContainer>(caption).decoration!
+                as BoxDecoration;
+        expect(decoration.border, isNull);
+        expect(decoration.color, startupCaptionBacking);
+        expect(
+          find.descendant(of: target, matching: find.byType(Icon)),
+          findsNothing,
+        );
+        final outsideCaption = Offset(hit.center.dx, hit.top + 2);
+        expect(painted.contains(outsideCaption), isFalse);
+        await tester.tapAt(outsideCaption);
+        expect(releases, 1);
+      },
+    );
+  }
   testWidgets('explicit skip releases without erasing the selected photo', (
     tester,
   ) async {

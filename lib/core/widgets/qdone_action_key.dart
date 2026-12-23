@@ -15,6 +15,7 @@ class QDoneActionKey extends StatelessWidget {
     this.primary = false,
     this.iconOnly = false,
     this.danger = false,
+    this.inviteOnMount = false,
   });
 
   final String label;
@@ -23,6 +24,7 @@ class QDoneActionKey extends StatelessWidget {
   final bool primary;
   final bool iconOnly;
   final bool danger;
+  final bool inviteOnMount;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +50,23 @@ class QDoneActionKey extends StatelessWidget {
             accent.withValues(alpha: primary ? .2 : .055),
             t.elevatedSurface,
           );
+
+    // Optional form affordance: only the inset glyph moves. Its label, hit
+    // target and surrounding layout remain usable from the very first frame.
+    Widget glyph = Icon(icon, size: 20, color: darkKey ? bed : accent);
+    if (inviteOnMount && motion && enabled && !iconOnly) {
+      glyph = TweenAnimationBuilder<double>(
+        key: const ValueKey('qdone-key-invitation'),
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        builder: (_, value, child) => Transform.translate(
+          offset: Offset(-3.0 * (1 - value), 0),
+          child: Transform.scale(scale: .84 + .16 * value, child: child),
+        ),
+        child: glyph,
+      );
+    }
 
     final key = Semantics(
       button: true,
@@ -130,11 +149,7 @@ class QDoneActionKey extends StatelessWidget {
                               ),
                               child: SizedBox.square(
                                 dimension: 34,
-                                child: Icon(
-                                  icon,
-                                  size: 20,
-                                  color: darkKey ? bed : accent,
-                                ),
+                                child: glyph,
                               ),
                             ),
                             const SizedBox(width: 10),

@@ -1,0 +1,110 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qdone/core/constants/app_constants.dart';
+import 'package:qdone/core/theme/app_colors.dart';
+import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
+
+/// Both menu styles use the same local brand assets and explicit external link.
+/// Opening About neither contacts the site nor reads the clipboard.
+class DeveloperDetails extends StatefulWidget {
+  const DeveloperDetails({super.key});
+
+  @override
+  State<DeveloperDetails> createState() => _DeveloperDetailsState();
+}
+
+class _DeveloperDetailsState extends State<DeveloperDetails> {
+  static const _host = MethodChannel('qdone/about');
+  late final Future<String?> _version = _readVersion();
+  bool _opening = false;
+
+  Future<String?> _readVersion() async {
+    try {
+      return await _host.invokeMethod<String>('version');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<void> _openWebsite() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      var opened = false;
+      try {
+        opened = await _host.invokeMethod<bool>('openStudioWebsite') == true;
+      } on MissingPluginException {
+        // A non-Android build can still show the exact, selectable address.
+      } on PlatformException {
+        // The OEM browser may be disabled or absent.
+      }
+      if (!opened && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Сайт команды'),
+            content: const SelectableText(AppConstants.studioWebsite),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Закрыть'),
+              ),
+            ],
+          ),
+        );
+      }
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      FutureBuilder<String?>(
+        future: _version,
+        builder: (_, state) {
+          final version = state.data;
+          if (version == null || version.isEmpty)
+            return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              'Версия $version',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          );
+        },
+      ),
+      Semantics(
+        label: 'Разработчик: ${AppConstants.studioName}',
+        excludeSemantics: true,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Разработчик:', style: Theme.of(context).textTheme.labelLarge),
+            Image.asset(
+              'assets/images/qbix_wordmark.png',
+              height: MediaQuery.textScalerOf(context).scale(18),
+              color: AppColors.foreground(context),
+              colorBlendMode: BlendMode.srcIn,
+              filterQuality: FilterQuality.medium,
+            ),
+          ],
+        ),
+      ),
+      QDoneSettingsEntry(
+        leading: const Icon(Icons.language_rounded),
+        title: 'Сайт команды',
+        subtitle: 'qbixteam.ru',
+        trailing: const Icon(Icons.open_in_new_rounded),
+        onTap: _openWebsite,
+      ),
+    ],
+  );
+}

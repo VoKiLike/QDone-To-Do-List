@@ -1,0 +1,25 @@
+# Интерфейс Preview: личная заставка и разработчик
+
+**Заставка.** В [QDoneStartupSurface](../../lib/features/startup/presentation/qdone_startup_gate.dart) обе темы интерфейса показывают одну надпись «Пропустить» без стрелки и рамки. Небольшая подложка использует цвет подписи к фотографии, а прозрачная область нажатия остаётся не меньше 48 dp. При удержании виден отклик; системный увеличенный шрифт и контраст учитываются. Таймер по-прежнему отмеряет четыре секунды от первого декодированного кадра личного фото, а не от запуска приложения. Обычная заставка не получила искусственной задержки. **Ручная проверка:** выбрать светлое и тёмное фото → настроить надпись и кадрирование → перезапустить → нажать на слово или чуть выше него → обычное открытие приложения. TalkBack должен назвать одно действие.
+
+**О приложении.** В современной версии открыть Меню → О приложении, в классической прокрутить меню до одноимённого блока. Оба используют [DeveloperDetails](../../lib/features/settings/presentation/widgets/developer_details.dart) и исходное изображение **assets/images/qbix_wordmark.png**, а не имитацию шрифтом. Номер версии/сборки берётся из установленного пакета Android, а не из устаревшей текстовой константы. [QDoneAbout](../../android/app/src/main/kotlin/com/example/flutter_to_do_list_app/QDoneAbout.kt) открывает только официальный HTTPS-адрес по отдельному нажатию. Без доступного браузера остаётся выделяемая ссылка; при входе на страницу ничего не открывается и приложение не копирует адрес в буфер.
+
+**План дня и форма.** Современный дневной индикатор сохраняет положение до двенадцати меток на весь переход, а не повторяет вычисления касательной для каждой метки в каждом кадре. Вид прогресса не меняется; измерять FPS до/после нужно на устройстве. У кнопок «Добавить подзадачу» и «Добавить второе напоминание» однократное движение пиктограммы сохранено и для современной темы; отключается вместе с системными анимациями, касание и тактильный отклик срабатывают без задержки.
+
+## Где проверять прежние решения, чтобы не заменить их другой реализацией
+
+| Сценарий | Компонент / тест |
+|---|---|
+| Оригинальная классическая кнопка с волной; современная с плавным плечом и повторяющимся внутренним бликом | [Домашний экран](../../lib/features/tasks/presentation/pages/tasks_page.dart), [проверки домашней кнопки и закрепления](../../test/features/tasks/add_task_button_test.dart) |
+| Ненавязчивый прогресс в простое и реакция на выполнение сверх плана | [DailyPulseCard](../../lib/features/tasks/presentation/widgets/daily_pulse_card.dart): изолированные слои, кэшированная геометрия, две доли прогресса; [дневная сводка](../../test/features/tasks/day_progress_ui_test.dart). Цветовые акценты не должны стать универсальным цветом всех тем. |
+| Раскрытая задача и фокус | [TaskCard](../../lib/features/tasks/presentation/widgets/task_card.dart), [подробности](../../lib/features/tasks/presentation/pages/task_detail_page.dart), [проверка компактного списка](../../test/features/tasks/task_card_test.dart). Характеристики не дублируют экран подробностей. |
+| Календарь | [CalendarPage](../../lib/features/calendar/presentation/pages/calendar_page.dart): современные действия общим QDoneActionKey, классические отдельным вариантом; [Calendar controls](../../test/features/calendar/calendar_controls_test.dart). |
+| Приоритет, напоминания, подзадачи и время | [TaskFormScale](../../lib/features/tasks/presentation/widgets/task_form_controls.dart), [TaskFormAddAction и тематический выбор](../../lib/features/tasks/presentation/widgets/task_form_actions.dart); [числовая клавиатура](../../test/features/tasks/task_form_interaction_test.dart), [две задержки и работа с системным доступом](../../test/features/tasks/task_form_v3_test.dart). |
+| Личное фото, точка кадрирования, надпись и шрифт | [StartupEditor](../../lib/features/startup/presentation/startup_editor.dart), [StartupArtwork](../../lib/features/startup/presentation/startup_artwork.dart). Редактор и заставка разделяют одну математику композиции; [тесты редактора](../../test/features/startup/startup_editor_test.dart). |
+| Настоящая экскурсия, а не три макета | [Девять остановок](../../lib/features/onboarding/presentation/tour_targets.dart), [проверка на живых экранах](../../test/features/onboarding/tour_test.dart). Дальше/назад/пропустить не сохраняют задачи или смену темы от имени пользователя. |
+
+## Точки приёмки
+
+* `flutter test test/features/startup/startup_surface_test.dart test/features/settings/developer_details_test.dart`: сравнить обе версии кнопки; коснуться прозрачной зоны; пройти из меню в «О приложении», прочитать версию, нажать ссылку; отдельно проверить отсутствие браузера.
+* `flutter test test/features/startup/launch_and_theme_test.dart test/features/startup/startup_editor_test.dart`: выбор темы/фото, действие «Готово», холодный запуск, пропуск, отсутствие потери композиции.
+* На физическом Android проверить открытие ссылки внешним браузером и возврат назад, читаемость надписи на фото, TalkBack и размер системного шрифта. Widget-тест не заменяет проверку установленной сборки и фактического браузера.

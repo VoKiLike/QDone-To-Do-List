@@ -23,6 +23,7 @@ class TaskFormAddAction extends StatelessWidget {
     final t = AppColors.tokens(context);
     if (!context.isClassicQDone) {
       return QDoneActionKey(
+        inviteOnMount: true,
         label: label,
         icon: icon,
         onPressed: () {

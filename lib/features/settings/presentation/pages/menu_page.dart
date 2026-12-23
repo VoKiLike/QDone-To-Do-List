@@ -12,7 +12,7 @@ import 'package:qdone/core/widgets/palette_ripple.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
-import 'package:qdone/core/constants/app_constants.dart';
+import 'package:qdone/features/settings/presentation/widgets/developer_details.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/core/notifications/reminder_permission_gate.dart';
@@ -2162,33 +2162,7 @@ class _AboutPanel extends StatelessWidget {
           'QDONE - умный планировщик с календарем, повторяющимися задачами, напоминаниями, локальной историей и поддержкой Android-виджета.',
         ),
         const SizedBox(height: 14),
-        Text(
-          'Версия ${AppConstants.appVersion}',
-          style: Theme.of(context).textTheme.labelLarge,
-        ),
-        const SizedBox(height: 4),
-        Semantics(
-          label: 'Разработчик: ${AppConstants.studioName}',
-          excludeSemantics: true,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Разработчик:',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              Image.asset(
-                'assets/images/qbix_wordmark.png',
-                height: MediaQuery.textScalerOf(context).scale(18),
-                color: AppColors.foreground(context),
-                colorBlendMode: BlendMode.srcIn,
-                filterQuality: FilterQuality.medium,
-              ),
-            ],
-          ),
-        ),
+        const DeveloperDetails(),
       ],
     );
   }

@@ -171,6 +171,19 @@ void main() {
         await tester.tap(find.text('Календарь').last);
         await _settle(tester);
         await _capture(tester, capture, dir, 'calendar');
+        appRouter.go('/menu');
+        await _settle(tester);
+        final about = find.text('О приложении');
+        await tester.scrollUntilVisible(
+          about,
+          125,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await Scrollable.ensureVisible(tester.element(about), alignment: .5);
+        await tester.tap(about);
+        await _settle(tester);
+        expect(find.text('qbixteam.ru'), findsOneWidget);
+        await _capture(tester, capture, dir, 'about');
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
@@ -180,8 +193,20 @@ void main() {
   testWidgets(
     'choose photo in Settings, cold-start with the saved path, and skip',
     (tester) async {
+      final dir = Platform.environment['QDONE_SCREENSHOT_DIR'];
+      final capture = GlobalKey();
+      // Optional public/demo image supplied only by the person running the test.
+      final path = File(
+        Platform.environment['QDONE_SCREENSHOT_PHOTO'] ??
+            'assets/images/qbix_q.png',
+      ).absolute.path;
+      if (dir != null && dir.isNotEmpty) {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+      }
       final prefs = await _prefs();
-      final path = File('assets/images/qbix_q.png').absolute.path;
       final gallery = _Gallery(path);
       var container = _container(prefs, gallery: gallery);
       appRouter.go('/menu/customization');
@@ -225,6 +250,22 @@ void main() {
             ?.selectedStartupBackgroundPath,
         isNull,
       );
+      if (dir != null && dir.isNotEmpty) {
+        final addCaption = find.text('Добавить мотивационную надпись');
+        await Scrollable.ensureVisible(
+          tester.element(addCaption),
+          alignment: .5,
+        );
+        await _settle(tester);
+        await tester.tap(addCaption);
+        await tester.pump();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Ваша надпись'),
+          'Сегодня начну с малого',
+        );
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+      }
       final save = find.byKey(const Key('startup-editor-save'));
       expect(save, findsOneWidget);
       await tester.tap(save);
@@ -248,13 +289,14 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const QDoneApp(),
+          child: RepaintBoundary(key: capture, child: const QDoneApp()),
         ),
       );
       for (var i = 0; i < 6; i++) {
         await tester.pump();
       }
       expect(find.text('Пропустить'), findsOneWidget);
+      await _capture(tester, capture, dir, 'custom-splash');
       await tester.tap(find.text('Пропустить'));
       await _settle(tester);
       expect(find.byType(StartupArtwork), findsNothing);
