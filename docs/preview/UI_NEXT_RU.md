@@ -22,4 +22,6 @@
 
 * `flutter test test/features/startup/startup_surface_test.dart test/features/settings/developer_details_test.dart`: сравнить обе версии кнопки; коснуться прозрачной зоны; пройти из меню в «О приложении», прочитать версию, нажать ссылку; отдельно проверить отсутствие браузера.
 * `flutter test test/features/startup/launch_and_theme_test.dart test/features/startup/startup_editor_test.dart`: выбор темы/фото, действие «Готово», холодный запуск, пропуск, отсутствие потери композиции.
+* `flutter test test/features/tasks/form_add_invitation_test.dart`: движется внутренняя иконка, область нажатия не меняется, при выключенных анимациях приглашение статично.
+* Для кадров с реального Flutter-рендерера (не эмулятора) запустить `test/features/startup/launch_and_theme_test.dart` через `flutter test` с переменной `QDONE_SCREENSHOT_DIR`, указывающей на отдельный каталог. `QDONE_SCREENSHOT_PHOTO` опционально указывает на тестовую фотографию без личных данных. Проверяются настоящие экраны и переходы; платформенные вызовы в harness заменены и не доказывают работу системного лаунчера.
 * На физическом Android проверить открытие ссылки внешним браузером и возврат назад, читаемость надписи на фото, TalkBack и размер системного шрифта. Widget-тест не заменяет проверку установленной сборки и фактического браузера.

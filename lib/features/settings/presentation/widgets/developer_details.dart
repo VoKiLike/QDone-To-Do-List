@@ -68,8 +68,9 @@ class _DeveloperDetailsState extends State<DeveloperDetails> {
         future: _version,
         builder: (_, state) {
           final version = state.data;
-          if (version == null || version.isEmpty)
+          if (version == null || version.isEmpty) {
             return const SizedBox.shrink();
+          }
           return Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
@@ -80,6 +81,7 @@ class _DeveloperDetailsState extends State<DeveloperDetails> {
         },
       ),
       Semantics(
+        container: true,
         label: 'Разработчик: ${AppConstants.studioName}',
         excludeSemantics: true,
         child: Wrap(

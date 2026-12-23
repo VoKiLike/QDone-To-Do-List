@@ -48,7 +48,8 @@ void main() {
       );
       final about = find.text('О приложении');
       await tester.scrollUntilVisible(about, 120);
-      await tester.ensureVisible(about);
+      await Scrollable.ensureVisible(tester.element(about), alignment: .5);
+      await tester.pump();
       await tester.tap(about);
       // This route has an ambient ticker; do not wait indefinitely for no frames.
       await tester.pump();
@@ -58,7 +59,8 @@ void main() {
       expect(find.bySemanticsLabel('Разработчик: QBiX'), findsOneWidget);
       expect(calls, ['version']);
       final site = find.text('qbixteam.ru');
-      await tester.ensureVisible(site);
+      await Scrollable.ensureVisible(tester.element(site), alignment: .5);
+      await tester.pump();
       await tester.tap(site);
       await tester.pump();
       expect(calls, ['version', 'openStudioWebsite']);
