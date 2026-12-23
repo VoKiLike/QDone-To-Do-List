@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
@@ -35,7 +37,70 @@ TaskSuggestion seed(String title) => KeeperLiteModel.propose(
 ChatTurn turn(String id, TaskSuggestion d) =>
     ChatTurn(id: id, input: d.title, kind: ChatTurnKind.reply, draft: d);
 
+class _DialogBridge extends KeeperBridge {
+  final contexts = <String>[];
+  @override
+  Future<Map<Object?, Object?>> predict(String text, String context) async {
+    contexts.add(context);
+    if (text == 'Купить молоко в 10:00')
+      return prediction(text, 'CREATE', {
+        'TITLE': 'Купить молоко',
+        'TIME': '10:00',
+      });
+    if (text == 'Нет, в 14:00')
+      return prediction(text, 'UPDATE', {'TIME': '14:00'});
+    return {'intent': 'CONFIRM', 'decision': 'APPROVE', 'spans': []};
+  }
+}
+
 void main() {
+  testWidgets(
+    'a typed correction and approval update one current card; only a tap reaches review',
+    (tester) async {
+      final bridge = _DialogBridge();
+      final selected = <TaskSuggestion>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.indigo(),
+          home: Scaffold(
+            body: AssistantWorkspace(
+              model: KeeperLiteModel(bridge),
+              availability: KeeperAvailability.ready,
+              onReview: (d) async {
+                selected.add(d);
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      final note = find.byKey(const ValueKey('assistant-note')),
+          send = find.byKey(const ValueKey('assistant-send'));
+      for (final input in [
+        'Купить молоко в 10:00',
+        'Нет, в 14:00',
+        'Да, верно',
+      ]) {
+        await tester.enterText(note, input);
+        await tester.pumpAndSettle();
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+      }
+      expect(selected, isEmpty);
+      expect(bridge.contexts[0], isEmpty);
+      expect(bridge.contexts[1], contains('10:00'));
+      expect(bridge.contexts[2], contains('14:00'));
+      final review = find.byKey(const ValueKey('assistant-review'));
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(selected.single.title, 'Купить молоко');
+      expect(selected.single.keeper!.revision, 3);
+      expect(selected.single.keeper!.values['TIME'], '14:00');
+      expect(review, findsNothing);
+    },
+  );
+
   test(
     'CREATE keeps draft fields incl Unicode and original sentence; typed agreement does not save',
     () {
