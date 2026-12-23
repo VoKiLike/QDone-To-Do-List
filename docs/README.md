@@ -6,7 +6,7 @@
 
 [Правила для агентов](../AGENTS.md) · [Точка входа в актуальную архитектуру](../AGENT_ENTRYPOINT_RU.md).
 
-История: [результаты проверки Preview 9](android-qa/PREVIEW_9_RU.md). Текущий план: [уведомления/иконки](preview/NOTIFICATIONS_ICONS_NEXT_RU.md) · [навигация](preview/NAV_NEXT_RU.md) · [интерфейсы](preview/UI_NEXT_RU.md) · [закрытый Кипер Lite](preview/KEEPER_INTEGRATION_NEXT_RU.md) · [протокол QA](preview/QA_NEXT_RU.md).
+[Текущие результаты проверки Preview 10](android-qa/PREVIEW_10_RU.md). История: [результаты проверки Preview 9](android-qa/PREVIEW_9_RU.md). Текущий план: [уведомления/иконки](preview/NOTIFICATIONS_ICONS_NEXT_RU.md) · [навигация](preview/NAV_NEXT_RU.md) · [интерфейсы](preview/UI_NEXT_RU.md) · [закрытый Кипер Lite](preview/KEEPER_INTEGRATION_NEXT_RU.md) · [протокол QA](preview/QA_NEXT_RU.md).
 
 | Раздел | Содержание |
 |---|---|
