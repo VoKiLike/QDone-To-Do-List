@@ -26,6 +26,10 @@ class TaskFormSheet extends StatefulWidget {
     super.key,
     this.initialTask,
     this.initialTitle,
+    this.initialPriority,
+    this.initialCategory,
+    this.initialRepeat,
+    this.initialReminderMinutes,
     this.initialDescription,
     this.initialSubtasks = const [],
     this.initialDate,
@@ -40,6 +44,11 @@ class TaskFormSheet extends StatefulWidget {
 
   final Task? initialTask;
   final String? initialTitle;
+  final TaskPriority? initialPriority;
+  final TaskCategory? initialCategory;
+  final RecurrenceType? initialRepeat;
+  // null: normal defaults; -1: explicitly disabled; >=0: selected lead time.
+  final int? initialReminderMinutes;
   final String? initialDescription;
   final List<TaskSubtask> initialSubtasks;
   final DateTime? initialDate;
@@ -109,15 +118,19 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     _date = task?.dueDate ?? widget.initialDate ?? proposed;
     _time =
         task?.dueTime ?? widget.initialTime ?? TimeOfDay.fromDateTime(proposed);
-    _priority = task?.priority ?? TaskPriority.medium;
+    _priority = task?.priority ?? widget.initialPriority ?? TaskPriority.medium;
     _energy = task?.energyLevel ?? EnergyLevel.medium;
-    _category = task?.category ?? TaskFormCategories.personal;
+    _category =
+        task?.category ?? widget.initialCategory ?? TaskFormCategories.personal;
     _customCategoryEnabled = !TaskFormCategories.isPreset(_category);
     _customCategoryController = TextEditingController(
       text: _customCategoryEnabled ? _category.name : '',
     );
     _reminderEnabled =
-        task?.reminders.any((r) => r.isEnabled) ?? widget.notificationsEnabled;
+        task?.reminders.any((r) => r.isEnabled) ??
+        (widget.initialReminderMinutes == null
+            ? widget.notificationsEnabled
+            : widget.initialReminderMinutes! >= 0);
     final offsets = task == null
         ? <int>[]
         : [
@@ -125,12 +138,16 @@ class _TaskFormSheetState extends State<TaskFormSheet>
               task.dueDateTime.difference(r.dateTime).inMinutes,
           ];
     _leadMinutes = offsets.isEmpty
-        ? widget.defaultReminderMinutes
+        ? (widget.initialReminderMinutes != null &&
+                  widget.initialReminderMinutes! >= 0
+              ? widget.initialReminderMinutes!
+              : widget.defaultReminderMinutes)
         : offsets.first;
     _secondMinutes = offsets.length > 1 ? offsets[1] : null;
     if (_reminderEnabled) unawaited(_checkPermissions());
     final recurrenceRule = task?.recurrenceRule;
-    _recurrenceType = recurrenceRule?.type ?? RecurrenceType.none;
+    _recurrenceType =
+        recurrenceRule?.type ?? widget.initialRepeat ?? RecurrenceType.none;
     _recurrenceInterval = (recurrenceRule?.interval ?? 1).clamp(1, 999).toInt();
     _recurrenceIntervalUnit =
         recurrenceRule?.intervalUnit ?? RecurrenceIntervalUnit.days;

@@ -10,6 +10,9 @@ plugins {
 // A normal build retains its original identity and data directory.
 val qdonePreviewV3 = providers.gradleProperty("qdonePreviewV3").orNull == "true"
 val qdonePreview = providers.gradleProperty("qdonePreview").orNull == "true"
+// Optional native inference. Never enable it for production or ship weights by default.
+val keeperLite = providers.gradleProperty("qdoneKeeperLite").orNull == "true"
+require(!keeperLite || qdonePreviewV3 || qdonePreview) { "KEEPER Lite requires a separate Preview application ID." }
 val previewSigningKeys = listOf(
     "QDONE_PREVIEW_KEYSTORE",
     "QDONE_PREVIEW_STORE_PASSWORD",
@@ -30,6 +33,10 @@ if (hasPreviewSigning) {
 }
 
 android {
+    sourceSets.getByName("main") {
+        java.srcDirs(if (keeperLite) "src/keeperOn/java" else "src/keeperOff/java",
+            if (keeperLite) "src/keeperOn/kotlin" else "src/keeperOff/kotlin")
+    }
     namespace = "com.volkoweb.qdone"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -74,6 +81,7 @@ android {
     }
     buildTypes {
         release {
+            if (keeperLite) proguardFiles("keeper-rules.pro")
             // Existing local-release behavior is unchanged outside Preview.
             // The Preview key is never used for the production application ID.
             signingConfig = signingConfigs.getByName(
@@ -88,6 +96,7 @@ flutter {
 }
 
 dependencies {
+    if (keeperLite) implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // Same AndroidX release as locked workmanager_android 0.9.0+2.
     implementation("androidx.work:work-runtime:2.10.2")
     testImplementation("junit:junit:4.13.2")

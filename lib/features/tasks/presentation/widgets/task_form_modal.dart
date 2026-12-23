@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/features/tasks/domain/entities/task_category.dart';
+import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +21,10 @@ class TaskFormModal {
     Task? task,
     bool guideTitle = false,
     ValueChanged<ModalRoute<dynamic>>? onGuideRoute,
+    TaskPriority? initialPriority,
+    TaskCategory? initialCategory,
+    RecurrenceType? initialRepeat,
+    int? initialReminderMinutes,
     String? initialTitle,
     String? initialDescription,
     List<TaskSubtask> initialSubtasks = const [],
@@ -39,6 +45,10 @@ class TaskFormModal {
           initialTask: task,
           guideTitle: guideTitle,
           initialTitle: initialTitle,
+          initialPriority: initialPriority,
+          initialCategory: initialCategory,
+          initialRepeat: initialRepeat,
+          initialReminderMinutes: initialReminderMinutes,
           initialDescription: initialDescription,
           initialSubtasks: initialSubtasks,
           notificationService: service,

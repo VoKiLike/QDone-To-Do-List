@@ -1,3 +1,4 @@
+import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:uuid/uuid.dart';
 
@@ -69,6 +70,7 @@ final class ChatTurn {
     this.answer = '',
     this.draft,
     this.saved = false,
+    this.discarded = false,
   });
   final String id;
   final String input;
@@ -76,12 +78,14 @@ final class ChatTurn {
   final String answer;
   final TaskSuggestion? draft;
   final bool saved;
+  final bool discarded;
 
   ChatTurn update({
     required ChatTurnKind kind,
     String? answer,
     TaskSuggestion? draft,
     bool? saved,
+    bool? discarded,
   }) => ChatTurn(
     id: id,
     input: input,
@@ -89,6 +93,7 @@ final class ChatTurn {
     answer: answer ?? this.answer,
     draft: draft ?? this.draft,
     saved: saved ?? this.saved,
+    discarded: discarded ?? this.discarded,
   );
 
   Map<String, Object?> toJson() => {
@@ -97,9 +102,11 @@ final class ChatTurn {
     'kind': kind.name,
     'answer': answer,
     'saved': saved,
+    'discarded': discarded,
     if (draft case final d?)
       'draft': {
         'title': d.title,
+        if (d.keeper != null) 'keeper': d.keeper!.toJson(),
         'notes': d.notes,
         'due': d.localDue?.toIso8601String(),
         'steps': d.checklist,
@@ -118,10 +125,16 @@ final class ChatTurn {
           : storedKind,
       answer: value['answer'] as String,
       saved: value['saved'] as bool,
+      discarded: value['discarded'] as bool? ?? false,
       draft: rawDraft == null
           ? null
           : TaskSuggestion(
               title: rawDraft['title'] as String,
+              keeper: rawDraft['keeper'] == null
+                  ? null
+                  : KeeperFields.fromJson(
+                      rawDraft['keeper'] as Map<String, dynamic>,
+                    ),
               notes: rawDraft['notes'] as String,
               localDue: rawDraft['due'] == null
                   ? null
@@ -145,6 +158,21 @@ final class ChatThread {
     return first.runes.length > 52
         ? '${String.fromCharCodes(first.runes.take(51))}…'
         : first;
+  }
+
+  /// Different tasks can coexist in one conversation. Only the newest turn
+  /// carrying a given draft id/revision can act, including after app restart.
+  bool isCurrent(ChatTurn turn) {
+    final wanted = turn.draft?.keeper;
+    if (wanted == null) return true;
+    for (final current in turns.reversed) {
+      if (current.draft?.keeper?.id != wanted.id) continue;
+      return current.id == turn.id &&
+          current.draft!.keeper!.revision == wanted.revision &&
+          !current.saved &&
+          !current.discarded;
+    }
+    return false;
   }
 
   ChatThread append(ChatTurn turn) =>
