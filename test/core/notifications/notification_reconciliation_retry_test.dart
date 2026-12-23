@@ -123,6 +123,73 @@ void main() {
   );
 
   test(
+    'an independent morning reminder survives a dense overnight repeat even if no worker runs',
+    () async {
+      final start = minuteFromNow(const Duration(minutes: 5));
+      final nextDay = start.add(const Duration(days: 1));
+      // Inside the next 24 hours, but outside the first 48 minute slots.
+      final morning = start.add(const Duration(hours: 9));
+      await mutations.addTask(
+        title: 'Плотный повтор',
+        dueDate: start,
+        dueTime: TimeOfDay.fromDateTime(start),
+        reminderTimes: [start],
+        recurrenceRule: const RecurrenceRule(
+          type: RecurrenceType.custom,
+          intervalUnit: RecurrenceIntervalUnit.minutes,
+          isEnabled: true,
+        ),
+      );
+      await mutations.addTask(
+        title: 'Утренний план',
+        dueDate: morning,
+        dueTime: TimeOfDay.fromDateTime(morning),
+        reminderTimes: [morning],
+      );
+      expect(alarms.pending, hasLength(48));
+      final reserved = alarms.pending.values.singleWhere(
+        (a) => a.title == 'Утренний план',
+      );
+      expect(reserved.scheduledAt, morning);
+      expect(
+        reserved.androidScheduleMode,
+        AndroidScheduleMode.exactAllowWhileIdle,
+      );
+      expect(reserved.scheduledAt.isBefore(nextDay), isTrue);
+      expect(cadences.last, const Duration(minutes: 15));
+      final installs = alarms.attempts.length;
+      await scheduler.reconcile();
+      expect(alarms.attempts.length, installs);
+    },
+  );
+
+  test(
+    'changing a status glyph replaces the same future alarm, never its time or id',
+    () async {
+      await add('Точная задача');
+      final before = alarms.pending.entries.single;
+      for (final icon in [
+        'ic_stat_qdone_winter',
+        'ic_stat_qdone_cube_inverse',
+        'ic_stat_qdone_cube',
+      ]) {
+        alarms.smallIcon = icon;
+        await scheduler.reconcile();
+        expect(alarms.pending.keys, [before.key]);
+        expect(
+          alarms.pending.values.single.scheduledAt,
+          before.value.scheduledAt,
+        );
+        expect(alarms.pending.values.single.smallIcon, icon);
+      }
+      expect(alarms.cancelled, isEmpty);
+      expect(alarms.attempts, hasLength(4));
+      await scheduler.reconcile();
+      expect(alarms.attempts, hasLength(4));
+    },
+  );
+
+  test(
     'Android-delayed alert survives reopen; cancellation still follows edits',
     () async {
       alarms.exactAllowed = false;
@@ -426,6 +493,7 @@ class _AndroidAlarms extends NotificationService {
   final cancelled = <int>[];
   bool allowed = true;
   bool exactAllowed = true;
+  String smallIcon = 'ic_stat_qdone';
   int capabilityChecks = 0;
   int clearCalls = 0;
   _Gate? _nextInstall;
@@ -442,6 +510,7 @@ class _AndroidAlarms extends NotificationService {
     return NotificationCapabilityStatus(
       notificationsEnabled: allowed,
       exactAlarmsEnabled: exactAllowed,
+      smallIcon: smallIcon,
     );
   }
 

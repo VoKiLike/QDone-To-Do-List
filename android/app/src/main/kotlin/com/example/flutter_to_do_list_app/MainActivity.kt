@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import android.os.Build
 import android.util.Log
 import android.os.VibrationEffect
@@ -33,7 +35,6 @@ class MainActivity : FlutterActivity() {
     )
     private fun reflectChoice(key: String) {
         val switched = recents.select(key)
-        launcherIdentity?.publishLargeIcon(key)
         if (switched) runCatching {
             // Let the provider rebuild from its existing local snapshot. No Flutter/SQLite sync.
             val component = ComponentName(this, QDoneWidgetProvider::class.java)
@@ -52,11 +53,34 @@ class MainActivity : FlutterActivity() {
         recents.platformUpdate(taskDescription)
     }
 
+    // flutter_local_notifications 19.5 supplies the task payload in an
+    // immutable PendingIntent, but not a route. Flutter's embedding consumes
+    // Intent.data on both cold launch and onNewIntent. Do not replay a task
+    // when an old card is selected from Recents, or overwrite a widget URI.
+    private fun routeNotification(source: Intent?) {
+        if (source == null || source.data != null ||
+            source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 ||
+            source.action != "SELECT_NOTIFICATION") return
+        val id = ReminderTap.taskId(source.getStringExtra("payload")) ?: return
+        source.data = Uri.Builder().scheme("qdone").authority("task").appendPath(id).build()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) routeNotification(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        routeNotification(intent)
+        super.onNewIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         val controller = launcherIdentity ?: return
-        val key = runCatching { controller.selected() }.getOrNull() ?: return
-        reflectChoice(key)
+        controller.restore { key ->
+            if (!isFinishing && !isDestroyed) reflectChoice(key)
+        }
     }
 
     override fun onPause() {

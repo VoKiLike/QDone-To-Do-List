@@ -108,6 +108,7 @@ class NotificationService {
       notificationsEnabled: posting && channelEnabled,
       postPermissionEnabled: posting,
       channelEnabled: channelEnabled,
+      smallIcon: await _readSmallIcon(),
       exactAlarmsEnabled:
           await androidPlugin?.canScheduleExactNotifications() ?? true,
     );
@@ -154,26 +155,28 @@ class NotificationService {
     return _plugin.pendingNotificationRequests();
   }
 
-  FilePathAndroidBitmap? _cachedLargeIcon;
-
-  Future<FilePathAndroidBitmap?> _largeIcon() async {
-    if (!Platform.isAndroid) return null;
-    if (_cachedLargeIcon != null) return _cachedLargeIcon;
-    // The Android host atomically replaces this private artwork on launcher
-    // switches. No notification IDs, channels, alarm deadlines or permissions change.
+  // Written atomically by the launcher selector, read once per reconciliation.
+  // This also works inside the headless WorkManager engine, without an Activity.
+  Future<String> _readSmallIcon() async {
+    if (!Platform.isAndroid) return 'ic_stat_qdone';
     try {
-      final support = await getApplicationSupportDirectory();
-      // The pinned plugin decodes a FilePath when the alarm fires. There is
-      // no need to race the first host write; if absent Android omits only
-      // the large image, retaining the mandatory monochrome status glyph.
-      return _cachedLargeIcon = FilePathAndroidBitmap(
-        '${support.path}/qdone-notification-icon.png',
-      );
+      final dir = await getApplicationSupportDirectory();
+      final key = await File(
+        '${dir.path}/qdone-launcher-v2.key',
+      ).readAsString();
+      return smallIconForChoice(key);
     } catch (_) {
-      // A headless engine/locked user profile must still deliver the reminder.
+      return 'ic_stat_qdone';
     }
-    return null;
   }
+
+  static String smallIconForChoice(String? key) => switch (key) {
+    'winter' => 'ic_stat_qdone_winter',
+    'cube_white' => 'ic_stat_qdone_cube',
+    'cube_black' => 'ic_stat_qdone_cube_inverse',
+    'inverse' => 'ic_stat_qdone_inverse',
+    _ => 'ic_stat_qdone',
+  };
 
   Future<void> schedule(NotificationDelivery delivery) async {
     await ensureInitialized();
@@ -194,7 +197,7 @@ class NotificationService {
           importance: Importance.high,
           priority: Priority.high,
           category: AndroidNotificationCategory.reminder,
-          largeIcon: await _largeIcon(),
+          icon: delivery.smallIcon,
           enableVibration: true,
           vibrationPattern: _taskVibrationPattern,
           visibility: NotificationVisibility.public,
@@ -224,6 +227,7 @@ class NotificationDelivery {
     required this.body,
     required this.scheduledAt,
     required this.payload,
+    this.smallIcon = 'ic_stat_qdone',
     required this.androidScheduleMode,
   });
 
@@ -232,6 +236,17 @@ class NotificationDelivery {
   final String body;
   final DateTime scheduledAt;
   final String payload;
+  final String smallIcon;
+
+  NotificationDelivery withIcon(String next) => NotificationDelivery(
+    id: id,
+    title: title,
+    body: body,
+    scheduledAt: scheduledAt,
+    payload: payload,
+    androidScheduleMode: androidScheduleMode,
+    smallIcon: next,
+  );
   final AndroidScheduleMode androidScheduleMode;
 }
 
@@ -241,8 +256,10 @@ class NotificationCapabilityStatus {
     required this.exactAlarmsEnabled,
     bool? postPermissionEnabled,
     this.channelEnabled = true,
+    this.smallIcon = 'ic_stat_qdone',
   }) : postPermissionEnabled = postPermissionEnabled ?? notificationsEnabled;
 
+  final String smallIcon;
   final bool notificationsEnabled;
   final bool exactAlarmsEnabled;
   final bool postPermissionEnabled;
