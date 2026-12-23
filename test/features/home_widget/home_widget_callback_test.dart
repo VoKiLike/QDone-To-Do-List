@@ -98,16 +98,15 @@ void main() {
         path: '/keep-me',
         queryParameters: {'day': WidgetStorageContract.localDay(now)},
       );
-      for (final expected in [true, false]) {
-        calls.clear();
-        await app.qdoneWidgetCallback(today);
-        expect(calls.map((call) => call.method), [
-          'saveWidgetData',
-          'updateWidget',
-        ]);
-        final updated = jsonDecode(calls.first.arguments['data'] as String);
-        expect((updated['tasks'] as List).single['isCompleted'], expected);
-      }
+      // A legacy button without expected occurrence/state is refresh-only.
+      calls.clear();
+      await app.qdoneWidgetCallback(today);
+      expect(
+        jsonDecode(
+          calls.first.arguments['data'] as String,
+        )['tasks'].single['isCompleted'],
+        false,
+      );
       // The launcher can dispatch a cached button after an edit or a second tap.
       final guarded = today.replace(
         queryParameters: {
@@ -136,6 +135,11 @@ void main() {
       );
       expect(await tapAndCheck(guarded), true);
       expect(await tapAndCheck(guarded), true);
+      final restore = guarded.replace(
+        queryParameters: {...guarded.queryParameters, 'done': '1'},
+      );
+      expect(await tapAndCheck(restore), false);
+      expect(await tapAndCheck(restore), false);
       expect(File('${folder.path}/qdone.sqlite').existsSync(), isTrue);
     },
   );

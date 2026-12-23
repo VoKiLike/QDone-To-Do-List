@@ -2,7 +2,7 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-            <path android:strokeColor="#0B111A" android:strokeWidth="1.8"
+            <path android:strokeColor="#0B111A" android:strokeWidth="0.7"
                 android:pathData="@string/widget_material_settings_path" />
         </vector>
     </item>
@@ -11,5 +11,17 @@
             android:tint="@color/qdone_widget_graphite_glyph">
             <path android:fillColor="#FFFFFFFF" android:pathData="@string/widget_material_settings_path" />
         </vector>
+    </item>
+    <!-- Fades only the glyph after release. Never delays the actual click,
+         and no timer wakes the host or adds a plate around the button. -->
+    <item>
+        <selector android:enterFadeDuration="0" android:exitFadeDuration="220">
+            <item android:state_pressed="true">
+                <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+                    <path android:fillColor="#6ADFFF" android:pathData="@string/widget_material_settings_path" />
+                </vector>
+            </item>
+            <item android:drawable="@android:color/transparent" />
+        </selector>
     </item>
 </layer-list>

@@ -15,6 +15,7 @@ import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
 import 'package:qdone/features/home_widget/data/widget_storage_contract.dart';
+import 'package:qdone/features/home_widget/data/widget_commit_signal.dart';
 import 'package:qdone/features/settings/data/local_settings_repository.dart';
 import 'package:qdone/features/settings/data/settings_local_data_source.dart';
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
@@ -29,6 +30,9 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
   if (uri == null || uri.scheme != 'qdone' || uri.host != 'toggle') return;
 
   final preferences = await SharedPreferences.getInstance();
+  // home_widget can retain its headless engine between taps. Read the actual
+  // settings file, not that isolate's previous slider/filter/theme values.
+  await preferences.reload();
   final database = QDoneDatabase.defaults();
   final taskRepository = LocalTaskRepository(
     database,
@@ -47,6 +51,30 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
       settingsRepository: settingsRepository,
       database: database,
     );
+    var published = false;
+    Future<void> refresh(DateTime asOf) async {
+      if (published) return;
+      await _widgetPublishQueue.run(() async {
+        const service = HomeWidgetSyncService();
+        await service.publishSnapshot(
+          await service.buildRollingSnapshot(
+            taskRepository: taskRepository,
+            settings: await settingsRepository.read(),
+            asOf: asOf,
+          ),
+        );
+      });
+      published = true;
+      _trace('widget snapshot redraw requested');
+    }
+
+    Future<void> committed() async {
+      _trace('widget sqlite committed');
+      WidgetCommitSignal.notify();
+      await refresh(DateTime.now());
+    }
+
+    _trace('widget callback received');
     await WidgetStorageContract.handleToggle(
       uri: uri,
       toggle: (id) async {
@@ -54,11 +82,8 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
         if (task == null || task.isArchived) return;
         final expectedDue = uri.queryParameters['due'];
         final expectedState = uri.queryParameters['done'];
-        if ((expectedDue != null &&
-                expectedDue !=
-                    WidgetStorageContract.dueKey(task.dueDateTime)) ||
-            (expectedState != null &&
-                expectedState != (task.isCompleted ? '1' : '0'))) {
+        if (expectedDue != WidgetStorageContract.dueKey(task.dueDateTime) ||
+            expectedState != (task.isCompleted ? '1' : '0')) {
           return;
         }
         final mutations = TaskMutationService(
@@ -68,26 +93,30 @@ Future<void> qdoneWidgetCallback(Uri? uri) async {
         // A second queued press must never invert the first press. Operations
         // are tied to the presented occurrence instead of re-reading a new one.
         if (task.isCompleted) {
-          await mutations.restore(task, awaitReminders: true);
+          await mutations.restore(
+            task,
+            awaitReminders: true,
+            currentOccurrenceOnly: true,
+            onCommitted: committed,
+          );
         } else {
-          await mutations.complete(task, awaitReminders: true);
+          await mutations.complete(
+            task,
+            awaitReminders: true,
+            currentOccurrenceOnly: true,
+            onCommitted: committed,
+          );
         }
       },
-      refresh: (asOf) async {
-        const service = HomeWidgetSyncService();
-        await service.publishSnapshot(
-          await service.buildRollingSnapshot(
-            taskRepository: taskRepository,
-            settings: await settingsRepository.read(),
-            asOf: asOf,
-          ),
-        );
-      },
+      refresh: refresh,
     );
   } finally {
     await database.close();
   }
 }
+
+// Do not let an older headless snapshot finish writing after a newer tap.
+final _widgetPublishQueue = WidgetPublishQueue();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

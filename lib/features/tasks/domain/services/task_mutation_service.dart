@@ -152,6 +152,8 @@ class TaskMutationService {
   Future<TaskCompletionReceipt?> complete(
     Task shown, {
     bool awaitReminders = false,
+    bool currentOccurrenceOnly = false,
+    Future<void> Function()? onCommitted,
   }) async {
     final key = occurrenceKey(shown);
     final receipt = await repository.completionTransaction(() async {
@@ -167,7 +169,9 @@ class TaskMutationService {
           latest.recurrenceRule.isEnabled &&
           latest.recurrenceRule.type != RecurrenceType.none;
       if (key != current &&
-          (!repeats || !_isProjectedSlot(latest, shown.dueDateTime))) {
+          (currentOccurrenceOnly ||
+              !repeats ||
+              !_isProjectedSlot(latest, shown.dueDateTime))) {
         return null;
       }
 
@@ -209,12 +213,7 @@ class TaskMutationService {
       );
     });
     if (receipt != null) {
-      final reconciliation = _reconcileAfterCompletion();
-      if (awaitReminders) {
-        await reconciliation;
-      } else {
-        unawaited(reconciliation);
-      }
+      await _afterOccurrenceCommitted(onCommitted, awaitReminders);
     }
     return receipt;
   }
@@ -280,12 +279,21 @@ class TaskMutationService {
     return undone;
   }
 
-  Future<void> restore(Task shown, {bool awaitReminders = false}) async {
+  Future<void> restore(
+    Task shown, {
+    bool awaitReminders = false,
+    bool currentOccurrenceOnly = false,
+    Future<void> Function()? onCommitted,
+  }) async {
     final changed = await repository.completionTransaction(() async {
       final latest = await _latestTask(shown.id);
       if (latest == null) return false;
       final key = occurrenceKey(shown);
       final current = occurrenceKey(latest);
+      if (currentOccurrenceOnly &&
+          (key != current || !latest.isCompleted || latest.isArchived)) {
+        return false;
+      }
       if (key != current || !latest.isCompleted) {
         if (await repository.completionFor(key) == null) return false;
         await repository.removeCompletion(key);
@@ -313,11 +321,24 @@ class TaskMutationService {
       return true;
     });
     if (changed) {
-      final reconciliation = _reconcileAfterCompletion();
+      await _afterOccurrenceCommitted(onCommitted, awaitReminders);
+    }
+  }
+
+  /// Never publish an optimistic completion. Conversely, never make the
+  /// launcher wait on a full alarm sweep to display an already durable write.
+  Future<void> _afterOccurrenceCommitted(
+    Future<void> Function()? onCommitted,
+    bool awaitReminders,
+  ) async {
+    try {
+      if (onCommitted != null) await onCommitted();
+    } finally {
+      final work = _reconcileAfterCompletion();
       if (awaitReminders) {
-        await reconciliation;
+        await work;
       } else {
-        unawaited(reconciliation);
+        unawaited(work);
       }
     }
   }

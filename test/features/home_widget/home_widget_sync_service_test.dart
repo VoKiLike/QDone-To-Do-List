@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,27 @@ import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('widget publications remain ordered and a failed redraw releases the next', () async {
+    final queue = WidgetPublishQueue();
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    final order = <String>[];
+    final first = queue.run(() async {
+      order.add('first');
+      started.complete();
+      await gate.future;
+      throw StateError('unavailable launcher');
+    });
+    final firstResult = expectLater(first, throwsStateError);
+    final second = queue.run(() async { order.add('second'); });
+    await started.future;
+    expect(order, ['first']);
+    gate.complete();
+    await firstResult;
+    await second;
+    expect(order, ['first', 'second']);
+  });
 
   test('hidden backlog never displaces today in plan, focus or cached tomorrow', () async {
     const service = HomeWidgetSyncService();

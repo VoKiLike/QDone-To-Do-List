@@ -62,8 +62,16 @@ internal data class WidgetDaySnapshot(
 
         /** No snapshot, old schema/day, or corrupt rows => refresh, never "no tasks". */
         fun read(raw: String?, today: String): WidgetDaySnapshot? {
+            return fromDocument(document(raw), today)
+        }
+
+        fun document(raw: String?): JSONObject? {
             if (raw.isNullOrBlank() || raw.length > MAX_CHARS) return null
-            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+            return runCatching { JSONObject(raw) }.getOrNull()
+        }
+
+        fun fromDocument(obj: JSONObject?, today: String): WidgetDaySnapshot? {
+            if (obj == null) return null
             if (obj.optInt("v", -1) != 1) return null
             val rows = if (obj.optString("day") == today) {
                 obj.optJSONArray("tasks")
