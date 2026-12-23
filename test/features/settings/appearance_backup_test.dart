@@ -12,11 +12,13 @@ void main() {
       const current = UserSettings(
         interfaceStyle: InterfaceStyle.classic,
         widgetColorStyle: WidgetColorStyle.turquoise,
+        startupPage: StartupPage.calendar,
         ambientBackgroundStyle: AmbientBackgroundStyle.aurora,
       );
       final old = QDoneBackup.decode(
         '{"schemaVersion":3,"tasks":[],"settings":{"calendarShowCompleted":false}}',
       ).settingsFor(current);
+      expect(old.startupPage, StartupPage.calendar);
       expect(old.interfaceStyle, InterfaceStyle.classic);
       expect(old.ambientBackgroundStyle, AmbientBackgroundStyle.aurora);
       expect(old.calendarShowCompleted, false);
@@ -24,6 +26,7 @@ void main() {
       final roundTrip = QDoneBackup.decode(
         QDoneBackup.encode(tasks: [], settings: current),
       ).settingsFor(const UserSettings());
+      expect(roundTrip.startupPage, StartupPage.calendar);
       expect(roundTrip.interfaceStyle, InterfaceStyle.classic);
       expect(roundTrip.widgetColorStyle, WidgetColorStyle.turquoise);
       expect(roundTrip.ambientBackgroundStyle, AmbientBackgroundStyle.aurora);
