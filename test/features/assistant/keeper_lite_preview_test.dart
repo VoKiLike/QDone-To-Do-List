@@ -42,13 +42,15 @@ class _DialogBridge extends KeeperBridge {
   @override
   Future<Map<Object?, Object?>> predict(String text, String context) async {
     contexts.add(context);
-    if (text == 'Купить молоко в 10:00')
+    if (text == 'Купить молоко в 10:00') {
       return prediction(text, 'CREATE', {
         'TITLE': 'Купить молоко',
         'TIME': '10:00',
       });
-    if (text == 'Нет, в 14:00')
+    }
+    if (text == 'Нет, в 14:00') {
       return prediction(text, 'UPDATE', {'TIME': '14:00'});
+    }
     return {'intent': 'CONFIRM', 'decision': 'APPROVE', 'spans': []};
   }
 }
