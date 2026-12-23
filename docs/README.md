@@ -6,7 +6,7 @@
 
 [Правила для агентов](../AGENTS.md) · [Точка входа в актуальную архитектуру](../AGENT_ENTRYPOINT_RU.md).
 
-[Результаты проверки Preview 9](android-qa/PREVIEW_9_RU.md).
+История: [результаты проверки Preview 9](android-qa/PREVIEW_9_RU.md). Текущий план: [уведомления/иконки](preview/NOTIFICATIONS_ICONS_NEXT_RU.md) · [навигация](preview/NAV_NEXT_RU.md) · [интерфейсы](preview/UI_NEXT_RU.md).
 
 | Раздел | Содержание |
 |---|---|
