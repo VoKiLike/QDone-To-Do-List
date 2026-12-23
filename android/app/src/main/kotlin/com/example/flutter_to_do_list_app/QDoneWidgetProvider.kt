@@ -14,7 +14,6 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetBackgroundIntent
-import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
 import org.json.JSONObject
@@ -57,17 +56,20 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             val raw = runCatching { widgetData.getString(SNAPSHOT_KEY, null) }.getOrNull()
                 ?.takeIf { it.length <= WidgetDaySnapshot.MAX_CHARS }
             val now = LocalDateTime.now()
-            val snapshot = WidgetDaySnapshot.read(raw, now.toLocalDate().toString())
+            // The same bounded envelope supplies rows, transparency and fallback
+            // palette. Do not parse three days of rows twice on a launcher tap.
+            val doc = WidgetDaySnapshot.document(raw)
+            val snapshot = WidgetDaySnapshot.fromDocument(doc, now.toLocalDate().toString())
             val settings = runCatching {
                 context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                     .getString("flutter.qdone.settings.v1", null)
             }.getOrNull()
-            val display = WidgetDisplayPrefs.read(settings, raw)
+            val display = WidgetDisplayPrefs.fromDocument(settings, doc)
             val ink = WidgetInk.from(display.transparency)
-            val selected = display.theme ?: snapshot?.theme ?: WidgetDaySnapshot.lastTheme(raw)
+            val selected = display.theme ?: snapshot?.theme ?: doc?.optString("theme", "dark") ?: "dark"
             val systemLight = (context.resources.configuration.uiMode and
                 Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
-            val palette = WidgetPalette.forTheme(if (selected == "system" && systemLight) "light" else selected)
+            val palette = WidgetPalette.forTheme(context, if (selected == "system" && systemLight) "light" else selected)
             val rows = snapshot?.rows?.let { values ->
                 (0 until values.length()).map { WidgetTask.fromJson(values.getJSONObject(it), now) }
                     .filter { display.showOverdue || !it.overdue }
@@ -103,7 +105,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 val fit = WidgetLayoutFit.rows(m.height, count, state.snapshot?.compact == true)
                 manager.updateAppWidget(id, buildViews(context, id, state.snapshot, state.rows,
                     fit, state.palette, state.now, m.wide, m.largeText, m.table,
-                    m.table && fit.fitsLegend(m.height), state.ink, identity))
+                    m.table && !fit.scroll && fit.fitsLegend(m.height), state.ink, identity))
                 if (fit.scroll && !WidgetListPolicy.inline(Build.VERSION.SDK_INT, count))
                     manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)
             }
@@ -207,7 +209,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                     val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(2)
                     rows.forEachIndexed { index, item ->
                         items.addItem(item.stableId(), buildRow(context, item, snapshot, inkPalette, palette,
-                            wide, largeText, table, index < rows.lastIndex, ink, collection = true))
+                            wide, largeText, table, item.endsGroup(rows.getOrNull(index + 1)), ink, collection = true))
                     }
                     views.setRemoteAdapter(R.id.widget_list, items.build())
                 } else {
@@ -219,7 +221,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 val visibleRows = rows.take(fit.visible)
                 visibleRows.forEachIndexed { index, item ->
                     views.addView(R.id.widget_rows, buildRow(context, item, snapshot, inkPalette, palette,
-                        wide, largeText, table, index < visibleRows.lastIndex, ink, collection = false))
+                        wide, largeText, table, item.endsGroup(visibleRows.getOrNull(index + 1)), ink, collection = false))
                 }
             }
             return views
@@ -302,8 +304,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             if (item.canToggle) {
                 row.setInt(R.id.widget_task_done, "setBackgroundResource", palette.toggleFeedback)
                 row.setImageViewResource(R.id.widget_task_done,
-                    if (item.done) R.drawable.qdone_material_check_box else R.drawable.qdone_material_check_box_outline_blank)
-                row.setInt(R.id.widget_task_done, "setColorFilter", if (item.done) palette.success else palette.accent)
+                    if (item.done) R.drawable.qdone_widget_check_checked else R.drawable.qdone_widget_check_ready)
+                row.setInt(R.id.widget_task_done, "setColorFilter", if (item.done) palette.success else palette.muted)
                 row.setContentDescription(R.id.widget_task_done, context.getString(
                     if (item.done) R.string.widget_restore_task else R.string.widget_complete_task,
                     item.title
@@ -324,7 +326,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             val readable = state.palette.readable(state.ink)
             return WidgetServiceRows(rows.map { it.stableId() }) { i ->
                 buildRow(context, rows[i], snapshot, readable, state.palette, m.wide, m.largeText,
-                    m.table, i < rows.lastIndex, state.ink, collection = true)
+                    m.table, rows[i].endsGroup(rows.getOrNull(i + 1)), state.ink, collection = true)
             }
         }
 
@@ -348,11 +350,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 return
             }
             when (operation) {
-                "open" -> activity.startActivity(Intent(activity, MainActivity::class.java).apply {
-                    action = HomeWidgetLaunchIntent.HOME_WIDGET_LAUNCH_ACTION
-                    data = Uri.Builder().scheme("qdone").authority("focus").appendPath(item.id).build()
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                })
+                "open" -> activity.launchQDone(Uri.Builder().scheme("qdone").authority("focus").appendPath(item.id).build())
                 "toggle" -> if (item.canToggle) toggleIntent(activity, item, current.day).send()
             }
         }
@@ -369,7 +367,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         }
 
         private fun open(context: Context, uri: Uri): PendingIntent =
-            HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java, uri)
+            WidgetRowActionActivity.open(context, uri)
 
         private fun toggleIntent(context: Context, item: WidgetTask, day: String): PendingIntent {
             val uri = Uri.Builder().scheme("qdone").authority("toggle")
@@ -392,6 +390,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val canToggle: Boolean,
         val dueKey: String?
     ) {
+        fun endsGroup(next: WidgetTask?) =
+            next != null && (done != next.done || overdue != next.overdue)
         fun stableId() = WidgetListPolicy.stableId(id, dueKey)
         fun fillIn(op: String, day: String) = Intent().putExtra("rowDay", day).putExtra("op", op).putExtra("task", id).putExtra("due", dueKey)
             .putExtra("state", if (done) "1" else "0")
@@ -416,6 +416,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val isLight: Boolean,
         val frame: Int,
         val fill: Int,
+        val frameLow: Int,
+        val frameHigh: Int,
         val action: Int,
         val launchGlyph: Int,
         val settingsGlyph: Int,
@@ -427,30 +429,42 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val success: Int
     ) {
         fun readable(ink: WidgetInk): WidgetPalette {
-            fun label(color: Int) = ink.readable(color, text, fill)
+            fun label(color: Int) = ink.readable(color, text, fill, frameLow, frameHigh)
             return copy(muted = label(muted), warning = label(warning), success = label(success), accent = label(accent))
         }
         companion object {
             private fun c(hex: String) = Color.parseColor("#" + hex)
 
-            fun forTheme(theme: String) = when (theme) {
+            fun forTheme(context: Context, theme: String) = when (theme) {
                 "light" -> WidgetPalette(true,
-                    R.drawable.qdone_widget_light_frame, c("F5F4F1"), R.drawable.qdone_widget_light_action,
+                    R.drawable.qdone_widget_light_frame,
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_light_ink_surface),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_light_gradient_low),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_light_gradient_high), R.drawable.qdone_widget_light_action,
                     R.drawable.qdone_widget_light_launch, R.drawable.qdone_widget_light_settings,
                     R.drawable.qdone_widget_light_check_feedback,
                     c("1B1B1D"), c("515151"), c("242426"), c("873C19"), c("17664B"))
                 "indigo" -> WidgetPalette(false,
-                    R.drawable.qdone_widget_indigo_frame, c("171128"), R.drawable.qdone_widget_indigo_action,
+                    R.drawable.qdone_widget_indigo_frame,
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_indigo_ink_surface),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_indigo_gradient_low),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_indigo_gradient_high), R.drawable.qdone_widget_indigo_action,
                     R.drawable.qdone_widget_indigo_launch, R.drawable.qdone_widget_indigo_settings,
                     R.drawable.qdone_widget_indigo_check_feedback,
                     c("F7F3FC"), c("C3B9D8"), c("C8B3FF"), c("F3A66B"), c("67D7B2"))
                 "turquoise" -> WidgetPalette(false,
-                    R.drawable.qdone_widget_turquoise_frame, c("0B2026"), R.drawable.qdone_widget_turquoise_action,
+                    R.drawable.qdone_widget_turquoise_frame,
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_turquoise_ink_surface),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_turquoise_gradient_low),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_turquoise_gradient_high), R.drawable.qdone_widget_turquoise_action,
                     R.drawable.qdone_widget_turquoise_launch, R.drawable.qdone_widget_turquoise_settings,
                     R.drawable.qdone_widget_turquoise_check_feedback,
                     c("F0F9FA"), c("B0CBD0"), c("7CE6E0"), c("F1A261"), c("61D5A9"))
                 else -> WidgetPalette(false,
-                    R.drawable.qdone_widget_graphite_frame, c("111828"), R.drawable.qdone_widget_graphite_action,
+                    R.drawable.qdone_widget_graphite_frame,
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_graphite_ink_surface),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_graphite_gradient_low),
+                    androidx.core.content.ContextCompat.getColor(context, R.color.widget_graphite_gradient_high), R.drawable.qdone_widget_graphite_action,
                     R.drawable.qdone_widget_graphite_launch, R.drawable.qdone_widget_graphite_settings,
                     R.drawable.qdone_widget_graphite_check_feedback,
                     c("F3F6FC"), c("ADB8D0"), c("80D9F6"), c("F2A05B"), c("5DD6AC"))

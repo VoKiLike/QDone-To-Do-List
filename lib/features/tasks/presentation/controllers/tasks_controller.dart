@@ -87,10 +87,10 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     await _reload(showLoading: true);
   }
 
-  Future<void> reloadExternal() async {
+  Future<void> reloadExternal({bool reconcileAlarms = true}) async {
     await _repository.reloadExternal();
     await _reload(showLoading: false);
-    scheduleNotificationRefresh();
+    if (reconcileAlarms) scheduleNotificationRefresh();
   }
 
   Future<TaskDailySummary?> _reload({required bool showLoading}) async {

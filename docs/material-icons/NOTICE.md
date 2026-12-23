@@ -10,3 +10,6 @@ https://github.com/google/material-design-icons/blob/master/src/toggle/check_box
 
 Open-in-new header icon (original 24dp path):
 https://github.com/google/material-design-icons/blob/master/src/action/open_in_new/materialicons/24px.svg
+
+Material Icons Round, original inner check mark in the QDone widget shoulder (24dp):
+https://github.com/google/material-design-icons/blob/master/src/action/done/materialiconsround/24px.svg

@@ -256,6 +256,8 @@ class HomeWidgetSyncService {
 class WidgetSyncCheckpoint {
   String? _lastPublished;
 
+  void invalidate() => _lastPublished = null;
+
   Future<void> publishIfChanged(
     String snapshot,
     Future<void> Function(String) publish,
@@ -264,6 +266,17 @@ class WidgetSyncCheckpoint {
     _lastPublished = null;
     await publish(snapshot);
     _lastPublished = snapshot;
+  }
+}
+
+/// Serialize snapshot read → store → launcher invalidation, not alarm repair.
+class WidgetPublishQueue {
+  Future<void> _tail = Future<void>.value();
+
+  Future<void> run(Future<void> Function() action) {
+    final next = _tail.then((_) => action());
+    _tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
   }
 }
 

@@ -12,10 +12,13 @@ internal data class WidgetInk(val frameAlpha: Int, val backingAlpha: Int) {
     /** Keep each status/label hue if possible. Move only as far toward the theme's
      * anchor ink as needed to read against either extreme wallpaper, not a global
      * switch to monochrome at one slider position. All calculations run on refresh. */
-    fun readable(preferred: Int, anchor: Int, fill: Int): Int {
-        val surface = 1.0 - (1.0 - frameAlpha / 255.0) * (1.0 - backingAlpha / 255.0)
-        val dark = luminance(mix(0xff000000.toInt(), fill, surface))
-        val light = luminance(mix(0xffffffff.toInt(), fill, surface))
+    fun readable(preferred: Int, anchor: Int, fill: Int, frameLow: Int = fill, frameHigh: Int = fill): Int {
+        // Every palette's gradient is monotonic per RGB component. The two
+        // endpoints over the extreme wallpapers bound all possible backings.
+        fun surface(wall: Int, frame: Int) = luminance(mix(
+            mix(wall, frame, frameAlpha / 255.0), fill, backingAlpha / 255.0))
+        val dark = min(surface(0xff000000.toInt(), frameLow), surface(0xff000000.toInt(), frameHigh))
+        val light = max(surface(0xffffffff.toInt(), frameLow), surface(0xffffffff.toInt(), frameHigh))
         for (i in 0..16) {
             val ink = mix(preferred, anchor, i / 16.0)
             val y = luminance(ink)
@@ -53,9 +56,11 @@ internal data class WidgetInk(val frameAlpha: Int, val backingAlpha: Int) {
  * The snapshot carries fallback settings for migrations and cold starts. */
 internal data class WidgetDisplayPrefs(val transparency: Double, val showOverdue: Boolean, val theme: String? = null) {
     companion object {
-        fun read(saved: String?, snapshot: String?): WidgetDisplayPrefs {
+        fun read(saved: String?, snapshot: String?): WidgetDisplayPrefs =
+            fromDocument(saved, WidgetDaySnapshot.document(snapshot))
+
+        fun fromDocument(saved: String?, dto: JSONObject?): WidgetDisplayPrefs {
             val settings = saved?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val dto = snapshot?.let { runCatching { JSONObject(it) }.getOrNull() }
             fun number(json: JSONObject?, key: String) =
                 (json?.opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() }
             val t = number(settings, "widgetTransparency") ?: number(dto, "transparency") ?: 0.62

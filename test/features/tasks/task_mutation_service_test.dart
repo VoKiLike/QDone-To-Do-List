@@ -11,6 +11,92 @@ import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart';
 
 void main() {
+  test(
+    'widget publishes committed state before reconciling; duplicate has no effects',
+    () async {
+      final repository = _MemoryTaskRepository([_task(id: 'widget-day')]);
+      final scheduler = _FakeScheduler();
+      final service = _service(repository, scheduler);
+      final original = repository.tasks.single;
+      final observed = <bool>[];
+      Future<void> redraw() async {
+        expect(scheduler.reconciliations, observed.length);
+        observed.add(repository.tasks.single.isCompleted);
+      }
+
+      await service.complete(
+        original,
+        awaitReminders: true,
+        onCommitted: redraw,
+      );
+      await service.complete(
+        original,
+        awaitReminders: true,
+        onCommitted: redraw,
+      );
+      await service.restore(
+        repository.tasks.single,
+        awaitReminders: true,
+        onCommitted: redraw,
+      );
+      expect(observed, [true, false]);
+      expect(scheduler.reconciliations, 2);
+    },
+  );
+
+  test(
+    'a failed launcher redraw does not skip alarm repair or revert the DB',
+    () async {
+      final repository = _MemoryTaskRepository([
+        _task(id: 'widget-host-failed'),
+      ]);
+      final scheduler = _FakeScheduler();
+      await expectLater(
+        _service(repository, scheduler).complete(
+          repository.tasks.single,
+          awaitReminders: true,
+          onCommitted: () async => throw StateError('unavailable launcher'),
+        ),
+        throwsStateError,
+      );
+      expect(repository.tasks.single.isCompleted, true);
+      expect(scheduler.reconciliations, 1);
+    },
+  );
+
+  test(
+    'widget refuses a projected recurrence and a now-archived restore',
+    () async {
+      final task = _task(
+        id: 'widget-day',
+        recurrenceRule: const RecurrenceRule(
+          type: RecurrenceType.daily,
+          isEnabled: true,
+        ),
+      );
+      final repo = _MemoryTaskRepository([task]);
+      final scheduler = _FakeScheduler();
+      final service = _service(repo, scheduler);
+      final advertised = task.copyWith(
+        dueDate: task.dueDate.add(const Duration(days: 1)),
+      );
+      expect(
+        await service.complete(advertised, currentOccurrenceOnly: true),
+        isNull,
+      );
+      final shown = task.copyWith(
+        status: TaskStatus.completed,
+        completedAt: DateTime(2026, 5, 10, 9),
+      );
+      await repo.upsert(
+        shown.copyWith(isArchived: true, status: TaskStatus.archived),
+      );
+      await service.restore(shown, currentOccurrenceOnly: true);
+      expect(repo.tasks.single.isArchived, true);
+      expect(scheduler.reconciliations, 0);
+    },
+  );
+
   test('reschedule restores archived task to active tracking', () async {
     final repository = _MemoryTaskRepository(<Task>[
       _task(

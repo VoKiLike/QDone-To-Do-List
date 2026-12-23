@@ -84,8 +84,8 @@ for theme in ("light","graphite","turquoise","indigo"):
           for k in ("state_pressed", "state_focused")), f"{theme}: both icon states are required")
     for actionName in ("launch", "settings"):
         glyph = documents[res/"drawable"/f"qdone_widget_{theme}_{actionName}.xml"]
-        check(glyph.tag == "layer-list" and len(glyph.findall(".//path")) == 2,
-              f"{theme}/{actionName}: expected only edge and face")
+        check(glyph.tag == "layer-list" and len(glyph.findall(".//path")) == 3,
+              f"{theme}/{actionName}: expected glyph edge, face, and glyph-only release feedback")
         check(f"R.drawable.qdone_widget_{theme}_{actionName}" in kt,
               f"{theme}/{actionName}: icon is not mapped by the provider")
     checker = documents[res/"drawable"/f"qdone_widget_{theme}_check_feedback.xml"]
@@ -94,8 +94,8 @@ for theme in ("light","graphite","turquoise","indigo"):
 for mark in ("inverse", "accent", "winter", "cube_black", "cube_white"):
     check(("drawable","qdone_widget_mark_"+mark) in all_res,
           f"{mark}: visible widget identity missing")
-check("R.drawable.qdone_material_check_box_outline_blank" in kt and
-      "R.drawable.qdone_material_check_box " in kt, "both visible checkbox states required")
+check("R.drawable.qdone_widget_check_ready" in kt and
+      "R.drawable.qdone_widget_check_checked " in kt, "both visible checkbox states required")
 service = next((i for i in manifest.findall("./application/service")
                 if i.get(a+"name", "").endswith("QDoneWidgetRowsService")), None)
 check(service is not None and service.get(a+"permission") == "android.permission.BIND_REMOTEVIEWS"

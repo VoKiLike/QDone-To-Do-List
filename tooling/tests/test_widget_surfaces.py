@@ -77,7 +77,13 @@ class SurfaceContracts(TestCase):
             for name in ("launch","settings"):
                 glyph = ET.parse(RES/"drawable"/f"qdone_widget_{theme}_{name}.xml").getroot()
                 paths = glyph.findall(".//path")
-                self.assertEqual(len(paths), 2)
+                self.assertEqual(len(paths), 3)
+                # The glyph, never a button-shaped wrapper, holds its own release glow.
+                self.assertLess(float(attr(paths[0], "strokeWidth")), 1.0)
+                selector = glyph.find(".//selector")
+                self.assertGreaterEqual(int(attr(selector, "exitFadeDuration")), 180)
+                self.assertEqual(attr(selector[0], "state_pressed"), "true")
+                self.assertEqual(attr(selector[-1], "drawable"), "@android:color/transparent")
                 self.assertEqual({attr(path, "pathData") for path in paths},
                                  {f"@string/widget_material_{name}_path"})
                 self.assertEqual(glyph.findall(".//vector")[1].get(A+"tint"),
@@ -89,6 +95,21 @@ class SurfaceContracts(TestCase):
                     # For ANY resulting wallpaper+widget luminance at ANY slider
                     # position, either the face or its edge reaches at least sqrt(9)=3:1.
                     self.assertGreaterEqual(ratio, 9.0, (theme,name,c.attrib,ratio))
+    def test_theme_frame_and_text_backing_are_separate_native_resources(self):
+        palette = {e.get("name"): e.text.strip() for e in ET.parse(
+            RES/"values/qdone_widget_surface_colors.xml").getroot()}
+        for name in ("light","graphite","indigo","turquoise"):
+            frame = ET.parse(RES/"drawable"/f"qdone_widget_{name}_frame.xml").getroot()
+            gradient = frame.find("gradient")
+            for attrname, key in (("startColor", "gradient_low"),("endColor", "gradient_high")):
+                self.assertEqual(attr(gradient, attrname), f"@color/widget_{name}_{key}")
+                self.assertIn(f"widget_{name}_{key}",palette)
+            self.assertIn(f"widget_{name}_ink_surface",palette)
+        start = palette["widget_indigo_gradient_low"].lstrip("#")
+        red, green, blue = (int(start[i:i+2],16) for i in (0,2,4))
+        self.assertGreater(blue - green, 95)
+        self.assertGreater(red - green, 20)
+
     def test_artwork_does_not_fill_empty_launcher_space(self):
         tree = layout("qdone_widget")
         surface = by_id(tree, "widget_surface")
@@ -122,6 +143,23 @@ class SurfaceContracts(TestCase):
             key = attr(n, "name").split(".Launcher")[-1]
             self.assertTrue((project/"assets/images/launcher"/(expected[key]+".png")).is_file())
 
+    def test_soft_completion_shares_outline_but_not_checkbox_area_or_semantics(self):
+        for state in ("ready", "checked"):
+            res = ET.parse(RES/"drawable"/f"qdone_widget_check_{state}.xml").getroot()
+            outline = res.find("path")
+            self.assertEqual(attr(outline, "pathData"), "@string/widget_check_shoulder")
+            self.assertLess(float(attr(outline, "strokeWidth")), 1.5)
+            self.assertLess(float(attr(outline, "fillAlpha")), .2)
+            glyph = res.find("group/path")
+            if state == "ready":
+                self.assertIsNone(glyph)
+            else:
+                self.assertEqual(attr(glyph, "pathData"), "@string/widget_material_done_round_path")
+        for stem in ("qdone_widget_row", "qdone_widget_row_compact", "qdone_widget_row_table"):
+            row = layout(stem)
+            toggle = by_id(row, "widget_task_done")
+            self.assertEqual(attr(toggle, "layout_height"), "48dp")
+            self.assertEqual(attr(toggle, "padding"), "13dp")
     def test_equal_hit_targets(self):
         tree = layout("qdone_widget")
         for name in ("widget_open_menu","widget_launch"):

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget chassis keeps the selected theme hue even over dark wallpaper. -->
+<resources>
+    <color name="widget_light_ink_surface">#FCFCFB</color>
+    <color name="widget_light_gradient_low">#E7E7E5</color>
+    <color name="widget_light_gradient_high">#FCFCFB</color>
+    <color name="widget_graphite_ink_surface">#10182B</color>
+    <color name="widget_graphite_gradient_low">#10182B</color>
+    <color name="widget_graphite_gradient_high">#1D2A46</color>
+    <color name="widget_indigo_ink_surface">#2A2047</color>
+    <color name="widget_indigo_gradient_low">#4C2AA5</color>
+    <color name="widget_indigo_gradient_high">#754FDC</color>
+    <color name="widget_turquoise_ink_surface">#102A33</color>
+    <color name="widget_turquoise_gradient_low">#075467</color>
+    <color name="widget_turquoise_gradient_high">#147E8E</color>
+</resources>

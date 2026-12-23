@@ -17,6 +17,7 @@ import 'package:qdone/core/constants/app_constants.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_theme.dart';
 import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
+import 'package:qdone/features/home_widget/data/widget_commit_signal.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/startup/presentation/qdone_startup_gate.dart';
@@ -38,6 +39,9 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   DateTime? _lastExternalReloadAt;
   Timer? _midnightRefresh;
   final _widgetCheckpoint = WidgetSyncCheckpoint();
+  WidgetCommitSignal? _widgetCommits;
+  bool _externalWidgetChange = false;
+  bool _readingWidgetCommit = false;
   bool _homeWidgetSyncQueued = false;
   bool _startupReleased = false;
   bool _checkedForegroundAccess = false;
@@ -47,6 +51,17 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _widgetCommits = WidgetCommitSignal()
+        ..listen(() {
+          _externalWidgetChange = true;
+          _widgetCheckpoint.invalidate();
+          if (WidgetsBinding.instance.lifecycleState ==
+              AppLifecycleState.resumed) {
+            unawaited(_consumeWidgetCommit());
+          }
+        });
+    }
     _scheduleMidnight();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(
@@ -61,6 +76,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
   @override
   void dispose() {
     _midnightRefresh?.cancel();
+    _widgetCommits?.close();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -70,7 +86,9 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
     if (state == AppLifecycleState.resumed) {
       _scheduleMidnight();
       _checkForegroundNotificationAccess();
-      unawaited(_reloadExternalState());
+      unawaited(
+        _externalWidgetChange ? _consumeWidgetCommit() : _reloadExternalState(),
+      );
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _midnightRefresh?.cancel();
@@ -201,6 +219,22 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
         }
       }),
     );
+  }
+
+  Future<void> _consumeWidgetCommit() async {
+    if (_readingWidgetCommit || !mounted) return;
+    _readingWidgetCommit = true;
+    try {
+      while (mounted && _externalWidgetChange) {
+        _externalWidgetChange = false;
+        // The background callback already owns the post-commit alarm repair.
+        await ref
+            .read(tasksControllerProvider.notifier)
+            .reloadExternal(reconcileAlarms: false);
+      }
+    } finally {
+      _readingWidgetCommit = false;
+    }
   }
 
   Future<void> _reloadExternalState() async {
