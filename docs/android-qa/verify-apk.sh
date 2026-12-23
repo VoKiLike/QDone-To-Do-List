@@ -12,6 +12,6 @@ command -v "$APKSIGNER" >/dev/null
 unzip -tq "$apk"
 "$APKSIGNER" verify --verbose --print-certs "$apk"
 python3 "$here/inspect-apk.py" "$apk" \
-  --expect-id com.volkoweb.qdone.preview.v3 --expect-name 0.6.0-preview.9 --expect-code 2065 \
+  --expect-id com.volkoweb.qdone.preview.v3 --expect-name 0.6.0-preview.10 --expect-code 2066 \
   --expect-abis "$expected_abis" --require-aot
 sha256sum "$apk"
