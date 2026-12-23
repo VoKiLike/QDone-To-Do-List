@@ -1,5 +1,4 @@
 import '../support/painted_transition.dart';
-import 'dart:math' as math;
 import 'dart:ui' as ui show Tristate, ImageByteFormat;
 import 'package:flutter/rendering.dart';
 
@@ -97,7 +96,7 @@ void main() {
           expect(find.byTooltip('Календарь'), findsOneWidget);
           expect(
             tester.getSize(find.byKey(const ValueKey('frost-active-lens'))),
-            const Size(42, 32),
+            const Size(38, 30),
           );
           expect(rect.width, greaterThan(42));
           final activeCentre = tester.getCenter(
@@ -145,6 +144,8 @@ void main() {
             ui.Tristate.isTrue,
           );
           if (style == DockStyle.liquid) {
+            // The restored wave traverses in 600 ms, independently of page paint.
+            await tester.pump(const Duration(milliseconds: 200));
             final renderClip = tester.widget<ClipPath>(
               find.byKey(const ValueKey('wave-dock-surface')),
             );
@@ -152,23 +153,25 @@ void main() {
             final bounds = curve.getBounds();
             expect(bounds.left, greaterThanOrEqualTo(-.01));
             expect(bounds.right, lessThanOrEqualTo(320.01));
-            // Four identical seats including both endpoints. A 58dp orb is
-            // raised 4dp above the rim; the radial gap stays 4dp, even when
-            // large text makes the surface taller.
+            // Original symmetric two-cubic well, not Preview 9's circular seat.
+            // End cells must fit the viewport and leave room below the 58dp orb.
             final ball = tester.getRect(find.byType(ClipOval).last);
             final top = tester
                 .getRect(find.byKey(const ValueKey('wave-dock-surface')))
                 .top;
-            final pole = Offset(ball.center.dx, ball.center.dy - top);
-            expect(pole.dy, closeTo(-4, .01));
-            for (final a in [.55, .90, math.pi / 2, 2.25, 2.58]) {
-              final dir = Offset(math.cos(a), math.sin(a));
-              expect(
-                curve.contains(pole + dir * (ball.width / 2 + 3)),
-                isFalse,
-              );
-              expect(curve.contains(pole + dir * (ball.width / 2 + 5)), isTrue);
-            }
+            expect(ball.center.dy - top, closeTo(-4, .01));
+            expect(
+              curve.contains(Offset(ball.center.dx, 72 * .55 - .5)),
+              isFalse,
+            );
+            expect(
+              curve.contains(Offset(ball.center.dx, 72 * .55 + .5)),
+              isTrue,
+            );
+            expect(
+              curve.contains(Offset(ball.center.dx, ball.bottom - top)),
+              isFalse,
+            );
           }
         }
         expect(tester.takeException(), isNull);
@@ -176,7 +179,7 @@ void main() {
     );
   }
 
-  testWidgets('Frost finishes its continuous 40dp shoulder above the buttons', (
+  testWidgets('Frost finishes its continuous 48dp shoulder above the buttons', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
@@ -203,8 +206,8 @@ void main() {
         .top
         .round();
     final target = tester.getRect(find.bySemanticsLabel('Задачи'));
-    expect(rim, 640 - 24 - 60 - 32); // actual top of painted glass.
-    expect(target.top, rim + 40);
+    expect(rim, 640 - 24 - 60 - 40); // actual top of painted glass.
+    expect(target.top, rim + 48);
     expect(target.bottom, 640 - 24 - 2);
     expect(
       find.descendant(
@@ -224,7 +227,7 @@ void main() {
         ))!;
         int red(int x, int y) => bytes.getUint8(4 * (image.width * y + x));
         return [
-          for (var y = rim - 2; y <= rim + 42; y++)
+          for (var y = rim - 2; y <= rim + 50; y++)
             (red(2, y) - red(6, y)).abs(),
         ];
       } finally {
@@ -240,7 +243,7 @@ void main() {
         reason: 'visible sharpness discontinuity at row ${i - 2}: $contrasts',
       );
     }
-    expect(contrasts[22], inInclusiveRange(80, 190));
+    expect(contrasts[26], inInclusiveRange(80, 190));
   });
 
   testWidgets('Frost uses the actual palette in Classic and Modern', (
@@ -270,7 +273,7 @@ void main() {
           theme.extension<QDoneThemeTokens>()!.navBar.withValues(alpha: .82),
         );
         expect(layer.sigma, 6);
-        expect(layer.feather, 40);
+        expect(layer.feather, 48);
         expect(
           tester.getTopLeft(find.bySemanticsLabel('Задачи')).dy -
               tester.getTopLeft(glass).dy,
@@ -347,7 +350,7 @@ void main() {
         findsNothing,
       );
       expect(tester.getRect(button), initial);
-      expect(initial.top - tester.getTopLeft(panel).dy, m == 1 ? 40 : 8);
+      expect(initial.top - tester.getTopLeft(panel).dy, m == 1 ? 48 : 8);
     }
   });
 
@@ -395,6 +398,36 @@ void main() {
       expect(find.text('page:tasks'), findsOneWidget);
     },
   );
+
+  testWidgets('Wave submerges and trades glyph before resurfacing at 600 ms', (
+    t,
+  ) async {
+    final router = _router();
+    addTearDown(router.dispose);
+    await t.pumpWidget(MaterialApp.router(routerConfig: router));
+    await t.pumpRouteFrames();
+    Finder glyph(IconData icon) =>
+        find.descendant(of: find.byType(ClipOval), matching: find.byIcon(icon));
+    double alpha() => t
+        .widget<Opacity>(find.byKey(const ValueKey('wave-orb-opacity')))
+        .opacity;
+    final start = t.getCenter(glyph(Icons.check_circle_rounded));
+    await t.tap(find.text('Меню'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 60));
+    expect(alpha(), inExclusiveRange(0, 1));
+    expect(
+      t.getCenter(glyph(Icons.check_circle_rounded)).dy,
+      greaterThan(start.dy + 3),
+    );
+    await t.pump(const Duration(milliseconds: 260));
+    expect(glyph(Icons.tune_rounded), findsOneWidget);
+    expect(alpha(), lessThan(1));
+    await t.pump(const Duration(milliseconds: 280));
+    expect(alpha(), closeTo(1, .001));
+    expect(t.getCenter(glyph(Icons.tune_rounded)).dy, closeTo(start.dy, .01));
+    expect(router.state.uri.path, '/menu');
+  });
 
   testWidgets('side panel replaces dock without replacing an open branch', (
     tester,

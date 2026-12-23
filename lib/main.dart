@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:qdone/app/app_providers.dart';
+import 'package:qdone/app/app_router.dart';
 import 'package:qdone/app/qdone_app.dart';
 import 'package:qdone/core/notifications/notification_background_worker.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
@@ -108,13 +109,20 @@ Future<void> main() async {
     FlutterLocalNotificationsPlugin(),
   );
 
+  // SharedPreferences has already loaded. Resolve only the normal launcher
+  // fallback before mounting the router; never replay it on resume.
+  final settingsRepository = LocalSettingsRepository(
+    SettingsLocalDataSource(preferences),
+  );
+  final startupSettings = await settingsRepository.read();
   runApp(
     ProviderScope(
       overrides: <Override>[
         sharedPreferencesProvider.overrideWithValue(preferences),
+        settingsRepositoryProvider.overrideWithValue(settingsRepository),
         notificationServiceProvider.overrideWithValue(notificationService),
       ],
-      child: const QDoneApp(),
+      child: QDoneApp(router: createAppRouter(startupSettings.startupPage)),
     ),
   );
 

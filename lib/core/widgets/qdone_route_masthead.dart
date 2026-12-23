@@ -93,7 +93,7 @@ class _RouteMastheadState extends State<QDoneRouteMasthead> {
                   sampleBackdrop: scrolled,
                   key: const ValueKey('route-masthead-feather'),
                   edge: AxisDirection.down,
-                  feather: 40,
+                  feather: 52,
                   tint: canvas.withValues(alpha: scrolled ? .84 : .22),
                 ),
               ),
@@ -145,7 +145,7 @@ class _MastheadLayout extends MultiChildLayoutDelegate {
         width: size.width,
       ).copyWith(maxHeight: size.height),
     ).height;
-    layoutChild(_Part.glass, BoxConstraints.tight(Size(size.width, h + 26)));
+    layoutChild(_Part.glass, BoxConstraints.tight(Size(size.width, h + 36)));
     layoutChild(_Part.content, _ViewportConstraints(size, h));
     for (final part in _Part.values) {
       positionChild(part, Offset.zero);

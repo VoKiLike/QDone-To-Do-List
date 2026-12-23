@@ -1,5 +1,6 @@
 import 'package:qdone/features/onboarding/presentation/qdone_tour.dart';
 import 'dart:async';
+import 'package:go_router/go_router.dart';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
@@ -23,7 +24,9 @@ import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.d
 import 'package:qdone/features/tasks/presentation/widgets/task_completion_banner.dart';
 
 class QDoneApp extends ConsumerStatefulWidget {
-  const QDoneApp({super.key});
+  const QDoneApp({super.key, this.router});
+
+  final GoRouter? router;
 
   @override
   ConsumerState<QDoneApp> createState() => _QDoneAppState();
@@ -137,7 +140,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
         GlobalCupertinoLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
       ],
-      routerConfig: appRouter,
+      routerConfig: widget.router ?? appRouter,
       builder: (context, child) {
         return QDoneSystemBars(
           child: PaletteRipple(
@@ -145,7 +148,7 @@ class _QDoneAppState extends ConsumerState<QDoneApp>
               onReleased: _handleStartupReleased,
               child: TaskCompletionBannerHost(
                 child: QDoneTourHost(
-                  router: appRouter,
+                  router: widget.router ?? appRouter,
                   child: child ?? const SizedBox.shrink(),
                 ),
               ),

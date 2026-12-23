@@ -557,7 +557,7 @@ class _SidePanelState extends State<_SidePanel> {
     widget.onClose(index);
   }
 
-  static const _feather = 48.0;
+  static const _feather = 60.0;
 
   @override
   Widget build(BuildContext context) {
@@ -688,7 +688,7 @@ class _PanelKey extends StatelessWidget {
         : 0.0;
     final rim = highContrast
         ? t.foreground.withValues(alpha: framed ? .80 : 0)
-        : t.primary.withValues(alpha: selected ? .12 : (primary ? .21 : 0));
+        : t.primary.withValues(alpha: selected ? .075 : (primary ? .17 : 0));
     final film = ShapeDecoration(
       shape: shape.copyWith(
         side: BorderSide(color: rim, width: highContrast ? 1.25 : .8),

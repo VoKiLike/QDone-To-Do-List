@@ -217,13 +217,13 @@ class _HomeMasthead extends SliverPersistentHeaderDelegate {
             // Extend only the paint, not the sliver or its hit target. The
             // fade starts below the text instead of revealing two competing
             // labels at the pinned title's baseline.
-            bottom: -28,
+            bottom: -36,
             child: IgnorePointer(
               key: const ValueKey('home-masthead-frost'),
               child: QDoneFeatheredGlass(
                 key: const ValueKey('home-masthead-feather'),
                 edge: AxisDirection.down,
-                feather: 40,
+                feather: 52,
                 tint: canvas.withValues(alpha: .84),
               ),
             ),
