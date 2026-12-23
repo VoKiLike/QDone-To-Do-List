@@ -3,9 +3,8 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:qdone/core/theme/qdone_appearance.dart';
-import 'package:qdone/core/widgets/neon_controls.dart';
-import 'package:qdone/core/widgets/qdone_action_key.dart';
+import 'package:qdone/core/theme/app_fonts.dart';
+import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
 import 'package:qdone/features/startup/domain/startup_composition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
@@ -186,22 +185,7 @@ class _QDoneStartupSurfaceState extends State<QDoneStartupSurface> {
                         alignment: Alignment.bottomRight,
                         child: Padding(
                           padding: const EdgeInsets.all(16),
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: context.isClassicQDone
-                                ? NeonActionButton(
-                                    onPressed: _endPhoto,
-                                    style: NeonControlStyle.primary,
-                                    icon: const Icon(Icons.skip_next_rounded),
-                                    label: const Text('Пропустить'),
-                                  )
-                                : QDoneActionKey(
-                                    label: 'Пропустить',
-                                    icon: Icons.skip_next_rounded,
-                                    primary: true,
-                                    onPressed: _endPhoto,
-                                  ),
-                          ),
+                          child: _PhotoSkip(onPressed: _endPhoto),
                         ),
                       ),
                     ),
@@ -212,6 +196,59 @@ class _QDoneStartupSurfaceState extends State<QDoneStartupSurface> {
       ],
     );
   }
+}
+
+/// Keep the photo in focus. Only the small caption is painted, while the
+/// transparent 48 dp target around it stays accessible by touch or keyboard.
+class _PhotoSkip extends StatelessWidget {
+  const _PhotoSkip({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Пропустить',
+    onTap: onPressed,
+    excludeSemantics: true,
+    child: QDoneTapFeedback(
+      key: const ValueKey('startup-skip-target'),
+      onTap: onPressed,
+      borderRadius: BorderRadius.circular(9),
+      focusColor: Colors.white,
+      builder: (context, pressed) => ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: AnimatedContainer(
+            key: const ValueKey('startup-skip-caption'),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 100),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: pressed || MediaQuery.highContrastOf(context)
+                  ? const Color(0xE518191B)
+                  : startupCaptionBacking,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'Пропустить',
+              style: TextStyle(
+                inherit: false,
+                fontFamily: AppFonts.text,
+                fontSize: 13,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                decoration: TextDecoration.none,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 void _trace(String name) {

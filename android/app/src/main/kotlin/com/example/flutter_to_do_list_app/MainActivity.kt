@@ -93,6 +93,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        QDoneAbout.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
         configureWidgetHost(flutterEngine)
         QDoneNotificationSettings.bind(this, flutterEngine.dartExecutor.binaryMessenger)
