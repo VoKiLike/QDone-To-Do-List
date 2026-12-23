@@ -38,7 +38,10 @@ void main() {
       await t.tap(button);
       await t.pump();
       expect((taps, vibrations), (1, 1));
+      // First finish the entry cue and release timer, then the separate
+      // 150 ms press-scale recovery that starts on this rendered frame.
       await t.pump(const Duration(milliseconds: 321));
+      await t.pump(const Duration(milliseconds: 151));
       final end = t.getCenter(glyph);
       expect(end.dx, greaterThan(begin.dx));
       expect(t.getRect(button), rect);

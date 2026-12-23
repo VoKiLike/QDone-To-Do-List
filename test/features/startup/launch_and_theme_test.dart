@@ -185,6 +185,7 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         await Scrollable.ensureVisible(tester.element(about), alignment: .5);
+        await tester.pump();
         await tester.tap(about);
         await _settle(tester);
         expect(find.text('qbixteam.ru'), findsOneWidget);
