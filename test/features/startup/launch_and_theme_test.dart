@@ -18,6 +18,7 @@ import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:qdone/features/startup/presentation/startup_artwork.dart';
 import 'package:qdone/features/settings/data/startup_background_repository.dart';
+import 'package:qdone/features/settings/data/settings_local_data_source.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,82 @@ void main() {
       final font = FontLoader(name)..addFont(rootBundle.load(path));
       await font.load();
     }
+  });
+  testWidgets('choose launch page, restart, and honor explicit widget intent', (
+    tester,
+  ) async {
+    final prefs = await _prefs();
+    final initial = UserSettings.fromJson({});
+    expect(initial.startupPage, StartupPage.tasks);
+    expect(
+      UserSettings.fromJson({'startupPage': 'menu'}).startupPage,
+      StartupPage.tasks,
+    );
+
+    Future<void> run(
+      String explicit,
+      Future<void> Function(WidgetTester, String Function()) testBody,
+    ) async {
+      tester.platformDispatcher.defaultRouteNameTestValue = explicit;
+      final restored = await SettingsLocalDataSource(prefs).readSettings();
+      final router = createAppRouter(restored.startupPage);
+      final container = _container(prefs);
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: QDoneApp(router: router),
+          ),
+        );
+        await _settle(tester);
+        await testBody(tester, () => router.state.uri.path);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        router.dispose();
+        container.dispose();
+      }
+    }
+
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    await run('/menu/customization', (t, route) async {
+      final assistant = find.byKey(const ValueKey('startup-page-assistant'));
+      await t.scrollUntilVisible(
+        assistant,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.ensureVisible(assistant);
+      await t.tap(assistant);
+      await _settle(t);
+      expect(
+        route(),
+        '/menu/customization',
+        reason: 'setting never redirects current page',
+      );
+      expect(find.byKey(const ValueKey('startup-page-menu')), findsNothing);
+      expect(
+        (await SettingsLocalDataSource(prefs).readSettings()).startupPage,
+        StartupPage.assistant,
+      );
+    });
+    await run('/', (_, path) async => expect(path(), '/assistant'));
+    await run(
+      'qdone://widget',
+      (_, path) async => expect(path(), '/menu/widget'),
+    );
+    await run('qdone://home', (_, path) async => expect(path(), '/tasks'));
+    await run('qdone://task/preview-1', (_, path) async {
+      expect(path(), '/focus/preview-1');
+      expect(find.text('Подготовить макет'), findsWidgets);
+    });
+    // Landing choice may not swallow OS links: this only exercises the routing
+    // boundary, not a notification delivery or a real system launch.
+    await run(
+      '/menu/reminders',
+      (_, path) async => expect(path(), '/menu/reminders'),
+    );
+    expect(tester.takeException(), isNull);
   });
   testWidgets(
     'open QDone, select four themes in Settings, return to Tasks; optional screenshots',
@@ -479,6 +556,8 @@ class _DemoTasks extends Fake implements TaskRepository {
     int limit = 50,
     int offset = 0,
   }) async => [];
+  @override
+  Future<Task?> getById(String id) async => id == sample.id ? sample : null;
   @override
   Future<List<Task>> readForDay(DateTime day) async => [sample];
   @override

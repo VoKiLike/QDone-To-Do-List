@@ -13,7 +13,7 @@ import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
 
 // Extend only the frosted surface into the page. The 60dp controls stay
 // anchored above the system inset, with the ramp finished by their hitboxes.
-const double _frostRise = 32;
+const double _frostRise = 40;
 const double _frostFeather = _frostRise + 8;
 const double _navBarHeight = 72;
 const double _navTotalHeight = 116;
@@ -185,8 +185,9 @@ class _CurvedLiquidNavigationBar extends StatefulWidget {
 class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animationController;
-  late double _pos;
-  late int _endingIndex;
+  late double _pos, _startingPos;
+  late int _endingIndex, _visibleIndex;
+  double _hide = 0, _startingHide = 0;
   bool _reduceMotion = false;
 
   int get _length => widget.items.length;
@@ -194,8 +195,8 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
   @override
   void initState() {
     super.initState();
-    _pos = widget.index / _length;
-    _endingIndex = widget.index;
+    _pos = _startingPos = widget.index / _length;
+    _endingIndex = _visibleIndex = widget.index;
     _animationController = AnimationController(vsync: this, value: _pos)
       ..addListener(_syncAnimationState);
   }
@@ -224,29 +225,49 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
   }
 
   void _syncAnimationState() {
-    setState(() => _pos = _animationController.value);
+    final next = _animationController.value;
+    final travel = _endingIndex / _length - _startingPos;
+    final t = travel.abs() <= _positionTolerance
+        ? 1.0
+        : ((next - _startingPos) / travel).clamp(0.0, 1.0).toDouble();
+    setState(() {
+      _pos = next;
+      // Original v0.5.12: the old orb sinks, its glyph is exchanged unseen
+      // at mid-travel, and the new orb surfaces. Retarget from this very
+      // frame rather than blocking a fast second tap for 600 ms.
+      _hide = t < .5
+          ? _startingHide + (1 - _startingHide) * 2 * t
+          : 2 * (1 - t);
+      if (t >= .5) _visibleIndex = _endingIndex;
+    });
   }
 
   void _animateToIndex(int index) {
     final newPosition = index / _length;
-    final distance = (newPosition - _pos).abs();
+    _startingPos = _pos;
+    _startingHide = _hide;
     _endingIndex = index;
-    if (_reduceMotion || distance <= _positionTolerance) {
+    if (_reduceMotion || (newPosition - _pos).abs() <= _positionTolerance) {
+      _startingPos = newPosition;
+      _startingHide = _hide = 0;
+      _visibleIndex = index;
       _animationController.value = newPosition;
       return;
     }
     _animationController.animateTo(
       newPosition,
-      duration: Duration(
-        milliseconds: (distance * _length * 240).round().clamp(100, 320),
-      ),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeOut,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final textDirection = Directionality.of(context);
+    final bottomFactor = switch (Theme.of(context).platform) {
+      TargetPlatform.iOS || TargetPlatform.macOS => .45,
+      _ => .55,
+    };
     final labelHeight = MediaQuery.textScalerOf(
       context,
     ).scale(11).clamp(_defaultLabelHeight, double.infinity);
@@ -288,7 +309,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                     startingLoc: _pos,
                     itemsLength: _length,
                     textDirection: textDirection,
-                    shoulders: !widget.isLight,
+                    bottomFactor: bottomFactor,
                     borderColor: borderColor,
                   ),
                   child: ClipPath(
@@ -297,7 +318,7 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                       startingLoc: _pos,
                       itemsLength: _length,
                       textDirection: textDirection,
-                      shoulders: !widget.isLight,
+                      bottomFactor: bottomFactor,
                     ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -317,13 +338,38 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                 ),
               ),
               Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _navBarHeight + extraHeight,
+                child: Row(
+                  children: <Widget>[
+                    for (var index = 0; index < widget.items.length; index++)
+                      _CurvedLiquidNavItemWidget(
+                        onTap: widget.onTap,
+                        selected: index == widget.index,
+                        distance: (_pos * _length - index)
+                            .abs()
+                            .clamp(0.0, 1.0)
+                            .toDouble(),
+                        labelHeight: labelHeight,
+                        index: index,
+                        icon: widget.items[index].icon,
+                        label: widget.items[index].label,
+                        iconColor: inactiveColor,
+                        labelStyle: labelStyle,
+                      ),
+                  ],
+                ),
+              ),
+              Positioned(
                 // Position the bubble where it is painted: a Transform inside
                 // an offscreen box would leave its raised half untappable.
                 bottom:
                     _navBarHeight +
                     extraHeight -
-                    _WaveSeat.radius(maxWidth / _length) +
-                    _WaveSeat.rise,
+                    _orbRadius(maxWidth / _length) +
+                    4,
                 left: textDirection == TextDirection.rtl
                     ? null
                     : _pos * maxWidth,
@@ -341,36 +387,23 @@ class _CurvedLiquidNavigationBarState extends State<_CurvedLiquidNavigationBar>
                       child: ExcludeFocus(
                         child: GestureDetector(
                           onTap: () => widget.onTap(widget.index),
-                          child: _FloatingLiquidButton(
-                            icon: widget.items[widget.index].icon,
-                            isLight: widget.isLight,
-                            radius: _WaveSeat.radius(maxWidth / _length),
+                          child: Transform.translate(
+                            key: const ValueKey('wave-orb-travel'),
+                            offset: Offset(0, _hide * 80),
+                            child: Opacity(
+                              key: const ValueKey('wave-orb-opacity'),
+                              opacity: 1 - _hide,
+                              child: _FloatingLiquidButton(
+                                icon: widget.items[_visibleIndex].icon,
+                                isLight: widget.isLight,
+                                radius: _orbRadius(maxWidth / _length),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: _navBarHeight + extraHeight,
-                child: Row(
-                  children: <Widget>[
-                    for (var index = 0; index < widget.items.length; index++)
-                      _CurvedLiquidNavItemWidget(
-                        onTap: widget.onTap,
-                        selected: index == widget.index,
-                        labelHeight: labelHeight,
-                        index: index,
-                        icon: widget.items[index].icon,
-                        label: widget.items[index].label,
-                        iconColor: inactiveColor,
-                        labelStyle: labelStyle,
-                      ),
-                  ],
                 ),
               ),
             ],
@@ -425,6 +458,7 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
   const _CurvedLiquidNavItemWidget({
     required this.onTap,
     required this.selected,
+    required this.distance,
     required this.labelHeight,
     required this.index,
     required this.icon,
@@ -435,6 +469,7 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
 
   final ValueChanged<int> onTap;
   final bool selected;
+  final double distance;
   final double labelHeight;
   final int index;
   final IconData icon;
@@ -455,7 +490,7 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
             containedInkWell: true,
             radius: 25,
             // Wave keeps its travelling geometry as the selection cue, without
-            // a second ripple, squash or vertical dive on the user's finger.
+            // a second ripple or squash layered on the page transition.
             highlightColor: Colors.transparent,
             splashColor: Colors.transparent,
             splashFactory: NoSplash.splashFactory,
@@ -463,9 +498,15 @@ class _CurvedLiquidNavItemWidget extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: Center(
-                    child: selected
+                    child: distance <= _positionTolerance
                         ? null
-                        : Icon(icon, color: iconColor, size: 24),
+                        : Transform.translate(
+                            offset: Offset(0, (1 - distance) * 40),
+                            child: Opacity(
+                              opacity: distance,
+                              child: Icon(icon, color: iconColor, size: 24),
+                            ),
+                          ),
                   ),
                 ),
                 SizedBox(
@@ -495,13 +536,13 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
     required this.startingLoc,
     required this.itemsLength,
     required this.textDirection,
-    required this.shoulders,
+    required this.bottomFactor,
   });
 
   final double startingLoc;
   final int itemsLength;
   final TextDirection textDirection;
-  final bool shoulders;
+  final double bottomFactor;
 
   @override
   Path getClip(Size size) {
@@ -510,7 +551,7 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
       startingLoc: startingLoc,
       itemsLength: itemsLength,
       textDirection: textDirection,
-      shoulders: shoulders,
+      bottomFactor: bottomFactor,
     );
   }
 
@@ -519,7 +560,7 @@ class _CurvedLiquidNavClipper extends CustomClipper<Path> {
     return oldClipper.startingLoc != startingLoc ||
         oldClipper.itemsLength != itemsLength ||
         oldClipper.textDirection != textDirection ||
-        oldClipper.shoulders != shoulders;
+        oldClipper.bottomFactor != bottomFactor;
   }
 }
 
@@ -528,14 +569,14 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
     required this.startingLoc,
     required this.itemsLength,
     required this.textDirection,
-    required this.shoulders,
+    required this.bottomFactor,
     required this.borderColor,
   });
 
   final double startingLoc;
   final int itemsLength;
   final TextDirection textDirection;
-  final bool shoulders;
+  final double bottomFactor;
   final Color borderColor;
 
   @override
@@ -545,7 +586,7 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
       startingLoc: startingLoc,
       itemsLength: itemsLength,
       textDirection: textDirection,
-      shoulders: shoulders,
+      bottomFactor: bottomFactor,
     );
     final paint = Paint()
       ..color = borderColor
@@ -560,70 +601,48 @@ class _CurvedLiquidNavBorderPainter extends CustomPainter {
         oldDelegate.itemsLength != itemsLength ||
         oldDelegate.textDirection != textDirection ||
         oldDelegate.borderColor != borderColor ||
-        oldDelegate.shoulders != shoulders;
+        oldDelegate.bottomFactor != bottomFactor;
   }
 }
 
-abstract final class _WaveSeat {
-  static const rise = 4.0;
-  static const clearance = 4.0;
-  static double radius(double slot) =>
-      (slot / 2 - 8).clamp(1.0, 29.0).toDouble();
-}
+double _orbRadius(double slot) => (slot / 2 - 8).clamp(1.0, 29.0).toDouble();
 
 Path _buildCurvedNavPath({
   required Size size,
   required double startingLoc,
   required int itemsLength,
   required TextDirection textDirection,
-  required bool shoulders,
+  required double bottomFactor,
 }) {
-  final slotWidth = size.width / itemsLength;
-  // Size the cut-out to the actual cell, not a fraction of the full
-  // viewport: four tabs must also work in the first/last cell at 320 dp.
-  final centreFraction = startingLoc + .5 / itemsLength;
+  final fraction = startingLoc + .5 / itemsLength;
   final centre =
       size.width *
-      (textDirection == TextDirection.rtl
-          ? 1 - centreFraction
-          : centreFraction);
-  final r = _WaveSeat.radius(slotWidth) + _WaveSeat.clearance;
-  // Radius + clearance is shared with the actual raised orb, not a fraction
-  // of panel height (large text) or width (tablets). The shoulder join is
-  // tangent to the circular seat rather than a pointed cubic cusp.
-  const a = .36;
-  final tangentX = r * math.cos(a);
-  final tangentY = r * math.sin(a) - _WaveSeat.rise;
-  final tangentControl = tangentX + tangentY * math.tan(a);
-  final halfNotch = math.min(slotWidth / 2, tangentControl + 6);
-  final notchStart = centre - halfNotch;
-  final notchEnd = centre + halfNotch;
-  final left = shoulders ? (notchStart * .58).clamp(0, 14).toDouble() : 0.0;
-  final right = shoulders
-      ? ((size.width - notchEnd) * .58).clamp(0, 22).toDouble()
-      : 0.0;
+      (textDirection == TextDirection.rtl ? 1 - fraction : fraction);
+  // Same pair of cubics/control points as 0.5.12. Its three-cell dock used
+  // 20% viewport width for the well and 5% for each shoulder. Four adaptive
+  // cells require clipping the outer shoulder at the first/last viewport
+  // edge; large tablets must not turn the well into a screen-wide valley.
+  final w = math.min(size.width, 440.0);
+  final half = w * .10;
+  final shoulder = w * .05;
+  final left = centre - half, right = centre + half;
+  final base = math.min(size.height, _navBarHeight);
+  final y = base * bottomFactor;
   return Path()
-    ..moveTo(0, left)
-    ..quadraticBezierTo(0, 0, left, 0)
-    ..lineTo(notchStart, 0)
-    ..quadraticBezierTo(centre - tangentControl, 0, centre - tangentX, tangentY)
-    ..arcToPoint(
-      Offset(centre + tangentX, tangentY),
-      radius: Radius.circular(r),
-      clockwise: false,
-    )
-    ..quadraticBezierTo(centre + tangentControl, 0, notchEnd, 0)
-    ..lineTo(size.width - right, 0)
-    ..quadraticBezierTo(
-      size.width - right * .46,
+    ..moveTo(0, 0)
+    ..lineTo(math.max(0.0, left - shoulder), 0)
+    ..cubicTo(left + .4 * half, base * .05, left, y, centre, y)
+    ..cubicTo(
+      right,
+      y,
+      right - .4 * half,
+      base * .05,
+      math.min(size.width, right + shoulder),
       0,
-      size.width - right * .18,
-      right * .53,
     )
-    ..quadraticBezierTo(size.width, right * .77, size.width, right)
+    ..lineTo(size.width, 0)
     ..lineTo(size.width, size.height)
     ..lineTo(0, size.height)
-    ..lineTo(0, left)
     ..close();
 }
 
@@ -877,8 +896,8 @@ class _FrostDock extends StatelessWidget {
                         heightFactor: 1,
                         child: Container(
                           key: const ValueKey('frost-active-lens'),
-                          width: 42,
-                          height: 32,
+                          width: 38,
+                          height: 30,
                           decoration: BoxDecoration(
                             color: t.primary.withValues(
                               alpha: t.isLight ? .11 : .18,

@@ -434,6 +434,34 @@ class CustomizationPage extends ConsumerWidget {
               ],
             ),
             const Divider(height: 36),
+            const _SectionTitle(
+              icon: Icons.launch_rounded,
+              title: 'Стартовая страница',
+            ),
+            const SizedBox(height: 4),
+            const Text('Что открыть при запуске с иконки приложения.'),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final page in StartupPage.values)
+                  ChoiceChip(
+                    key: ValueKey('startup-page-${page.name}'),
+                    color: qDoneChoiceInk(context),
+                    label: Text(page.label),
+                    selected: page == settings.startupPage,
+                    onSelected: (selected) {
+                      if (selected) {
+                        ref
+                            .read(settingsControllerProvider.notifier)
+                            .update(settings.copyWith(startupPage: page));
+                      }
+                    },
+                  ),
+              ],
+            ),
+            const Divider(height: 36),
             _AppearanceSelector(settings: settings),
             const Divider(height: 36),
             const _LauncherOptions(),

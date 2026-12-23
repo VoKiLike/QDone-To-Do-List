@@ -31,6 +31,16 @@ enum WidgetColorStyle {
   final String label;
 }
 
+/// Eligible ordinary launches; Menu and external deep links are never preferences.
+enum StartupPage {
+  tasks('Задачи'),
+  calendar('Календарь'),
+  assistant('Чат Кипера');
+
+  const StartupPage(this.label);
+  final String label;
+}
+
 enum DockStyle {
   liquid('Волна'),
   rail('Линия'),
@@ -45,6 +55,7 @@ enum DockStyle {
 class UserSettings {
   const UserSettings({
     this.dockStyle = DockStyle.liquid,
+    this.startupPage = StartupPage.tasks,
     this.interfaceStyle = InterfaceStyle.modern,
     this.ambientBackgroundStyle = AmbientBackgroundStyle.grid,
     this.themeMode = AppThemeMode.dark,
@@ -70,6 +81,7 @@ class UserSettings {
   final InterfaceStyle interfaceStyle;
   final AmbientBackgroundStyle ambientBackgroundStyle;
   final DockStyle dockStyle;
+  final StartupPage startupPage;
   final AppThemeMode themeMode;
   final String languageCode;
   final bool notificationsEnabled;
@@ -98,6 +110,7 @@ class UserSettings {
   UserSettings copyWith({
     AppThemeMode? themeMode,
     DockStyle? dockStyle,
+    StartupPage? startupPage,
     InterfaceStyle? interfaceStyle,
     AmbientBackgroundStyle? ambientBackgroundStyle,
     String? languageCode,
@@ -121,6 +134,7 @@ class UserSettings {
   }) {
     return UserSettings(
       dockStyle: dockStyle ?? this.dockStyle,
+      startupPage: startupPage ?? this.startupPage,
       interfaceStyle: interfaceStyle ?? this.interfaceStyle,
       ambientBackgroundStyle:
           ambientBackgroundStyle ?? this.ambientBackgroundStyle,
@@ -154,6 +168,7 @@ class UserSettings {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'dockStyle': dockStyle.name,
+    'startupPage': startupPage.name,
     'interfaceStyle': interfaceStyle.name,
     'ambientBackgroundStyle': ambientBackgroundStyle.name,
     'themeMode': themeMode.name,
@@ -189,6 +204,11 @@ class UserSettings {
         AmbientBackgroundStyle.values,
         json['ambientBackgroundStyle'],
         AmbientBackgroundStyle.grid,
+      ),
+      startupPage: _enumByName(
+        StartupPage.values,
+        json['startupPage'],
+        StartupPage.tasks,
       ),
       dockStyle: _enumByName(
         DockStyle.values,

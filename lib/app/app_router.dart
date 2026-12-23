@@ -12,8 +12,17 @@ import 'package:qdone/features/tasks/presentation/pages/tasks_page.dart';
 import 'package:qdone/shared/components/qdone_shell.dart';
 import 'package:qdone/shared/components/qdone_destinations.dart';
 
-final appRouter = GoRouter(
-  initialLocation: '/tasks',
+/// The normal destination is fixed once per cold launch. GoRouter lets a
+/// non-root platform route override initialLocation; changing the preference
+/// in Settings never redirects an existing navigation stack.
+final appRouter = createAppRouter();
+
+GoRouter createAppRouter([StartupPage start = StartupPage.tasks]) => GoRouter(
+  initialLocation: switch (start) {
+    StartupPage.tasks => QDoneDestination.tasks.location,
+    StartupPage.calendar => QDoneDestination.calendar.location,
+    StartupPage.assistant => QDoneDestination.assistant.location,
+  },
   redirect: (context, state) {
     final uri = state.uri;
     if (uri.scheme != 'qdone') {
