@@ -112,6 +112,11 @@ void main() {
       '/menu/reminders',
       (_, path) async => expect(path(), '/menu/reminders'),
     );
+    final local = SettingsLocalDataSource(prefs);
+    await local.writeSettings(
+      (await local.readSettings()).copyWith(startupPage: StartupPage.calendar),
+    );
+    await run('/', (_, path) async => expect(path(), '/calendar'));
     expect(tester.takeException(), isNull);
   });
   testWidgets(
