@@ -1,3 +1,4 @@
+import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
@@ -31,6 +32,7 @@ class TaskFormModal {
     VoidCallback? onSaved,
     DateTime? initialDate,
     TimeOfDay? initialTime,
+    Map<TaskFormField, String> initialAttention = const {},
   }) {
     final settings =
         ref.read(settingsControllerProvider).valueOrNull ??
@@ -55,6 +57,7 @@ class TaskFormModal {
           reminderPermissionGate: ref.read(reminderPermissionGateProvider),
           initialDate: initialDate,
           initialTime: initialTime,
+          initialAttention: initialAttention,
           defaultReminderMinutes: settings.defaultReminderMinutes,
           notificationsEnabled: settings.notificationsEnabled,
           onSubmit: (value) async {

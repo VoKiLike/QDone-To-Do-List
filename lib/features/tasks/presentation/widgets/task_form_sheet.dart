@@ -1,3 +1,4 @@
+import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
 import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:qdone/core/widgets/qdone_close_button.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_actions.dart';
@@ -34,6 +35,7 @@ class TaskFormSheet extends StatefulWidget {
     this.initialSubtasks = const [],
     this.initialDate,
     this.initialTime,
+    this.initialAttention = const {},
     this.guideTitle = false,
     this.defaultReminderMinutes = 15,
     this.notificationsEnabled = true,
@@ -53,6 +55,7 @@ class TaskFormSheet extends StatefulWidget {
   final List<TaskSubtask> initialSubtasks;
   final DateTime? initialDate;
   final TimeOfDay? initialTime;
+  final Map<TaskFormField, String> initialAttention;
   final bool guideTitle;
   final int defaultReminderMinutes;
   final bool notificationsEnabled;
@@ -94,6 +97,9 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   final _checklistPanel = GlobalKey();
   final _deadlinePanel = GlobalKey();
   bool _showMissingSubtask = false;
+  late final _attention = Map<TaskFormField, String>.of(
+    widget.initialAttention,
+  );
   String? _saveError;
   bool _saving = false;
   bool _awaitingPastDeadline = false;
@@ -255,6 +261,18 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_attention.isNotEmpty)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          'Уточните ${_attention.entries.map((e) => e.value.isEmpty ? e.key.label : "${e.key.label} («${e.value}»)").join(", ")}',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
                   if (_saveError != null)
                     Semantics(
                       liveRegion: true,
@@ -282,7 +300,9 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                       ),
                       minimumSize: const Size(48, 52),
                     ),
-                    onPressed: _saving ? null : _handleSubmitTap,
+                    onPressed: _saving || _attention.isNotEmpty
+                        ? null
+                        : _handleSubmitTap,
                     icon: _saving
                         ? const SizedBox.square(
                             dimension: 18,
@@ -399,13 +419,17 @@ class _TaskFormSheetState extends State<TaskFormSheet>
         builder: (context, c) {
           final dateButton = TaskFormPickerButton(
             icon: Icons.calendar_today_rounded,
-            label: fmtDate(_date),
+            label: _attention.containsKey(TaskFormField.date)
+                ? 'Выбрать дату'
+                : fmtDate(_date),
             hint: 'Выбрать дату',
             onTap: _pickDate,
           );
           final timeButton = TaskFormPickerButton(
             icon: Icons.schedule_rounded,
-            label: _time.format(context),
+            label: _attention.containsKey(TaskFormField.time)
+                ? 'Выбрать время'
+                : _time.format(context),
             hint: 'Выбрать время',
             onTap: _pickTime,
           );
@@ -455,8 +479,20 @@ class _TaskFormSheetState extends State<TaskFormSheet>
             value: _priority,
             values: TaskPriority.values,
             itemLabel: (v) => v.label,
-            onChanged: (v) => setState(() => _priority = v),
+            onChanged: (v) => setState(() {
+              _priority = v;
+              _attention.remove(TaskFormField.priority);
+            }),
           ),
+          if (_attention.containsKey(TaskFormField.priority))
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () =>
+                    setState(() => _attention.remove(TaskFormField.priority)),
+                child: Text('Оставить приоритет: ${_priority.label}'),
+              ),
+            ),
           TaskFormScale<EnergyLevel>(
             label: 'Энергия',
             value: _energy,
@@ -497,7 +533,10 @@ class _TaskFormSheetState extends State<TaskFormSheet>
             value: _recurrenceType,
             options: RecurrenceType.values,
             label: (v) => v.label,
-            onChanged: (v) => setState(() => _recurrenceType = v),
+            onChanged: (v) => setState(() {
+              _recurrenceType = v;
+              _attention.remove(TaskFormField.repeat);
+            }),
           ),
           if (_recurrenceType == RecurrenceType.custom)
             TaskFormIntervalEditor(
@@ -558,6 +597,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                   _secondMinutes = null;
                 }
                 _reminderEnabled = v;
+                _attention.remove(TaskFormField.reminder);
                 _remindersTouched = true;
               });
               if (v) unawaited(_checkPermissions());
@@ -591,6 +631,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                 minutes: _leadMinutes,
                 onChanged: (v) => setState(() {
                   _leadMinutes = v;
+                  _attention.remove(TaskFormField.reminder);
                   _remindersTouched = true;
                 }),
               ),
@@ -732,7 +773,10 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       lastDate: _date.isAfter(DateTime(2200)) ? _date : DateTime(2200),
     );
     if (picked != null && mounted) {
-      setState(() => _date = picked);
+      setState(() {
+        _date = picked;
+        _attention.remove(TaskFormField.date);
+      });
     }
   }
 
@@ -741,6 +785,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     if (picked != null && mounted) {
       setState(() {
         _time = picked;
+        _attention.remove(TaskFormField.time);
         _timesOfDay.remove(picked);
       });
     }
@@ -761,7 +806,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   }
 
   Future<void> _submit() async {
-    if (_saving || _awaitingPastDeadline) return;
+    if (_saving || _awaitingPastDeadline || _attention.isNotEmpty) return;
     if (_titleController.text.trim().isEmpty) {
       setState(() => _saveError = 'Введите название задачи');
       _titleFocus.requestFocus();
@@ -795,6 +840,17 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       _effectiveDueTime.hour,
       _effectiveDueTime.minute,
     );
+    if (dueDateTime.year != _date.year ||
+        dueDateTime.month != _date.month ||
+        dueDateTime.day != _date.day ||
+        dueDateTime.hour != _effectiveDueTime.hour ||
+        dueDateTime.minute != _effectiveDueTime.minute) {
+      setState(
+        () =>
+            _saveError = 'Такого местного времени нет. Выберите другое время.',
+      );
+      return;
+    }
     if (_reminderEnabled &&
         _recurrenceType == RecurrenceType.none &&
         dueDateTime.isBefore(DateTime.now()) &&

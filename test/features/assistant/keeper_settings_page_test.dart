@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/app/app_providers.dart';
+import 'package:qdone/app/app_router.dart';
+import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/features/assistant/data/keeper_lite.dart';
+import 'package:qdone/features/assistant/data/keeper_release_catalog.dart';
+import 'package:qdone/features/assistant/presentation/keeper_settings_page.dart';
+import 'package:qdone/features/assistant/presentation/keeper_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../support/painted_transition.dart';
+
+void main() {
+  testWidgets(
+    'menu goes to installer, explicit import refreshes; no cloud opens on entry',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var installed = false, imports = 0, opens = 0;
+      messenger.setMockMethodCallHandler(KeeperBridge.channel, (c) async {
+        switch (c.method) {
+          case 'status':
+            return installed ? 'ready' : 'absent';
+          case 'import':
+            installed = true;
+            imports++;
+            return true;
+          case 'release':
+            return null;
+        }
+        throw UnimplementedError(c.method);
+      });
+      messenger.setMockMethodCallHandler(KeeperReleaseCatalog.channel, (
+        c,
+      ) async {
+        if (c.method == 'keeperSources') return <String, String>{};
+        if (c.method == 'openKeeperSource') opens++;
+        return false;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(KeeperBridge.channel, null);
+        messenger.setMockMethodCallHandler(KeeperReleaseCatalog.channel, null);
+      });
+      final router = createAppRouter();
+      router.go('/menu');
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp.router(
+            theme: AppTheme.light(),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpRouteFrames();
+      await tester.tap(find.text('Локальный помощник'));
+      await tester.pumpRouteFrames();
+      expect(find.byType(KeeperSettingsPage), findsOneWidget);
+      expect(find.text('Установить из файла'), findsOneWidget);
+      expect(imports, 0);
+      expect(find.text('Публичный файл пока не опубликован'), findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('keeper-local-install')));
+      await tester.pumpRouteFrames();
+      expect(imports, 1);
+      expect(find.text('Кипер Lite установлен и проверен.'), findsOneWidget);
+      expect(find.text('Заменить из файла'), findsOneWidget);
+      expect(opens, 0);
+      final history = find.text('История диалогов');
+      await tester.ensureVisible(history);
+      await tester.tap(history);
+      await tester.pumpRouteFrames();
+      await tester.pumpRouteFrames();
+      expect(find.textContaining('Отправьте первую запись'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets('high-contrast sheet is solid, readable without blur', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (ctx, child) => MediaQuery(
+          data: MediaQuery.of(ctx).copyWith(highContrast: true),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              child: const Text('Открыть'),
+              onPressed: () => showKeeperSheet<void>(
+                context: ctx,
+                builder: (_) => const Text('Содержимое'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Открыть'));
+    await tester.pumpAndSettle();
+    expect(find.text('Содержимое'), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(
+      tester
+          .widget<Material>(find.byKey(const ValueKey('keeper-sheet-surface')))
+          .color
+          ?.a,
+      1.0,
+    );
+  });
+}

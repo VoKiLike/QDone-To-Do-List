@@ -66,6 +66,13 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
     }
   }
 
+  Future<void> setKeeperMotionStyle(KeeperMotionStyle style) async {
+    final current = state.valueOrNull ?? await _currentSettings();
+    if (current.keeperMotionStyle != style) {
+      await update(current.copyWith(keeperMotionStyle: style));
+    }
+  }
+
   Future<void> setThemeMode(AppThemeMode mode) async {
     final current = state.valueOrNull ?? const UserSettings();
     await update(current.copyWith(themeMode: mode));

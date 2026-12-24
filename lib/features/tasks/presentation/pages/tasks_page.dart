@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../widgets/task_time_picker.dart';
 import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/core/theme/qdone_appearance.dart';
@@ -977,10 +978,10 @@ Future<void> _rescheduleTask(
   if (date == null || !context.mounted) {
     return;
   }
-  final time = await showTimePicker(
-    context: context,
+  final time = await showTaskTimePicker(
+    context,
+    task.dueTime,
     useRootNavigator: true,
-    initialTime: task.dueTime,
   );
   if (time == null || !context.mounted) {
     return;

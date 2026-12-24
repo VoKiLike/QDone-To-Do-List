@@ -3,10 +3,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:qdone/core/widgets/ambient_phase.dart';
 import 'package:qdone/core/theme/app_colors.dart';
+import 'package:qdone/core/widgets/interference_ribbons.dart';
 import 'package:qdone/core/theme/qdone_appearance.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 
-class LiquidBackground extends StatelessWidget {
+class LiquidBackground extends StatefulWidget {
   const LiquidBackground({
     super.key,
     required this.child,
@@ -17,58 +18,90 @@ class LiquidBackground extends StatelessWidget {
   final bool limitDecorativeMotion;
 
   @override
+  State<LiquidBackground> createState() => _LiquidBackgroundState();
+}
+
+class _LiquidBackgroundState extends State<LiquidBackground> {
+  final _touch = RibbonTouch();
+  @override
   Widget build(BuildContext context) {
     final isLight = Theme.of(context).brightness == Brightness.light;
     final ribbonColors = AppColors.ribbonColorsFor(context);
     final variant = context.qdoneAmbientBackground;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        RepaintBoundary(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: AppColors.backgroundGradientFor(context),
+    final ribbons = variant == AmbientBackgroundStyle.ribbons;
+    return Listener(
+      onPointerDown:
+          ribbons &&
+              !MediaQuery.disableAnimationsOf(context) &&
+              !WidgetsBinding
+                  .instance
+                  .platformDispatcher
+                  .accessibilityFeatures
+                  .reduceMotion
+          ? (e) => _touch.touch(e.localPosition)
+          : null,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: AppColors.backgroundGradientFor(context),
+              ),
             ),
           ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: RepaintBoundary(
-              child: AmbientLayer(
-                decorativePaintHz: limitDecorativeMotion ? 30 : null,
-                period: Duration(
-                  seconds: switch (variant) {
-                    AmbientBackgroundStyle.grid => 18,
-                    AmbientBackgroundStyle.aurora => 22,
-                    AmbientBackgroundStyle.currents => 17,
-                  },
-                ),
-                builder: (_, phase) => CustomPaint(
-                  key: ValueKey('ambient-${variant.name}'),
-                  painter: switch (variant) {
-                    AmbientBackgroundStyle.grid => _WovenField(
-                      phase,
-                      ribbonColors.first,
-                      isLight,
-                    ),
-                    AmbientBackgroundStyle.aurora => _SilkCurtains(
-                      phase,
-                      ribbonColors,
-                      isLight,
-                    ),
-                    AmbientBackgroundStyle.currents => _TidalContours(
-                      phase,
-                      ribbonColors,
-                      isLight,
-                    ),
-                  },
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: AmbientLayer(
+                  decorativePaintHz: widget.limitDecorativeMotion
+                      ? 30
+                      : ribbons
+                      ? 60
+                      : null,
+                  period: Duration(
+                    seconds: switch (variant) {
+                      AmbientBackgroundStyle.grid => 18,
+                      AmbientBackgroundStyle.aurora => 22,
+                      AmbientBackgroundStyle.currents => 17,
+                      AmbientBackgroundStyle.ribbons => 16,
+                    },
+                  ),
+                  builder: (_, phase) => CustomPaint(
+                    key: ValueKey('ambient-${variant.name}'),
+                    painter: switch (variant) {
+                      AmbientBackgroundStyle.grid => _WovenField(
+                        phase,
+                        ribbonColors.first,
+                        isLight,
+                      ),
+                      AmbientBackgroundStyle.aurora => _SilkCurtains(
+                        phase,
+                        ribbonColors,
+                        isLight,
+                      ),
+                      AmbientBackgroundStyle.ribbons =>
+                        InterferenceRibbonPainter(
+                          phase,
+                          ribbonColors,
+                          isLight,
+                          widget.limitDecorativeMotion,
+                          _touch,
+                        ),
+                      AmbientBackgroundStyle.currents => _TidalContours(
+                        phase,
+                        ribbonColors,
+                        isLight,
+                      ),
+                    },
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        child,
-      ],
+          widget.child,
+        ],
+      ),
     );
   }
 }

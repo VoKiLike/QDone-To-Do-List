@@ -6,7 +6,7 @@
 
 - Продукт: Android-first, Flutter/Dart, Drift/SQLite; Kotlin для системных функций, RemoteViews и локального помощника. Одна база для классического и нового интерфейсов.
 - Рабочая ветка: `preview/qdone-0.6`; пакет `com.volkoweb.qdone.preview.v3`. Main остаётся прежней 0.5.12+62 (reference SHA `7a7f7881b4f11cda9a896bb55f84300a5bda84c8`).
-- База текущей модернизации: Preview 9 (`770cfbbc90f695503871a2953b35bf11e2650810`); номер кандидата проверять в `pubspec.yaml`.
+- База текущей модернизации: Preview 10 (`7996f4d8da20e608c5006d368d95b3a46e3e0a9d`); номер кандидата проверять в `pubspec.yaml`.
 - [Архитектура](docs/ARCHITECTURE_RU.md), [дизайн](docs/DESIGN_SYSTEM_RU.md), [сборка](docs/PREVIEW_GIT_WORKFLOW_RU.md), [приёмка](docs/RELEASE_READINESS_RU.md), [индекс документации](docs/README.md).
 
 ## Карта точек входа
@@ -16,7 +16,7 @@
 | Запуск / жизненный цикл | `lib/main.dart`, `lib/app/qdone_app.dart`, `lib/app/app_providers.dart`, `lib/app/day_rollover.dart` | Восстановление настроек, полночь, внешние действия. Разрешения не должны задерживать запуск базы. |
 | Навигация | `lib/app/app_router.dart`, `lib/shared/components/qdone_shell.dart`, `qdone_sidebar.dart`, `qdone_destinations.dart` | Четыре ветви, состояние сохраняется, deep links имеют приоритет. Форма/ритм Wave из main, другие панели не регрессируют. |
 | Стекло / стиль | `lib/core/widgets/qdone_feathered_glass.dart`, `qdone_route_masthead.dart`, `qdone_tap_feedback.dart`, `lib/core/theme/qdone_shape.dart` | Один ограниченный blur, плавный край, доступность, мягкий срез по CTA. |
-| Задачи | `lib/features/tasks/presentation/pages/tasks_page.dart`, `widgets/task_card.dart`, `widgets/task_form_modal.dart`, `widgets/task_form_sheet.dart`, `controllers/tasks_controller.dart` | Дата/время/категория/приоритет/повтор, подзадачи и второй сигнал. Просрочка только после следующей местной полуночи. |
+| Задачи | `lib/features/tasks/presentation/pages/tasks_page.dart`, `widgets/task_card.dart`, `widgets/task_form_modal.dart`, `widgets/task_form_sheet.dart`, `controllers/tasks_controller.dart` | Дата/время/категория/приоритет/повтор, подзадачи и второй сигнал; showTaskTimePicker сохраняет циферблат и заменяет старые цифры при входе в цифровое поле. Просрочка только после следующей местной полуночи. |
 | День / повторы | `lib/features/tasks/domain/services/recurrence_service.dart`, `task_calendar_service.dart`, `task_mutation_service.dart`, `presentation/widgets/daily_pulse_card.dart` | Запись факта выполнения слота, сверхплан и отмена; таймер уведомления не завершает задачу. |
 | Хранение / импорт | `lib/features/tasks/data/database/qdone_database.dart`, `data/repositories/local_task_repository.dart`, `lib/features/settings/domain/qdone_backup.dart` | JSON v4, SQLite v2; старый 0.5.12 JSON проверяется до замены, не терять подзадачи. |
 | Напоминания | `lib/core/notifications/notification_scheduler.dart`, `notification_service.dart`, `notification_background_worker.dart`, `reminder_permission_gate.dart`, `QDoneScheduleRepairReceiver.kt` | Разрешение показа и точный будильник независимо. Ночная доставка проверяется до открытия QDone, на телефоне. |
@@ -25,7 +25,7 @@
 | Настройки / заставка | `lib/features/settings/domain/user_settings.dart`, `presentation/pages/`, `lib/features/startup/` | Настройки устойчивы к перезапуску; изображение/кадр/фраза локально. |
 | Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
 | Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
-| KEEPER | `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite v0.9, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только пользовательская проверка и сохранение. Не публиковать веса и корпус. |
+| KEEPER | `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite v0.9, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/`; файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
 
@@ -38,6 +38,15 @@
 - Приложение нельзя выпускать в main или объявлять 1.0.0 до реальной приёмки и явной команды владельца.
 
 ## Журнал изменений текущей итерации
+
+Preview 11, 0.6.0-preview.11+2067, на основе тестирования Preview 10 владельцем:
+- [Календарь Кипера и ввод времени](docs/preview/KEEPER_CALENDAR_INPUT_RU.md): KeeperCalendar, KeeperLiteModel, showTaskTimePicker, границы календаря, фокус цифрового поля.
+- [Карточка чата](docs/preview/KEEPER_CHAT_11_RU.md): KeeperCardActions, KeeperReview, проверка ревизии, одна явная запись через штатный контроллер.
+- [Установка и настройки](docs/preview/KEEPER_INSTALL_11_RU.md): отдельная страница, локальный импорт, официальные источники по утверждённой ссылке, внешний браузер.
+- [Анимации](docs/preview/MOTION_11_RU.md): Interference Ribbons и KeeperThinkingIndicator, сохранение выбора, бюджет декоративного слоя.
+- [Приёмка Preview 11](docs/preview/QA_PREVIEW11_RU.md): запрет INTERNET в release, календарные границы и физическая проверка.
+
+## История Preview 10
 
 Preview 10, 0.6.0-preview.10+2066; интеграция из шести областей. Смотрите актуальные узкие карты — в них символы и тесты:
 - [Уведомления/иконки](docs/preview/NOTIFICATIONS_ICONS_NEXT_RU.md): NotificationScheduler, ReminderPermissionGate, ReminderTap, QDoneLauncherIcon. Ночная доставка не подтверждена физическим испытанием.

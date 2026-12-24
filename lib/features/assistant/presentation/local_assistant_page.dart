@@ -1,7 +1,7 @@
+import 'package:qdone/features/settings/domain/user_settings.dart';
+import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:qdone/features/assistant/presentation/keeper_card_actions.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
-import 'package:qdone/features/assistant/presentation/keeper_review.dart';
-import 'package:qdone/features/tasks/domain/entities/task_category.dart';
-import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
 import 'package:qdone/core/widgets/qdone_route_masthead.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'dart:async';
@@ -13,23 +13,25 @@ import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/assistant/presentation/chat_send_arrow.dart';
 import 'package:qdone/features/assistant/data/local_chat_store.dart';
 import 'package:qdone/features/assistant/data/assistant_host.dart';
-import 'package:qdone/features/assistant/presentation/assistant_personalization.dart';
+import 'package:go_router/go_router.dart';
+import 'package:qdone/features/assistant/presentation/keeper_sheet.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/chat_surfaces.dart';
 import 'package:qdone/features/assistant/presentation/edit_chat_draft.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
-import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 import 'package:uuid/uuid.dart';
 
 /// Null means no weights or runtime, not a secretly hosted model.
-final _keeperStatus = FutureProvider.autoDispose<KeeperAvailability>((ref) {
+final keeperStatusProvider = FutureProvider.autoDispose<KeeperAvailability>((
+  ref,
+) {
   const bridge = KeeperBridge();
   ref.onDispose(() => unawaited(bridge.release()));
   return bridge.status();
 });
 final localChatModelProvider = Provider.autoDispose<LocalConversationModel?>(
-  (ref) => ref.watch(_keeperStatus).valueOrNull == KeeperAvailability.ready
+  (ref) =>
+      ref.watch(keeperStatusProvider).valueOrNull == KeeperAvailability.ready
       ? const KeeperLiteModel(KeeperBridge())
       : null,
 );
@@ -44,65 +46,32 @@ class LocalAssistantPage extends ConsumerWidget {
   const LocalAssistantPage({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final settings =
+        ref.watch(settingsControllerProvider).valueOrNull ??
+        const UserSettings();
     return AssistantWorkspace(
       model: ref.watch(localChatModelProvider),
-      availability: ref.watch(_keeperStatus).valueOrNull,
-      manage: (remove) async {
-        const bridge = KeeperBridge();
-        try {
-          return await (remove ? bridge.remove() : bridge.install());
-        } finally {
-          if (context.mounted) ref.invalidate(_keeperStatus);
-        }
-      },
+      availability: ref.watch(keeperStatusProvider).valueOrNull,
+      onOpenSettings: () => context.push('/menu/keeper-settings'),
       store: ref.watch(localChatStoreProvider),
       newChatRequest: ref.watch(assistantNewChatSignalProvider),
       onConsumed: (id) {
         final signal = ref.read(assistantNewChatSignalProvider.notifier);
         if (signal.state == id) signal.state = 0;
       },
-      onReview: (draft) async {
-        var saved = false;
-        final due = draft.localDue;
-        final fields = draft.keeper;
-        final reviewed = fields == null
-            ? null
-            : await reviewKeeper(context, fields);
-        if (!context.mounted || (fields != null && reviewed == null)) {
-          return false;
-        }
-        final name = reviewed?.category;
-        final category = name == null
-            ? null
-            : TaskFormCategories.presets
-                      .where((c) => c.name == name)
-                      .firstOrNull ??
-                  TaskCategory(
-                    id: 'custom',
-                    name: name,
-                    colorValue: TaskFormCategories.personal.colorValue,
-                  );
-        await TaskFormModal.show(
-          context,
-          ref,
-          initialTitle: draft.title,
-          initialDescription: draft.notes,
-          initialPriority: reviewed?.priority,
-          initialCategory: category,
-          initialRepeat: reviewed?.repeat,
-          initialReminderMinutes: reviewed?.minutes,
-          initialDate: reviewed?.date ?? due,
-          initialTime:
-              reviewed?.time ??
-              (due == null ? null : TimeOfDay.fromDateTime(due)),
-          initialSubtasks: [
-            for (final s in draft.checklist)
-              TaskSubtask(id: const Uuid().v4(), title: s),
-          ],
-          onSaved: () => saved = true,
-        );
-        return saved;
-      },
+      onReview: (draft) => KeeperCardActions.edit(context, ref, draft),
+      onSaveKeeper: (draft, isCurrent) => KeeperCardActions.save(
+        context,
+        ref,
+        draft,
+        settings,
+        isCurrent: isCurrent,
+      ),
+      onEditKeeper: (draft) => KeeperCardActions.edit(context, ref, draft),
+      defaultReminderMinutes: settings.notificationsEnabled
+          ? settings.defaultReminderMinutes
+          : -1,
+      motionStyle: settings.keeperMotionStyle,
     );
   }
 }
@@ -112,22 +81,31 @@ class AssistantWorkspace extends StatefulWidget {
     super.key,
     this.model,
     this.availability,
-    this.manage,
+    this.onOpenSettings,
     this.assistantHost = const AndroidAssistantHost(),
     this.store,
     this.newChatRequest = 0,
     this.onConsumed,
     required this.onReview,
+    this.onSaveKeeper,
+    this.onEditKeeper,
+    this.defaultReminderMinutes = 15,
+    this.motionStyle = KeeperMotionStyle.qbix,
     this.clock = DateTime.now,
   });
   final LocalConversationModel? model;
   final KeeperAvailability? availability;
-  final Future<bool> Function(bool remove)? manage;
+  final VoidCallback? onOpenSettings;
   final AssistantHost assistantHost;
   final LocalChatStore? store;
   final int newChatRequest;
   final ValueChanged<int>? onConsumed;
   final Future<bool> Function(TaskSuggestion draft) onReview;
+  final Future<bool> Function(TaskSuggestion draft, bool Function() isCurrent)?
+  onSaveKeeper;
+  final Future<bool> Function(TaskSuggestion draft)? onEditKeeper;
+  final int defaultReminderMinutes;
+  final KeeperMotionStyle motionStyle;
   final DateTime Function() clock;
   @override
   State<AssistantWorkspace> createState() => _AssistantWorkspaceState();
@@ -169,8 +147,12 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     if (n == 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget.newChatRequest != n) return;
-      _newChat();
       widget.onConsumed?.call(n);
+      if (n < 0) {
+        unawaited(_history());
+      } else {
+        _newChat();
+      }
     });
   }
 
@@ -287,6 +269,11 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     try {
       final model = widget.model;
       final now = widget.clock().toLocal();
+      final shouldAnimate =
+          model is KeeperLiteModel &&
+          !MediaQuery.disableAnimationsOf(context) &&
+          TickerMode.of(context);
+      final started = Stopwatch()..start();
       final LocalReply reply;
       if (model is ProfileAwareLocalModel) {
         final data = (await widget.assistantHost.readProfile()).inferenceData;
@@ -315,6 +302,10 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         reply = LocalReply(
           draft: const TemplateDraftEngine().prepare(input, localNow: now),
         );
+      }
+      if (shouldAnimate && !stop.isCancelled && mounted) {
+        final remaining = const Duration(milliseconds: 280) - started.elapsed;
+        if (remaining > Duration.zero) await Future<void>.delayed(remaining);
       }
       if (!mounted || stop.isCancelled || _pending != turn.id) return;
       _finish(
@@ -365,11 +356,24 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     try {
       final TaskSuggestion? draft;
       bool saved = false;
-      if (edit) {
+      if (edit && turn.draft!.keeper != null && widget.onEditKeeper != null) {
+        draft = null;
+        saved = await widget.onEditKeeper!(turn.draft!);
+      } else if (edit) {
         draft = await editChatDraft(context, turn.draft!);
       } else {
         draft = null;
-        saved = await widget.onReview(turn.draft!);
+        saved = turn.draft!.keeper != null && widget.onSaveKeeper != null
+            ? await widget.onSaveKeeper!(
+                turn.draft!,
+                () =>
+                    mounted &&
+                    _reviewing &&
+                    _thread.id == id &&
+                    _thread.isCurrent(turn) &&
+                    _pending == null,
+              )
+            : await widget.onReview(turn.draft!);
       }
       if (!mounted || id != _thread.id || (draft == null && !saved)) return;
       setState(
@@ -381,7 +385,8 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     } catch (_) {
       if (mounted) {
         setState(
-          () => _problem = 'Не удалось открыть форму. Черновик остался в чате.',
+          () => _problem =
+              'Не удалось завершить действие. Черновик остался в чате.',
         );
       }
     } finally {
@@ -415,12 +420,8 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     if (_reviewing) return;
     _focus.unfocus();
     final items = _store.summaries;
-    final action = await showModalBottomSheet<({String id, bool delete})>(
+    final action = await showKeeperSheet<({String id, bool delete})>(
       context: context,
-      useRootNavigator: true,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
       builder: (ctx) => SafeArea(
         top: false,
         child: ConstrainedBox(
@@ -483,146 +484,6 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     }
   }
 
-  Future<void> _manageModel(bool remove) async {
-    if (remove) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Удалить Кипер Lite?'),
-          content: const Text('Удалятся только файлы модели.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Назад'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Удалить'),
-            ),
-          ],
-        ),
-      );
-      if (yes != true || !mounted) return;
-    }
-    try {
-      final ok = await widget.manage!(remove);
-      if (mounted && ok) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              remove ? 'Модель удалена.' : 'Кипер Lite установлен и проверен.',
-            ),
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _problem =
-              'Не удалось изменить установку. Проверьте комплект .qkeeper версии 0.9.',
-        );
-      }
-    }
-  }
-
-  Future<void> _settings() async {
-    _focus.unfocus();
-    await showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(ctx).height * .78,
-            ),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
-              children: [
-                Text(
-                  'Помощник и данные',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 16),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.memory_rounded),
-                  title: Text(
-                    widget.model?.displayName ?? 'ИИ-модель не установлена',
-                  ),
-                  subtitle: Text(
-                    widget.model == null
-                        ? (widget.availability == KeeperAvailability.absent
-                              ? 'Доступен ручной ввод. Можно установить закрытый комплект Кипера Lite с телефона.'
-                              : widget.availability ==
-                                    KeeperAvailability.invalid
-                              ? 'Комплект не открылся. Замените или удалите его; ручной ввод доступен.'
-                              : 'Доступна запись по шаблону. Для Кипера нужна закрытая сборка с локальным движком.')
-                        : 'Модель работает на этом устройстве.',
-                  ),
-                ),
-                if (widget.manage != null &&
-                    {
-                      KeeperAvailability.ready,
-                      KeeperAvailability.absent,
-                      KeeperAvailability.invalid,
-                    }.contains(widget.availability)) ...[
-                  if (widget.availability != KeeperAvailability.ready)
-                    ListTile(
-                      leading: const Icon(Icons.file_open_outlined),
-                      title: const Text('Установить Кипер Lite из файла'),
-                      subtitle: const Text(
-                        'Только закрытый пакет .qkeeper версии 0.9. Интернет не нужен.',
-                      ),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        unawaited(_manageModel(false));
-                      },
-                    ),
-                  if (widget.availability != KeeperAvailability.absent)
-                    ListTile(
-                      leading: const Icon(Icons.delete_outline),
-                      title: const Text('Удалить модель с устройства'),
-                      subtitle: const Text(
-                        'Задачи и история чатов сохранятся.',
-                      ),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        unawaited(_manageModel(true));
-                      },
-                    ),
-                ],
-                AssistantPersonalizationPanel(host: widget.assistantHost),
-                const ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.lock_outline_rounded),
-                  title: Text('Локальная история'),
-                  subtitle: Text(
-                    'QDone не отправляет переписку на сервер. Удалить диалог можно из истории.',
-                  ),
-                ),
-                const ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.fact_check_outlined),
-                  title: Text('Добавление в план'),
-                  subtitle: Text(
-                    'Помощник предлагает черновики. Чтобы создать задачу, проверьте поля и подтвердите сохранение в форме.',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
@@ -657,7 +518,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                       if (compact)
                         IconButton(
                           key: const ValueKey('assistant-model-settings'),
-                          onPressed: _settings,
+                          onPressed: widget.onOpenSettings,
                           tooltip: 'Помощник и данные',
                           icon: const Icon(Icons.memory_rounded),
                         ),
@@ -683,7 +544,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                       padding: const EdgeInsets.only(left: 9),
                       child: TextButton.icon(
                         key: const ValueKey('assistant-model-settings'),
-                        onPressed: _settings,
+                        onPressed: widget.onOpenSettings,
                         icon: Icon(
                           Icons.memory_rounded,
                           size: 17,
@@ -691,7 +552,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                         ),
                         label: Text(
                           widget.model?.displayName ??
-                              'ИИ-модель не установлена',
+                              (widget.availability == KeeperAvailability.invalid
+                                  ? 'Комплект Кипера требует замены'
+                                  : 'ИИ-модель не установлена'),
                           style: type.labelMedium?.copyWith(color: t.subdued),
                         ),
                       ),
@@ -727,6 +590,10 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                             return ChatTurnTile(
                               key: ValueKey(turn.id),
                               turn: turn,
+                              motionStyle: widget.motionStyle,
+                              defaultReminderMinutes:
+                                  widget.defaultReminderMinutes,
+                              now: widget.clock(),
                               latest: index == 0,
                               current: _thread.isCurrent(turn),
                               onDiscard:

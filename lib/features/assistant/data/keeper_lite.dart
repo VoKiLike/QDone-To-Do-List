@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
+import '../domain/keeper_calendar.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 
@@ -98,14 +99,15 @@ class KeeperLiteModel implements LocalConversationModel {
       );
     }
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
-    return propose(input, result, active);
+    return propose(input, result, active, localNow: localNow);
   }
 
   static LocalReply propose(
     String input,
     Map<Object?, Object?> result,
-    TaskSuggestion? active,
-  ) {
+    TaskSuggestion? active, {
+    DateTime? localNow,
+  }) {
     final intent = result['intent'];
     TaskSuggestion? revisited({required bool locked}) => active == null
         ? null
@@ -132,7 +134,7 @@ class KeeperLiteModel implements LocalConversationModel {
     if (intent == 'IDENTITY' || intent == 'GREETING' || intent == 'HELP') {
       return LocalReply(
         text:
-            'Я Кип, полное имя Кипер. Я работаю на телефоне: выделяю из фразы задачу, даты и подзадачи. Запись появляется в плане только после проверки в форме.',
+            'Я Кип, полное имя Кипер. Я работаю на телефоне: выделяю из фразы задачу, даты и подзадачи. В план задача попадёт только после того, как вы нажмёте «Сохранить».',
         draft: revisited(locked: intent == 'CANCEL'),
       );
     }
@@ -186,6 +188,12 @@ class KeeperLiteModel implements LocalConversationModel {
       (fields[key] ??= []).add(v);
     }
     final update = intent == 'UPDATE';
+    final relativeEdit =
+        update &&
+        RegExp(
+          r'^(?:перенеси\s+)?на (?:один )?день (?:позже|раньше)[.!]?$',
+          caseSensitive: false,
+        ).hasMatch(input.trim());
     // Multiple alternatives and destructive subtask edits must not be silently applied.
     // More than one title/time/date etc. likewise needs clarification. An unresolved
     // change intentionally disables older snapshots until a new explicit draft.
@@ -195,7 +203,9 @@ class KeeperLiteModel implements LocalConversationModel {
         ).hasMatch(input) ||
         fields.containsKey('REMOVE_SUBTASK') ||
         fields.entries.any((e) => e.key != 'SUBTASK' && e.value.length != 1) ||
-        (update && fields.keys.every((k) => k.startsWith('OLD_')))) {
+        (update &&
+            !relativeEdit &&
+            fields.keys.every((k) => k.startsWith('OLD_')))) {
       return lockedReply(
         'Вижу неоднозначную поправку. Уточните итоговые значения в одной новой записи; прежняя карточка больше не активна.',
       );
@@ -205,29 +215,112 @@ class KeeperLiteModel implements LocalConversationModel {
         'Карточка на паузе. Сформулируйте новую задачу целиком.',
       );
     }
-    final title = fields['TITLE']?.single ?? (update ? active!.title : null);
+    // A user-labeled compact form is unambiguous when the graph omits TITLE.
+    // Never use a whole unsplit utterance as an invented task name.
+    final labeledTitle = !update
+        ? RegExp(
+            r'^\s*(?:поставь|создай|добавь)\s+задачу\s+([^,;:]{1,100}?)\s*[,;]?\s+(?=(?:дата|время)\s*:?\s*\d)',
+            caseSensitive: false,
+          ).firstMatch(input)?.group(1)?.trim()
+        : null;
+    var title =
+        fields['TITLE']?.single ?? (update ? active!.title : labeledTitle);
     if (title == null || title.trim().isEmpty) {
       return LocalReply(
         text:
             'Как назвать задачу? Отправьте ещё раз, например: «Завтра в 10:00 купить хлеб».',
       );
     }
+    final now = localNow ?? DateTime.now();
+    final schedule = KeeperCalendar.phrases(
+      input,
+      dateSpan: fields['DATE']?.single,
+      timeSpan: fields['TIME']?.single,
+      update: update,
+    );
+    final old = update ? active!.keeper : null;
+    if (update &&
+        old?.timeKey != null &&
+        fields['OLD_TIME'] != null &&
+        KeeperCalendar.timeKey(fields['OLD_TIME']!.single) != old?.timeKey) {
+      return lockedReply(
+        'Указанное прежнее время отличается от времени черновика. Какое время оставить?',
+      );
+    }
+    final dk = schedule.attemptedDate
+        ? KeeperCalendar.dateKey(
+            schedule.date,
+            now,
+            previous: old?.resolvedDate,
+          )
+        : old?.dateKey;
+    final tk = schedule.attemptedTime
+        ? KeeperCalendar.timeKey(schedule.time)
+        : old?.timeKey;
+    if (!update &&
+        schedule.date != null &&
+        dk != null &&
+        title.toLowerCase().endsWith(' ${schedule.date}')) {
+      final shorter = title
+          .substring(0, title.length - schedule.date!.length)
+          .trimRight();
+      if (shorter.isNotEmpty) title = shorter;
+    }
+    final location = RegExp(
+      r'(?:^|[,;]\s*)место\s*[:\-]?\s+([^,;]+?)(?=\s+(?:(?:вторая|первая)\s+)?подзадача|[,;]|$)',
+      caseSensitive: false,
+    ).firstMatch(input)?.group(1)?.trim();
+    final priorNotes = update ? active!.notes : '';
+    final notes = location == null || location.isEmpty
+        ? priorNotes
+        : [
+            ...priorNotes
+                .split('\n')
+                .where((s) => s.isNotEmpty && !s.startsWith('Место: ')),
+            'Место: $location',
+          ].join('\n');
     final values = <String, String>{
       if (update) ...active!.keeper!.values,
       for (final k in KeeperFields.labels.keys)
         if (fields[k] != null) k: fields[k]!.single,
     };
+    if (location != null &&
+        values['CATEGORY']?.toLowerCase() == location.toLowerCase() &&
+        !RegExp(
+          r'(?:^|[,;]\s*)категория(?:\s|:)',
+          caseSensitive: false,
+        ).hasMatch(input)) {
+      if (update && old?.values['CATEGORY'] != null) {
+        values['CATEGORY'] = old!.values['CATEGORY']!;
+      } else {
+        values.remove('CATEGORY');
+      }
+    }
     final checklist = <String>{
       if (update) ...active!.checklist,
-      ...?fields['SUBTASK'],
+      for (final step in fields['SUBTASK'] ?? const <String>[])
+        if (location == null ||
+            step.trim().toLowerCase() != 'место ${location.toLowerCase()}')
+          step,
     };
     final d = TaskSuggestion(
       title: title,
-      notes: update ? active!.notes : '',
+      notes: notes,
       checklist: checklist,
       keeper: update
-          ? active!.keeper!.next(source: input, values: values)
-          : KeeperFields(source: input, values: values),
+          ? active!.keeper!.next(
+              source: input,
+              values: values,
+              replaceSchedule: true,
+              dateKey: dk,
+              timeKey: tk,
+            )
+          : KeeperFields(
+              source: input,
+              values: values,
+              dateKey: dk,
+              timeKey: tk,
+            ),
     );
     return LocalReply(
       text: update

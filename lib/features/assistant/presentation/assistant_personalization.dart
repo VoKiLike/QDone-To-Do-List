@@ -195,12 +195,12 @@ class _PanelState extends State<AssistantPersonalizationPanel> {
         ),
         _field(
           'assistant-profile-facts',
-          'Что ещё учитывать',
+          'Заметки для профиля',
           LocalAssistantProfile.factsLimit,
           _facts,
         ),
         const Text(
-          'Профиль хранится отдельно от задач и их резервных копий. Не указывайте пароли. Запись по шаблону эти поля не использует.',
+          'Профиль хранится отдельно от задач и их резервных копий. Не указывайте пароли. Кипер Lite 0.9 пока не использует профиль при разборе задач.',
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
