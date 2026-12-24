@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/ambient_phase.dart';
 import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
+import 'package:qdone/features/assistant/presentation/specter_orb_ink.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 
@@ -30,7 +30,7 @@ class KeeperThinkingIndicator extends StatelessWidget {
           enabled: animate && TickerMode.of(context),
           child: AmbientLayer(
             key: ValueKey(style),
-            decorativePaintHz: 60,
+            decorativePaintHz: style == KeeperMotionStyle.specter ? 30 : 60,
             period: const Duration(milliseconds: 2520),
             builder: (_, phase) => CustomPaint(
               key: ValueKey('keeper-motion-${style.name}'),
@@ -156,8 +156,7 @@ class _KeeperInk extends CustomPainter {
   final KeeperMotionStyle style;
   final Color ink, accent, fg;
   final _paint = Paint()..strokeCap = StrokeCap.round;
-  final _smoke = Path();
-  ui.Shader? _orb;
+  SpecterOrbInk? _specterInk;
   final _vertices = List<Offset>.filled(8, Offset.zero);
   final _z = List<double>.filled(8, 0);
   static const _edges = [
@@ -196,7 +195,7 @@ class _KeeperInk extends CustomPainter {
       case KeeperMotionStyle.qbix:
         _cube(canvas, t);
       case KeeperMotionStyle.specter:
-        _specter(canvas, t);
+        (_specterInk ??= SpecterOrbInk(ink, accent)).paint(canvas, t);
       case KeeperMotionStyle.dots:
         _paint.style = PaintingStyle.fill;
         for (var i = 0; i < 3; i++) {
@@ -257,49 +256,6 @@ class _KeeperInk extends CustomPainter {
           ..color = (i == 0 ? fg : accent).withValues(
             alpha: vis * (1 - i * .1),
           ),
-      );
-    }
-  }
-
-  void _specter(Canvas c, double t) {
-    _paint
-      ..style = PaintingStyle.fill
-      ..color = Colors.white;
-    _orb ??= ui.Gradient.radial(
-      const Offset(-2.2, -2.8),
-      13.5,
-      [
-        fg.withValues(alpha: .93),
-        accent.withValues(alpha: .76),
-        ink.withValues(alpha: .28),
-        ink.withValues(alpha: 0),
-      ],
-      const [0, .28, .71, 1],
-    );
-    c.drawCircle(Offset.zero, 15, _paint..shader = _orb);
-    _paint
-      ..shader = null
-      ..style = PaintingStyle.stroke;
-    for (var j = 0; j < 5; j++) {
-      _smoke.reset();
-      final angle = 2 * math.pi * t + j * 1.25;
-      for (var i = 0; i <= 24; i++) {
-        final u = i / 24,
-            a = angle + u * 3.8,
-            r = 9 + 3.1 * math.sin(2 * a - angle) + u * 4.4;
-        final x = math.cos(a) * r,
-            y = math.sin(a) * r * .81 - 1.1 * math.sin(3 * a);
-        if (i == 0) {
-          _smoke.moveTo(x, y);
-        } else {
-          _smoke.lineTo(x, y);
-        }
-      }
-      c.drawPath(
-        _smoke,
-        _paint
-          ..strokeWidth = 1.5 - j * .18
-          ..color = (j.isEven ? accent : ink).withValues(alpha: .55 - .06 * j),
       );
     }
   }
