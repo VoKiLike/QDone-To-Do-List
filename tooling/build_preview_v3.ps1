@@ -20,7 +20,7 @@ Run-Flutter pub get --enforce-lockfile
 Run-Flutter analyze
 Run-Flutter test
 New-Item $OutputDirectory -ItemType Directory -Force | Out-Null
-$options = @('--release', '--build-name=0.6.0-preview.11', '--build-number=2067',
+$options = @('--release', '--build-name=0.6.0-preview.12', '--build-number=2068',
              '--target-platform=android-arm,android-arm64,android-x64')
 Run-Flutter build apk @options
 Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-0.6-Preview.11-universal.apk') -Force

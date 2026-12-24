@@ -6,21 +6,41 @@ import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 
 enum KeeperAvailability { unsupported, absent, ready, invalid }
 
+class KeeperInstallation {
+  const KeeperInstallation(this.availability, [this.version]);
+  final KeeperAvailability availability;
+  final String? version;
+}
+
 class KeeperBridge {
   const KeeperBridge();
+  // Stable channel protocol name: existing installations must survive upgrades.
   static const channel = MethodChannel('qdone/keeper_lite_09');
-  Future<KeeperAvailability> status() async {
+  static const supportedVersions = ['0.9', '0.11'];
+
+  Future<KeeperInstallation> installation() async {
     try {
       final status = await channel.invokeMethod<String>('status');
-      return status == 'ready'
-          ? KeeperAvailability.ready
-          : KeeperAvailability.absent;
+      if (status == 'ready') {
+        return const KeeperInstallation(KeeperAvailability.ready, '0.9');
+      }
+      if (status != null && status.startsWith('ready:')) {
+        final version = status.substring('ready:'.length);
+        if (supportedVersions.contains(version)) {
+          return KeeperInstallation(KeeperAvailability.ready, version);
+        }
+        return const KeeperInstallation(KeeperAvailability.invalid);
+      }
+      return const KeeperInstallation(KeeperAvailability.absent);
     } on MissingPluginException {
-      return KeeperAvailability.unsupported;
+      return const KeeperInstallation(KeeperAvailability.unsupported);
     } on PlatformException {
-      return KeeperAvailability.invalid;
+      return const KeeperInstallation(KeeperAvailability.invalid);
     }
   }
+
+  Future<KeeperAvailability> status() async =>
+      (await installation()).availability;
 
   Future<bool> install() async =>
       await channel.invokeMethod<bool>('import') ?? false;
@@ -47,10 +67,13 @@ class KeeperBridge {
 /// Conservative mobile Preview: the model identifies spans, never actions on the user's database.
 /// Only the latest displayed, unsaved card in *this* conversation is eligible for a correction.
 class KeeperLiteModel implements LocalConversationModel {
-  const KeeperLiteModel(this.bridge);
+  const KeeperLiteModel(this.bridge, {this.version});
   final KeeperBridge bridge;
+  final String? version;
   @override
-  String get displayName => 'Кипер Lite · 0.9 Preview';
+  String get displayName => version == null
+      ? 'Кипер Lite · Preview'
+      : 'Кипер Lite · $version Preview';
   @override
   Future<LocalReply> reply({
     required List<ChatTurn> history,

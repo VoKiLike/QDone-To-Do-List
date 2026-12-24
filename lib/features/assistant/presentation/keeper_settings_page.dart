@@ -63,9 +63,10 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
     } catch (_) {
       if (!mounted) return;
       notice =
-          'Не удалось изменить установку. Проверьте, что это исходный комплект .qkeeper версии 0.9.';
+          'Не удалось изменить установку. Проверьте, что это один из поддерживаемых комплектов .qkeeper.';
     } finally {
       if (mounted) {
+        ref.invalidate(keeperInstallationProvider);
         ref.invalidate(keeperStatusProvider);
         setState(() => busy = false);
       }
@@ -86,7 +87,8 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final status = ref.watch(keeperStatusProvider).valueOrNull;
+    final installation = ref.watch(keeperInstallationProvider).valueOrNull;
+    final status = installation?.availability;
     final canInstall =
         status != null && status != KeeperAvailability.unsupported;
     return Scaffold(
@@ -123,7 +125,7 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
                   const SizedBox(height: 8),
                   Text(switch (status) {
                     KeeperAvailability.ready =>
-                      'Установлен · версия 0.9. Разбирает задачи на устройстве.',
+                      'Установлен · версия ${installation!.version}. Разбирает задачи на устройстве.',
                     KeeperAvailability.absent =>
                       'Пока не установлен. Выберите комплект, чтобы Кип мог разбирать задачи без интернета.',
                     KeeperAvailability.invalid =>
@@ -147,7 +149,7 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Файл .qkeeper · 11,6 МБ. Распаковывать не нужно.',
+                    'Файл .qkeeper · версии 0.9 и 0.11. Распаковывать не нужно.',
                   ),
                   if (status == KeeperAvailability.ready ||
                       status == KeeperAvailability.invalid)

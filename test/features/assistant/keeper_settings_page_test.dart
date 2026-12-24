@@ -24,10 +24,11 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var installed = false, imports = 0, opens = 0;
+      var selectedVersion = '0.11';
       messenger.setMockMethodCallHandler(KeeperBridge.channel, (c) async {
         switch (c.method) {
           case 'status':
-            return installed ? 'ready' : 'absent';
+            return installed ? 'ready:$selectedVersion' : 'absent';
           case 'import':
             installed = true;
             imports++;
@@ -72,6 +73,12 @@ void main() {
       expect(imports, 1);
       expect(find.text('Кипер Lite установлен и проверен.'), findsOneWidget);
       expect(find.text('Заменить из файла'), findsOneWidget);
+      expect(find.textContaining('Установлен · версия 0.11'), findsOneWidget);
+      selectedVersion = '0.9';
+      await tester.tap(find.byKey(const ValueKey('keeper-local-install')));
+      await tester.pumpRouteFrames();
+      expect(imports, 2);
+      expect(find.textContaining('Установлен · версия 0.9'), findsOneWidget);
       expect(opens, 0);
       final history = find.text('История диалогов');
       await tester.ensureVisible(history);

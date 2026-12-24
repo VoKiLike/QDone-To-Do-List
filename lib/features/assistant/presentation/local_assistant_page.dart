@@ -22,17 +22,22 @@ import 'package:qdone/features/assistant/presentation/edit_chat_draft.dart';
 import 'package:uuid/uuid.dart';
 
 /// Null means no weights or runtime, not a secretly hosted model.
-final keeperStatusProvider = FutureProvider.autoDispose<KeeperAvailability>((
-  ref,
-) {
-  const bridge = KeeperBridge();
-  ref.onDispose(() => unawaited(bridge.release()));
-  return bridge.status();
-});
+final keeperInstallationProvider =
+    FutureProvider.autoDispose<KeeperInstallation>((ref) {
+      const bridge = KeeperBridge();
+      ref.onDispose(() => unawaited(bridge.release()));
+      return bridge.installation();
+    });
+final keeperStatusProvider = FutureProvider.autoDispose<KeeperAvailability>(
+  (ref) async => (await ref.watch(keeperInstallationProvider.future)).availability,
+);
 final localChatModelProvider = Provider.autoDispose<LocalConversationModel?>(
   (ref) =>
       ref.watch(keeperStatusProvider).valueOrNull == KeeperAvailability.ready
-      ? const KeeperLiteModel(KeeperBridge())
+      ? KeeperLiteModel(
+          const KeeperBridge(),
+          version: ref.watch(keeperInstallationProvider).valueOrNull?.version,
+        )
       : null,
 );
 final localChatStoreProvider = Provider<LocalChatStore>(
