@@ -46,6 +46,8 @@ Preview 11, 0.6.0-preview.11+2067, на основе тестирования Pr
 - [Анимации](docs/preview/MOTION_11_RU.md): Interference Ribbons и KeeperThinkingIndicator, сохранение выбора, бюджет декоративного слоя.
 - [Приёмка Preview 11](docs/preview/QA_PREVIEW11_RU.md): запрет INTERNET в release, календарные границы и физическая проверка.
 
+Результат фактического прогона: [PREVIEW_11_RU.md](docs/android-qa/PREVIEW_11_RU.md), исходники 5170eaa: 342/342 Flutter, строгий анализ чистый, четыре APK собраны и проверены без INTERNET. Физическая приёмка отдельно.
+
 ## История Preview 10
 
 Preview 10, 0.6.0-preview.10+2066; интеграция из шести областей. Смотрите актуальные узкие карты — в них символы и тесты:
