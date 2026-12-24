@@ -6,6 +6,8 @@ import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_surface.dart';
 
+export 'task_time_picker.dart';
+
 /// One short entrance cue, then ordinary themed press/focus feedback.
 class TaskFormAddAction extends StatelessWidget {
   const TaskFormAddAction({
@@ -155,68 +157,4 @@ class TaskFormSelect<T extends Object> extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Keep Flutter's localized dial and input validation, but don't depend on a
-/// second tap after switching modes. Work only with this dialog's public
-/// editable controls; no global keyboard or focus listeners.
-Future<TimeOfDay?> showTaskTimePicker(BuildContext context, TimeOfDay initial) {
-  final scope = GlobalKey();
-  List<EditableTextState> fields() {
-    final result = <EditableTextState>[];
-    void collect(Element e) {
-      if (e is StatefulElement && e.state is EditableTextState) {
-        result.add(e.state as EditableTextState);
-      } else {
-        e.visitChildren(collect);
-      }
-    }
-
-    final root = scope.currentContext;
-    if (root is Element && root.mounted) root.visitChildren(collect);
-    return result;
-  }
-
-  void select(EditableTextState field) {
-    final c = field.widget.controller;
-    c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
-  }
-
-  return showTimePicker(
-    context: context,
-    useRootNavigator: false,
-    initialTime: initial,
-    onEntryModeChanged: (mode) {
-      if (mode != TimePickerEntryMode.input) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final edits = fields();
-        if (edits.isEmpty) return;
-        final first = edits.first;
-        first.requestKeyboard();
-        select(first);
-      });
-    },
-    builder: (_, child) => Listener(
-      key: scope,
-      onPointerUp: (event) {
-        // A single deliberate tap in either time box replaces its two digits.
-        // Other gestures, the dial, and assistive keyboard navigation are untouched.
-        for (final field in fields()) {
-          final box = field.context.findRenderObject();
-          if (box is! RenderBox ||
-              !box.hasSize ||
-              !(Offset.zero & box.size).contains(
-                box.globalToLocal(event.position),
-              )) {
-            continue;
-          }
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (field.mounted && field.widget.focusNode.hasFocus) select(field);
-          });
-          break;
-        }
-      },
-      child: child!,
-    ),
-  );
 }

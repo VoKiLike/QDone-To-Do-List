@@ -1,275 +1,133 @@
 import 'package:flutter/material.dart';
-import 'package:qdone/core/theme/qdone_shape.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
+import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
 
+/// Typed snapshot only. The model cannot change tasks or read the clock here.
 class KeeperReview {
-  const KeeperReview({
-    this.date,
-    this.time,
-    this.priority,
-    this.category,
-    this.repeat,
-    this.minutes,
-  });
+  KeeperReview.fromFields(KeeperFields fields)
+    : date = fields.resolvedDate,
+      time = fields.resolvedTime,
+      priority = _priority(_clean(fields.values['PRIORITY'])),
+      category = _category(fields.values['CATEGORY']),
+      repeat = _repeat(_clean(fields.values['REPEAT'])),
+      minutes = _minutes(_clean(fields.values['REMINDER'])) {
+    void need(TaskFormField field, String tag) =>
+        remaining[field] = fields.values[tag] ?? '';
+    if (date == null) need(TaskFormField.date, 'DATE');
+    if (time == null || (date != null && !validLocalClock(date!, time!))) {
+      need(TaskFormField.time, 'TIME');
+    }
+    if (fields.values.containsKey('PRIORITY') && priority == null) {
+      need(TaskFormField.priority, 'PRIORITY');
+    }
+    if (fields.values.containsKey('REPEAT') && repeat == null) {
+      need(TaskFormField.repeat, 'REPEAT');
+    }
+    if (fields.values.containsKey('REMINDER') && minutes == null) {
+      need(TaskFormField.reminder, 'REMINDER');
+    }
+  }
   final DateTime? date;
   final TimeOfDay? time;
   final TaskPriority? priority;
-  final String? category;
+  final TaskCategory? category;
   final RecurrenceType? repeat;
   final int? minutes;
-}
+  final remaining = <TaskFormField, String>{};
+  DateTime? get due =>
+      date == null || time == null || !validLocalClock(date!, time!)
+      ? null
+      : DateTime(date!.year, date!.month, date!.day, time!.hour, time!.minute);
+  bool canQuickSave(DateTime now) =>
+      remaining.isEmpty && due != null && due!.isAfter(now);
 
-/// No implicit clock or timezone conversions. For a schedule the user chooses
-/// *both* calendar date and clock; uncertain extra fields cannot skip review.
-Future<KeeperReview?> reviewKeeper(
-  BuildContext context,
-  KeeperFields fields,
-) async {
-  final v = fields.values;
-  DateTime? date;
-  TimeOfDay? time;
-  TaskPriority? priority;
-  RecurrenceType? repeat;
-  int? minutes;
-  String? category;
-  bool reviewed = false;
-  final schedule = v.containsKey('DATE') || v.containsKey('TIME');
-  final now = DateTime.now();
-  DateTime suggestDate() {
-    final s = v['DATE']?.toLowerCase().trim();
-    if (s == 'завтра') return DateTime(now.year, now.month, now.day + 1);
-    if (s == 'послезавтра') return DateTime(now.year, now.month, now.day + 2);
-    return now;
+  /// Mirrors the one-shot scheduler: when the requested lead time has passed,
+  /// the ordinary editor saves a reminder at the deadline, not in the past.
+  int displayedReminder(int defaultMinutes, DateTime now) {
+    final lead = minutes ?? defaultMinutes;
+    final at = due;
+    if (lead < 0 ||
+        at == null ||
+        (repeat ?? RecurrenceType.none) != RecurrenceType.none) {
+      return lead;
+    }
+    if (!at.isAfter(now)) return -1;
+    return at.subtract(Duration(minutes: lead)).isBefore(now) ? 0 : lead;
   }
 
-  TimeOfDay suggestTime() {
-    final m = RegExp(
-      r'^(?:в\s+)?([01]?\d|2[0-3]):([0-5]\d)$',
-    ).firstMatch(v['TIME']?.trim() ?? '');
-    return m == null
-        ? TimeOfDay.fromDateTime(now)
-        : TimeOfDay(hour: int.parse(m[1]!), minute: int.parse(m[2]!));
-  }
-
-  return showDialog<KeeperReview>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) {
-        bool ready =
-            (!schedule || (date != null && time != null)) &&
-            (!v.containsKey('PRIORITY') || priority != null) &&
-            (!v.containsKey('CATEGORY') || category != null) &&
-            (!v.containsKey('REPEAT') || repeat != null) &&
-            (!v.containsKey('REMINDER') || minutes != null) &&
-            reviewed;
-        return AlertDialog(
-          shape: QDoneShape.of(ctx, radius: 24, cut: 26),
-          title: const Text('Сверим с вашей записью'),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('«${fields.source}»'),
-              const SizedBox(height: 8),
-              for (final e in v.entries)
-                Text('${KeeperFields.labels[e.key]}: ${e.value}'),
-              if (schedule && !v.containsKey('TIME'))
-                const Text(
-                  'В записи указана дата без времени. Для задачи QDone нужны оба: выберите подходящее время сами.',
-                ),
-              if (schedule && !v.containsKey('DATE'))
-                const Text(
-                  'Время без даты: укажите, в какой день нужна задача.',
-                ),
-              if (!schedule)
-                const Text(
-                  'Срок не распознан. В форме будет предложено стандартное время QDone; измените его перед сохранением.',
-                ),
-              if (schedule) ...[
-                TextButton.icon(
-                  icon: const Icon(Icons.calendar_today_outlined),
-                  label: Text(
-                    date == null
-                        ? 'Выбрать точную дату'
-                        : MaterialLocalizations.of(ctx).formatMediumDate(date!),
-                  ),
-                  onPressed: () async {
-                    final d = await showDatePicker(
-                      context: ctx,
-                      initialDate: date ?? suggestDate(),
-                      firstDate: DateTime(now.year - 20),
-                      lastDate: DateTime(now.year + 100),
-                    );
-                    if (d != null && ctx.mounted) {
-                      set(() {
-                        date = d;
-                        reviewed = false;
-                      });
-                    }
-                  },
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.schedule),
-                  label: Text(
-                    time == null ? 'Выбрать точное время' : time!.format(ctx),
-                  ),
-                  onPressed: () async {
-                    final t = await showTimePicker(
-                      context: ctx,
-                      initialTime: time ?? suggestTime(),
-                    );
-                    if (t != null && ctx.mounted) {
-                      set(() {
-                        time = t;
-                        reviewed = false;
-                      });
-                    }
-                  },
-                ),
-              ],
-              if (v.containsKey('PRIORITY'))
-                _KeeperChoice<TaskPriority>(
-                  title: 'Выберите приоритет',
-                  value: priority,
-                  choices: TaskPriority.values,
-                  label: (p) => p.label,
-                  pick: (p) => set(() {
-                    priority = p;
-                    reviewed = false;
-                  }),
-                ),
-              if (v.containsKey('CATEGORY'))
-                _KeeperChoice<String>(
-                  title: 'Выберите категорию',
-                  value: category,
-                  choices: {'Личное', 'Работа', 'Учеба', v['CATEGORY']!},
-                  label: (s) => s,
-                  pick: (s) => set(() {
-                    category = s;
-                    reviewed = false;
-                  }),
-                ),
-              if (v.containsKey('REPEAT'))
-                _KeeperChoice<RecurrenceType>(
-                  title: 'Выберите повтор',
-                  value: repeat,
-                  choices: RecurrenceType.values,
-                  label: (p) => p == RecurrenceType.custom
-                      ? 'Настроить в форме'
-                      : p.label,
-                  pick: (p) => set(() {
-                    repeat = p;
-                    reviewed = false;
-                  }),
-                ),
-              if (v.containsKey('REMINDER'))
-                _KeeperChoice<int>(
-                  title: 'Выберите напоминание',
-                  value: minutes,
-                  choices: const [-1, 0, 5, 10, 15, 20, 30, 60, 120, 1440],
-                  label: (m) => m < 0
-                      ? 'Не напоминать'
-                      : m == 0
-                      ? 'В момент задачи'
-                      : 'За $m мин.',
-                  pick: (m) => set(() {
-                    minutes = m;
-                    reviewed = false;
-                  }),
-                ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: reviewed,
-                title: const Text(
-                  'Сверил параметры. Остальное проверю в форме.',
-                ),
-                onChanged: (x) => set(() => reviewed = x ?? false),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Назад'),
-            ),
-            FilledButton(
-              onPressed: !ready
-                  ? null
-                  : () => Navigator.pop(
-                      ctx,
-                      KeeperReview(
-                        date: date,
-                        time: time,
-                        priority: priority,
-                        category: category,
-                        repeat: repeat,
-                        minutes: minutes,
-                      ),
-                    ),
-              child: const Text('Открыть форму'),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
-
-class _KeeperChoice<T extends Object> extends StatelessWidget {
-  const _KeeperChoice({
-    required this.title,
-    required this.value,
-    required this.choices,
-    required this.label,
-    required this.pick,
-  });
-  final String title;
-  final T? value;
-  final Iterable<T> choices;
-  final String Function(T) label;
-  final ValueChanged<T> pick;
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          shape: QDoneShape.of(context, radius: 16, cut: 18),
-          alignment: AlignmentDirectional.centerStart,
-        ),
-        icon: const Icon(Icons.tune, size: 18),
-        label: Text(value == null ? title : label(value!)),
-        onPressed: () async {
-          final selected = await showModalBottomSheet<T>(
-            context: context,
-            showDragHandle: true,
-            useSafeArea: true,
-            shape: QDoneShape.of(context, radius: 24, cut: 26),
-            builder: (sheet) => ListView(
-              shrinkWrap: true,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: Text(
-                    title,
-                    style: Theme.of(sheet).textTheme.titleMedium,
-                  ),
-                ),
-                for (final item in choices)
-                  ListTile(
-                    title: Text(label(item)),
-                    selected: item == value,
-                    trailing: item == value ? const Icon(Icons.check) : null,
-                    onTap: () => Navigator.pop(sheet, item),
-                  ),
-              ],
-            ),
-          );
-          if (context.mounted && selected != null) pick(selected);
-        },
-      ),
+  static bool validLocalClock(DateTime date, TimeOfDay time) {
+    final at = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
     );
+    return at.year == date.year &&
+        at.month == date.month &&
+        at.day == date.day &&
+        at.hour == time.hour &&
+        at.minute == time.minute;
+  }
+
+  static String _clean(String? s) =>
+      (s ?? '').toLowerCase().replaceAll('ё', 'е').trim();
+  static TaskCategory? _category(String? raw) {
+    if (raw == null) return null;
+    final value = raw.trim();
+    final known = switch (_clean(value)) {
+      'работа' ||
+      'рабочая' ||
+      'рабочее' ||
+      'рабочий' => TaskFormCategories.work,
+      'учеба' || 'учебная' || 'учебное' => TaskFormCategories.study,
+      'личное' || 'личная' || 'личный' => TaskFormCategories.personal,
+      _ => null,
+    };
+    if (known != null) return known;
+    final slug = _clean(value)
+        .replaceAll(RegExp(r'[^a-zа-я0-9]+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    return TaskCategory(
+      id: 'custom-${slug.isEmpty ? value.hashCode.abs() : slug}',
+      name: value,
+      colorValue: 0xFF2DD4BF,
+    );
+  }
+
+  static TaskPriority? _priority(String s) => switch (s) {
+    'низкий' || 'низкая' || 'низкое' => TaskPriority.low,
+    'средний' || 'средняя' || 'среднее' => TaskPriority.medium,
+    'высокий' || 'высокая' || 'высокое' => TaskPriority.high,
+    _ => null,
+  };
+  static RecurrenceType? _repeat(String s) => switch (s) {
+    'без повтора' || 'без повторов' || 'один раз' => RecurrenceType.none,
+    'ежедневно' || 'каждый день' => RecurrenceType.daily,
+    'еженедельно' || 'каждую неделю' || 'раз в неделю' => RecurrenceType.weekly,
+    'ежемесячно' || 'каждый месяц' || 'раз в месяц' => RecurrenceType.monthly,
+    'ежегодно' || 'каждый год' || 'раз в год' => RecurrenceType.yearly,
+    _ => null,
+  };
+  static int? _minutes(String s) {
+    if (s == 'не напоминать' || s == 'без напоминания') return -1;
+    if (s == 'в срок' || s == 'в момент задачи') return 0;
+    final m = RegExp(
+      r'^(?:за\s+)?(\d{1,6})\s*(мин(?:ут(?:у|ы)?)?|ч(?:ас(?:а|ов)?)?|д(?:ень|ня|ней))\.?$',
+    ).firstMatch(s);
+    if (m == null) return null;
+    final n = int.parse(m[1]!);
+    final u = m[2]!;
+    final result =
+        n *
+        (u.startsWith('ч')
+            ? 60
+            : u.startsWith('д')
+            ? 1440
+            : 1);
+    return result <= 525600 ? result : null;
   }
 }

@@ -1,4 +1,9 @@
-import 'package:qdone/features/assistant/domain/keeper_fields.dart';
+import 'package:qdone/features/assistant/presentation/keeper_review.dart';
+import 'package:qdone/features/assistant/presentation/keeper_thinking.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
+import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
@@ -132,10 +137,16 @@ class ChatTurnTile extends StatelessWidget {
     this.onDiscard,
     required this.latest,
     this.current = true,
+    this.motionStyle = KeeperMotionStyle.qbix,
+    this.defaultReminderMinutes = 15,
+    this.now,
   });
   final ChatTurn turn;
   final VoidCallback? onEdit, onReview, onRestore, onDiscard;
   final bool latest, current;
+  final KeeperMotionStyle motionStyle;
+  final int defaultReminderMinutes;
+  final DateTime? now;
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
@@ -143,6 +154,28 @@ class ChatTurnTile extends StatelessWidget {
     final draft = turn.draft;
     final due = draft?.localDue;
     final l10n = MaterialLocalizations.of(context);
+    final keeper = draft?.keeper;
+    final proposal = keeper == null ? null : KeeperReview.fromFields(keeper);
+    final minutes =
+        proposal?.displayedReminder(
+          defaultReminderMinutes,
+          now ?? DateTime.now(),
+        ) ??
+        defaultReminderMinutes;
+    final priorityText =
+        proposal?.remaining.containsKey(TaskFormField.priority) == true
+        ? 'Приоритет не определён'
+        : '${(proposal?.priority ?? TaskPriority.medium).label} приоритет';
+    final repeatText =
+        proposal?.remaining.containsKey(TaskFormField.repeat) == true
+        ? 'Повтор не определён'
+        : (proposal?.repeat ?? RecurrenceType.none).label;
+    final reminderText =
+        proposal?.remaining.containsKey(TaskFormField.reminder) == true
+        ? 'Напоминание не определено'
+        : minutes < 0
+        ? 'Без напоминания'
+        : TaskFormOffset.label(minutes);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -178,11 +211,21 @@ class ChatTurnTile extends StatelessWidget {
         ),
         const SizedBox(height: 13),
         if (turn.kind == ChatTurnKind.pending)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              'Готовлю ответ…',
-              style: type.bodyMedium?.copyWith(color: t.subdued),
+          _ReplyBubble(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ExcludeSemantics(
+                  child: KeeperThinkingIndicator(style: motionStyle),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Готовлю ответ…',
+                    style: type.bodyMedium?.copyWith(color: t.foreground),
+                  ),
+                ),
+              ],
             ),
           )
         else if (turn.kind == ChatTurnKind.stopped ||
@@ -210,9 +253,14 @@ class ChatTurnTile extends StatelessWidget {
           if (turn.answer.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 7),
-              child: Text(
-                turn.answer,
-                style: type.bodyMedium?.copyWith(height: 1.45),
+              child: _ReplyBubble(
+                child: Text(
+                  turn.answer,
+                  style: type.bodyMedium?.copyWith(
+                    height: 1.45,
+                    color: t.foreground,
+                  ),
+                ),
               ),
             ),
           if (draft != null)
@@ -264,9 +312,17 @@ class ChatTurnTile extends StatelessWidget {
                         height: 1.13,
                       ),
                     ),
-                    if (draft.keeper case final fields?)
-                      for (final e in fields.values.entries)
-                        Text('${KeeperFields.labels[e.key]}: ${e.value}'),
+                    if (proposal != null) ...[
+                      Text(
+                        '${proposal.category?.name ?? TaskFormCategories.personal.name} · $priorityText',
+                      ),
+                      Text('$repeatText · $reminderText'),
+                      if (proposal.remaining.isNotEmpty)
+                        Text(
+                          'Нужно уточнить: ${proposal.remaining.entries.map((e) => e.value.isEmpty ? e.key.label : "${e.key.label} («${e.value}»)").join(", ")}.',
+                          style: type.bodySmall?.copyWith(color: t.warning),
+                        ),
+                    ],
                     if (draft.notes.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
@@ -279,10 +335,20 @@ class ChatTurnTile extends StatelessWidget {
                       children: [
                         Icon(Icons.event_outlined, size: 16, color: t.subdued),
                         Text(
-                          due == null
-                              ? (draft.keeper == null
-                                    ? 'Без срока'
-                                    : 'Точная дата и время проверяются в форме')
+                          proposal != null
+                              ? [
+                                  proposal.date == null
+                                      ? 'Дата не определена'
+                                      : l10n.formatShortDate(proposal.date!),
+                                  proposal.time == null
+                                      ? 'Время не определено'
+                                      : l10n.formatTimeOfDay(
+                                          proposal.time!,
+                                          alwaysUse24HourFormat: true,
+                                        ),
+                                ].join(' · ')
+                              : due == null
+                              ? 'Без срока'
                               : '${l10n.formatShortDate(due)} · ${l10n.formatTimeOfDay(TimeOfDay.fromDateTime(due), alwaysUse24HourFormat: true)}',
                           style: type.bodyMedium?.copyWith(color: t.subdued),
                         ),
@@ -335,7 +401,9 @@ class ChatTurnTile extends StatelessWidget {
                                 : null,
                             label: draft.keeper == null
                                 ? 'Добавить в план'
-                                : 'Проверить и сохранить',
+                                : (proposal!.canQuickSave(now ?? DateTime.now())
+                                      ? 'Сохранить'
+                                      : 'Уточнить в форме'),
                             icon: Icons.playlist_add_check_rounded,
                             primary: true,
                             onPressed: onReview,
@@ -357,6 +425,47 @@ class ChatTurnTile extends StatelessWidget {
         ],
         const SizedBox(height: 16),
       ],
+    );
+  }
+}
+
+class _ReplyBubble extends StatelessWidget {
+  const _ReplyBubble({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final t = AppColors.tokens(context);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FractionallySizedBox(
+        widthFactor: .88,
+        alignment: AlignmentDirectional.centerStart,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Semantics(
+            label: 'Кипер',
+            liveRegion: true,
+            child: Material(
+              color: t.elevatedSurface,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadiusDirectional.only(
+                  topStart: Radius.circular(5),
+                  topEnd: Radius.circular(18),
+                  bottomStart: Radius.circular(18),
+                  bottomEnd: Radius.circular(18),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

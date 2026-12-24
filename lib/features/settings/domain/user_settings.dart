@@ -13,9 +13,19 @@ enum InterfaceStyle {
 enum AmbientBackgroundStyle {
   grid('Сетка'),
   aurora('Сияние'),
-  currents('Течения');
+  currents('Течения'),
+  ribbons('Переплетение');
 
   const AmbientBackgroundStyle(this.label);
+  final String label;
+}
+
+enum KeeperMotionStyle {
+  qbix('QBiX'),
+  specter('Specter'),
+  dots('Минимализм');
+
+  const KeeperMotionStyle(this.label);
   final String label;
 }
 
@@ -58,6 +68,7 @@ class UserSettings {
     this.startupPage = StartupPage.tasks,
     this.interfaceStyle = InterfaceStyle.modern,
     this.ambientBackgroundStyle = AmbientBackgroundStyle.grid,
+    this.keeperMotionStyle = KeeperMotionStyle.qbix,
     this.themeMode = AppThemeMode.dark,
     this.languageCode = 'ru',
     this.notificationsEnabled = true,
@@ -80,6 +91,7 @@ class UserSettings {
 
   final InterfaceStyle interfaceStyle;
   final AmbientBackgroundStyle ambientBackgroundStyle;
+  final KeeperMotionStyle keeperMotionStyle;
   final DockStyle dockStyle;
   final StartupPage startupPage;
   final AppThemeMode themeMode;
@@ -113,6 +125,7 @@ class UserSettings {
     StartupPage? startupPage,
     InterfaceStyle? interfaceStyle,
     AmbientBackgroundStyle? ambientBackgroundStyle,
+    KeeperMotionStyle? keeperMotionStyle,
     String? languageCode,
     bool? notificationsEnabled,
     int? defaultReminderMinutes,
@@ -138,6 +151,7 @@ class UserSettings {
       interfaceStyle: interfaceStyle ?? this.interfaceStyle,
       ambientBackgroundStyle:
           ambientBackgroundStyle ?? this.ambientBackgroundStyle,
+      keeperMotionStyle: keeperMotionStyle ?? this.keeperMotionStyle,
       themeMode: themeMode ?? this.themeMode,
       languageCode: languageCode ?? this.languageCode,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -171,6 +185,7 @@ class UserSettings {
     'startupPage': startupPage.name,
     'interfaceStyle': interfaceStyle.name,
     'ambientBackgroundStyle': ambientBackgroundStyle.name,
+    'keeperMotionStyle': keeperMotionStyle.name,
     'themeMode': themeMode.name,
     'languageCode': languageCode,
     'notificationsEnabled': notificationsEnabled,
@@ -204,6 +219,11 @@ class UserSettings {
         AmbientBackgroundStyle.values,
         json['ambientBackgroundStyle'],
         AmbientBackgroundStyle.grid,
+      ),
+      keeperMotionStyle: _enumByName(
+        KeeperMotionStyle.values,
+        json['keeperMotionStyle'],
+        KeeperMotionStyle.qbix,
       ),
       startupPage: _enumByName(
         StartupPage.values,

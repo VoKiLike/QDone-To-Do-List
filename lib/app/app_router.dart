@@ -1,3 +1,4 @@
+import 'package:qdone/features/assistant/presentation/keeper_settings_page.dart';
 import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,6 +91,10 @@ GoRouter createAppRouter([StartupPage start = StartupPage.tasks]) => GoRouter(
               path: QDoneDestination.menu.location,
               builder: (context, state) => const MenuPage(),
               routes: [
+                GoRoute(
+                  path: 'keeper-settings',
+                  builder: (_, _) => const KeeperSettingsPage(),
+                ),
                 // Old Preview deep links land on the same chat destination.
                 GoRoute(
                   path: 'assistant',

@@ -69,8 +69,8 @@ class MenuPage extends ConsumerWidget {
             _MenuLink(
               Icons.chat_bubble_outline_rounded,
               'Локальный помощник',
-              'Диалоги и черновики задач на устройстве',
-              () => context.go('/assistant'),
+              'Установка Кипера, профиль и диалоги',
+              () => context.push('/menu/keeper-settings'),
             ),
             _MenuLink(
               Icons.explore_outlined,
@@ -121,7 +121,7 @@ class _ClassicMenu extends ConsumerWidget {
         ],
       ),
       (c) => GlassPanel(
-        onTap: () => c.go('/assistant'),
+        onTap: () => c.push('/menu/keeper-settings'),
         child: const _SectionTitle(
           icon: Icons.chat_bubble_outline_rounded,
           title: 'Локальный помощник',

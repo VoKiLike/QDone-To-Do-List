@@ -26,6 +26,26 @@ internal object QDoneAbout {
                     }
                     result.success(opened)
                 }
+                "keeperSources" -> result.success(KeeperReleaseSources.all())
+                "openKeeperSource" -> {
+                    val source = call.arguments as? String
+                    val address = source?.let { KeeperReleaseSources.all()[it] }
+                    if (address == null) {
+                        result.success(false)
+                    } else {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(address))
+                            .addCategory(Intent.CATEGORY_BROWSABLE)
+                        val opened = try {
+                            activity.startActivity(intent)
+                            true
+                        } catch (_: ActivityNotFoundException) {
+                            false
+                        } catch (_: SecurityException) {
+                            false
+                        }
+                        result.success(opened)
+                    }
+                }
                 "version" -> {
                     @Suppress("DEPRECATION")
                     val version = runCatching {

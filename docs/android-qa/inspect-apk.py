@@ -111,6 +111,18 @@ def verify_elf(header, abi, name):
         raise ValueError(f'ELF architecture mismatch in {name}: {observed}')
 
 
+def declared_permissions(nodes):
+    # All recognized Android permission declaration forms, including SDK gates.
+    return sorted({item['name'] for tag in
+                   ('uses-permission', 'uses-permission-sdk-23', 'uses-permission-sdk-m')
+                   for item in nodes.get(tag, ()) if 'name' in item})
+
+
+def assert_offline(result):
+    if 'android.permission.INTERNET' in result['declaredPermissions']:
+        raise ValueError('Release APK declares android.permission.INTERNET; expected offline build')
+
+
 def inspect_apk(path):
     with zipfile.ZipFile(path) as apk:
         nodes = parse_manifest(apk.read('AndroidManifest.xml'))
@@ -132,7 +144,7 @@ def inspect_apk(path):
         'targetSdkVersion': android_sdk.get('targetSdkVersion'),
         'debuggable': app.get('debuggable', False),
         'launcherAliases': [item.get('name') for item in nodes['activity-alias']],
-        'declaredPermissions': sorted(item['name'] for item in nodes['uses-permission'] if 'name' in item),
+        'declaredPermissions': declared_permissions(nodes),
         'nativeLibraries': dict(sorted((abi, sorted(libs)) for abi, libs in inventory.items())),
         'fileBytes': path.stat().st_size,
     }
@@ -146,12 +158,19 @@ def main():
     parser.add_argument('--expect-code', type=int)
     parser.add_argument('--expect-abis', help='comma-separated')
     parser.add_argument('--require-aot', action='store_true')
+    parser.add_argument('--require-offline', action='store_true',
+                        help='reject INTERNET in the installed APK manifest')
     args = parser.parse_args()
     result = inspect_apk(args.APK)
     print(json.dumps(result, indent=2, sort_keys=True))
     for key, wanted in [('applicationId', args.expect_id), ('versionName', args.expect_name), ('versionCode', args.expect_code)]:
         if wanted is not None and result[key] != wanted:
             raise SystemExit(f'Expected {key} {wanted!r}, found {result[key]!r}')
+    if args.require_offline:
+        try:
+            assert_offline(result)
+        except ValueError as error:
+            raise SystemExit(str(error))
     abis = result['nativeLibraries']
     if args.expect_abis and set(args.expect_abis.split(',')) != set(abis):
         raise SystemExit(f'Expected ABIs {args.expect_abis}, found {", ".join(abis)}')

@@ -1,3 +1,6 @@
+import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/core/theme/app_theme.dart';
@@ -214,47 +217,98 @@ void main() {
       throwsFormatException,
     );
   });
+  test(
+    'complete typed fields are ready for a single explicit save; old or unknown fields fail closed',
+    () {
+      final d = KeeperReview.fromFields(
+        KeeperFields(
+          source: 'встреча дата 25.12 в 17:00',
+          values: {
+            'DATE': '25.12',
+            'TIME': '17:00',
+            'CATEGORY': 'работа',
+            'PRIORITY': 'высокий',
+            'REMINDER': 'за 10 минут',
+            'REPEAT': 'ежегодно',
+          },
+          dateKey: '2026-12-25',
+          timeKey: '17:00',
+        ),
+      );
+      expect(d.canQuickSave(DateTime(2026, 12, 24)), true);
+      expect(d.canQuickSave(DateTime(2026, 12, 26)), false);
+      expect(d.category?.id, 'work');
+      expect(d.priority, TaskPriority.high);
+      expect(d.minutes, 10);
+      expect(d.repeat, RecurrenceType.yearly);
+      final plain = KeeperReview.fromFields(
+        KeeperFields(
+          source: 'встреча',
+          values: const {},
+          dateKey: '2026-12-25',
+          timeKey: '17:00',
+        ),
+      );
+      expect(plain.displayedReminder(15, DateTime(2026, 12, 25, 16, 50)), 0);
+      expect(plain.displayedReminder(-1, DateTime(2026, 12, 25, 16, 50)), -1);
+      expect(plain.displayedReminder(15, DateTime(2026, 12, 25, 16, 40)), 15);
+      final strange = KeeperReview.fromFields(
+        KeeperFields(
+          source: 'напомни потом',
+          values: {'REMINDER': 'потом'},
+          dateKey: '2026-12-25',
+          timeKey: '17:00',
+        ),
+      );
+      expect(strange.remaining.keys, [TaskFormField.reminder]);
+      final old = KeeperReview.fromFields(
+        KeeperFields(
+          source: 'проверить вечером',
+          values: {'TIME': 'вечером', 'REPEAT': 'раз в две недели'},
+        ),
+      );
+      expect(old.canQuickSave(DateTime(2026, 12, 24)), false);
+      expect(
+        old.remaining.keys,
+        unorderedEquals([
+          TaskFormField.date,
+          TaskFormField.time,
+          TaskFormField.repeat,
+        ]),
+      );
+    },
+  );
   testWidgets(
-    'ambiguous clock demands an explicit date AND time; input text alone cannot open the task form',
+    'a missing clock disables the normal form save; recognized date is not requested twice',
     (tester) async {
-      KeeperReview? result;
+      var writes = 0;
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.light(),
           home: Scaffold(
-            body: Builder(
-              builder: (ctx) => TextButton(
-                onPressed: () async {
-                  result = await reviewKeeper(
-                    ctx,
-                    KeeperFields(
-                      source: 'в полвосьмого проверить',
-                      values: {'TIME': 'в полвосьмого'},
-                    ),
-                  );
-                },
-                child: const Text('Review'),
-              ),
+            body: TaskFormSheet(
+              initialTitle: 'Корпоратив',
+              initialDate: DateTime(2026, 12, 25),
+              notificationsEnabled: false,
+              initialAttention: const {TaskFormField.time: 'вечером'},
+              onSubmit: (_) async {
+                writes++;
+              },
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Review'));
       await tester.pumpAndSettle();
-      expect(find.text('Выбрать точную дату'), findsOneWidget);
-      expect(find.text('Выбрать точное время'), findsOneWidget);
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Открыть форму'),
-            )
-            .onPressed,
-        isNull,
+      expect(find.text('Уточните время («вечером»)'), findsOneWidget);
+      expect(find.text('Выбрать время'), findsOneWidget);
+      expect(find.text('Выбрать дату'), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      final save = find.ancestor(
+        of: find.text('Создать задачу'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton),
       );
-      await tester.tap(find.text('Назад'));
-      await tester.pumpAndSettle();
-      expect(result, isNull);
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      expect(writes, 0);
     },
   );
 }

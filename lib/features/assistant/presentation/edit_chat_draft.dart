@@ -1,3 +1,4 @@
+import 'package:qdone/features/tasks/presentation/widgets/task_form_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
@@ -47,9 +48,9 @@ class _DraftSheetState extends State<_DraftSheet> {
       lastDate: DateTime(initial.year + 100),
     );
     if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
+    final time = await showTaskTimePicker(
+      context,
+      TimeOfDay.fromDateTime(initial),
     );
     if (time == null || !mounted) return;
     final value = DateTime(

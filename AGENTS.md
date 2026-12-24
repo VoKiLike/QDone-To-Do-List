@@ -6,7 +6,7 @@ Read [AGENT_ENTRYPOINT_RU.md](AGENT_ENTRYPOINT_RU.md) first, then only the archi
 - Work only on `preview/qdone-0.6` or an isolated branch/check-out based on it. Do not merge to main, force-push, tag, change production package/signature or publish a release without the owner's explicit instruction.
 - Main `7a7f7881b4f11cda9a896bb55f84300a5bda84c8` (0.5.12+62) is a reference for compatibility, old behavior and migration, not a destination for edits.
 - Android first, including Huawei/EMUI without Google services. Do not claim on-device behavior without a physical test. Keep data local. Do not bundle or commit private KEEPER weights, tokenizer, datasets, user exports, profiles, keystores or credentials.
-- No task mutation directly from a rendering widget or model output. Use the existing task transaction, reminder reconciliation and completion history. Assistant proposals require explicit review and confirmation through the normal form.
+- No task mutation directly from a rendering widget or model output. Use the existing task transaction, reminder reconciliation and completion history. Assistant proposals require explicit review and a user tap on the current fully resolved, editable card or the normal form. Never save from typed confirmation alone. Release APK must not have INTERNET permission; model download routes via explicit external browser action only, and require an approved configured source.
 - Preserve the original calendar-day overdue rule, schema/import compatibility, haptic feedback and intentional classic vs modern appearance. Do not globally restyle or replace functioning sections without evidence/need.
 
 ## Working method

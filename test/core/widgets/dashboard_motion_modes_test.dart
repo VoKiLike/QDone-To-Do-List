@@ -20,7 +20,7 @@ void main() {
     )..addFont(rootBundle.load('assets/fonts/Onest-600.ttf'))).load();
   });
   testWidgets(
-    'all three backgrounds are distinct at rest and in motion; reduced motion is still',
+    'all backgrounds are distinct at rest and in motion; reduced motion is still',
     (tester) async {
       final frames = <Uint8List>[];
       for (final style in AmbientBackgroundStyle.values) {
