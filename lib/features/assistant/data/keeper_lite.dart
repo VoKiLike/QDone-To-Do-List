@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
+import '../domain/keeper_explicit_steps.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 
@@ -90,6 +91,8 @@ class KeeperLiteModel implements LocalConversationModel {
         : null;
     final context = active == null
         ? ''
+        : active.keeper!.needsTitle
+        ? 'Черновик задачи: без названия. Требуется название.'
         : [
             'Черновик задачи: ${active.title}',
             for (final k in const [
@@ -154,6 +157,31 @@ class KeeperLiteModel implements LocalConversationModel {
         'Сохранение на паузе. Прежняя версия больше не подтверждается. Для продолжения сформулируйте задачу заново или отбросьте эту карточку.',
       );
     }
+    if (active != null &&
+        active.keeper?.needsTitle == true &&
+        !active.keeper!.locked) {
+      final supplied = _titleResponse(input, intent);
+      if (supplied != null) {
+        return LocalReply(
+          text: 'Название уточнено. Проверьте карточку.',
+          draft: TaskSuggestion(
+            title: supplied,
+            notes: active.notes,
+            localDue: active.localDue,
+            checklist: active.checklist,
+            keeper: active.keeper!.next(needsTitle: false),
+          ),
+        );
+      }
+      // Acknowledgements or help must not become a name. Let the usual
+      // intent guards handle cancellation, updates and independent CREATE.
+      if (intent == 'OTHER') {
+        return LocalReply(
+          text: 'Укажите только название, например: «Название: Утренний план».',
+          draft: revisited(locked: false),
+        );
+      }
+    }
     if (intent == 'IDENTITY' || intent == 'GREETING' || intent == 'HELP') {
       return LocalReply(
         text:
@@ -186,6 +214,8 @@ class KeeperLiteModel implements LocalConversationModel {
       );
     }
     final fields = <String, List<String>>{};
+    final update = intent == 'UPDATE';
+    KeeperExplicitSteps? explicit;
     final spans = result['spans'];
     if (spans is! List) {
       throw const FormatException('Не удалось прочитать поля модели.');
@@ -210,7 +240,28 @@ class KeeperLiteModel implements LocalConversationModel {
       }
       (fields[key] ??= []).add(v);
     }
-    final update = intent == 'UPDATE';
+    // Never use a grammar to bypass a negative/destructive intent or the
+    // model's authorization gate. Every native UTF-16 span was validated above.
+    if (!update && !fields.containsKey('REMOVE_SUBTASK')) {
+      try {
+        explicit = KeeperExplicitSteps.parse(input);
+      } on FormatException catch (e) {
+        return lockedReply(e.message);
+      }
+      if (explicit != null) {
+        fields.clear();
+        for (final item in spans) {
+          final a = item['start'] as int, b = item['end'] as int;
+          if (a >= explicit.start && b <= explicit.end) continue;
+          if (a < explicit.end && b > explicit.start) {
+            return lockedReply('Уточните границу списка и полей задачи.');
+          }
+          (fields[item['label'] as String] ??= []).add(item['text'] as String);
+        }
+        (fields['SUBTASK'] ??= []).addAll(explicit.items);
+      }
+    }
+    final parentInput = explicit?.parentText(input) ?? input;
     final relativeEdit =
         update &&
         RegExp(
@@ -244,19 +295,18 @@ class KeeperLiteModel implements LocalConversationModel {
         ? RegExp(
             r'^\s*(?:поставь|создай|добавь)\s+задачу\s+([^,;:]{1,100}?)\s*[,;]?\s+(?=(?:дата|время)\s*:?\s*\d)',
             caseSensitive: false,
-          ).firstMatch(input)?.group(1)?.trim()
+          ).firstMatch(parentInput)?.group(1)?.trim()
         : null;
+    final explicitTitle = !update ? _explicitParentTitle(parentInput) : null;
     var title =
-        fields['TITLE']?.single ?? (update ? active!.title : labeledTitle);
-    if (title == null || title.trim().isEmpty) {
-      return LocalReply(
-        text:
-            'Как назвать задачу? Отправьте ещё раз, например: «Завтра в 10:00 купить хлеб».',
-      );
-    }
+        explicitTitle ??
+        fields['TITLE']?.single ??
+        (update ? active!.title : labeledTitle) ??
+        '';
+    final needsTitle = title.trim().isEmpty;
     final now = localNow ?? DateTime.now();
     final schedule = KeeperCalendar.phrases(
-      input,
+      parentInput,
       dateSpan: fields['DATE']?.single,
       timeSpan: fields['TIME']?.single,
       update: update,
@@ -292,7 +342,7 @@ class KeeperLiteModel implements LocalConversationModel {
     final location = RegExp(
       r'(?:^|[,;]\s*)место\s*[:\-]?\s+([^,;]+?)(?=\s+(?:(?:вторая|первая)\s+)?подзадача|[,;]|$)',
       caseSensitive: false,
-    ).firstMatch(input)?.group(1)?.trim();
+    ).firstMatch(parentInput)?.group(1)?.trim();
     final priorNotes = update ? active!.notes : '';
     final notes = location == null || location.isEmpty
         ? priorNotes
@@ -319,37 +369,103 @@ class KeeperLiteModel implements LocalConversationModel {
         values.remove('CATEGORY');
       }
     }
-    final checklist = <String>{
+    if (explicitTitle != null &&
+        values['CATEGORY']?.toLowerCase() == explicitTitle.toLowerCase() &&
+        !RegExp(
+          r'(?:^|[;,\s])категория\s*:',
+          caseSensitive: false,
+        ).hasMatch(parentInput)) {
+      values.remove('CATEGORY');
+    }
+    final checklist = <String>[
       if (update) ...active!.checklist,
       for (final step in fields['SUBTASK'] ?? const <String>[])
         if (location == null ||
             step.trim().toLowerCase() != 'место ${location.toLowerCase()}')
           step,
-    };
+    ];
     final d = TaskSuggestion(
       title: title,
       notes: notes,
-      checklist: checklist,
+      checklist: explicit == null ? checklist.toSet() : checklist,
       keeper: update
           ? active!.keeper!.next(
               source: input,
               values: values,
               replaceSchedule: true,
+              needsTitle: needsTitle,
               dateKey: dk,
               timeKey: tk,
             )
           : KeeperFields(
               source: input,
               values: values,
+              needsTitle: needsTitle,
               dateKey: dk,
               timeKey: tk,
             ),
     );
     return LocalReply(
-      text: update
+      text: needsTitle
+          ? 'Как назвать задачу? Остальные распознанные поля сохранены в черновике.'
+          : update
           ? 'Предлагаю новую редакцию черновика. Проверьте изменения.'
           : 'Проверьте, правильно ли я разобрал вашу запись.',
       draft: d,
     );
+  }
+
+  static String? _explicitParentTitle(String input) {
+    final matches = RegExp(
+      r'(?:^|[;,\s])(?:название|заголовок)\s*:\s*[«"]?([^;,\n«»"]{1,200})[»"]?',
+      caseSensitive: false,
+    ).allMatches(input).toList();
+    if (matches.length != 1) return null;
+    final value = matches.single[1]!.trim();
+    // An unquoted title with a trailing field marker is not a clean title.
+    if (RegExp(
+          r'(?:^|\s)(?:дата|время|категория|подзадач[аи]|приоритет)\s*:',
+          caseSensitive: false,
+        ).hasMatch(value) ||
+        RegExp(r'\d{1,2}(?::|\.)\d{2}').hasMatch(value)) {
+      return null;
+    }
+    return value.isEmpty ? null : value;
+  }
+
+  static String? _titleResponse(String input, Object? intent) {
+    final s = input.trim();
+    if (s.isEmpty ||
+        s.length > 200 ||
+        s.contains('\n') ||
+        s.contains('?') ||
+        {
+          'CONFIRM',
+          'CANCEL',
+          'HELP',
+          'GREETING',
+          'IDENTITY',
+        }.contains(intent)) {
+      return null;
+    }
+    final m = RegExp(
+      r'^(?:название|заголовок|назови)\s*:?\s+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(s);
+    final title = (m?[1] ?? s)
+        .trim()
+        .replaceFirst(RegExp(r'^[«"]'), '')
+        .replaceFirst(RegExp(r'[»"]$'), '')
+        .trim();
+    if (title.isEmpty ||
+        RegExp(
+          r'(?:^|\s)(?:да|нет|подтверждаю|согласен|отмена|отмени(?:ть)?|отбрось|сохрани(?:ть)?|не|или|либо|перенеси(?:те)?|исправь(?:те)?|добавь(?:те)?|создай(?:те)?|поставь(?:те)?|спасибо|хорошо|верно|ок|супер|подзадач[аиу]|дата|время|приоритет|категория|напомни|повтор|сегодня|завтра|послезавтра)(?:[\s,.:!?]|$)',
+          caseSensitive: false,
+        ).hasMatch(title) ||
+        RegExp(r'\d{1,2}(?::|\.)\d{2}').hasMatch(title)) {
+      return null;
+    }
+    if (intent == 'UPDATE' && m == null) return null;
+    return title;
   }
 }

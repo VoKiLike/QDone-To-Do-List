@@ -13,7 +13,9 @@ final class TaskSuggestion {
        notes = notes.trim(),
        localDue = localDue?.toLocal(),
        checklist = List.unmodifiable(checklist.map((line) => line.trim())) {
-    if (this.title.isEmpty || this.title.length > 200) {
+    if ((this.title.isEmpty && keeper?.needsTitle != true) ||
+        this.title.length > 200 ||
+        (keeper?.needsTitle == true && this.title.isNotEmpty)) {
       throw const FormatException(
         'Название должно содержать от 1 до 200 символов.',
       );

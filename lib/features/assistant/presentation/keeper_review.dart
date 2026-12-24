@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
+import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
@@ -7,15 +8,24 @@ import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dar
 
 /// Typed snapshot only. The model cannot change tasks or read the clock here.
 class KeeperReview {
-  KeeperReview.fromFields(KeeperFields fields)
-    : date = fields.resolvedDate,
-      time = fields.resolvedTime,
-      priority = _priority(_clean(fields.values['PRIORITY'])),
-      category = _category(fields.values['CATEGORY']),
-      repeat = _repeat(_clean(fields.values['REPEAT'])),
-      minutes = _minutes(_clean(fields.values['REMINDER'])) {
+  KeeperReview.fromFields(
+    KeeperFields fields, {
+    DateTime? storedDue,
+    this.historical = false,
+  }) : needsTitle = fields.needsTitle,
+       date = historical && storedDue != null
+           ? DateTime(storedDue.year, storedDue.month, storedDue.day)
+           : fields.resolvedDate,
+       time = historical && storedDue != null
+           ? TimeOfDay.fromDateTime(storedDue)
+           : fields.resolvedTime,
+       priority = _priority(_clean(fields.values['PRIORITY'])),
+       category = _category(fields.values['CATEGORY']),
+       repeat = _repeat(_clean(fields.values['REPEAT'])),
+       minutes = _minutes(_clean(fields.values['REMINDER'])) {
     void need(TaskFormField field, String tag) =>
         remaining[field] = fields.values[tag] ?? '';
+    if (historical) return;
     if (date == null) need(TaskFormField.date, 'DATE');
     if (time == null || (date != null && !validLocalClock(date!, time!))) {
       need(TaskFormField.time, 'TIME');
@@ -30,6 +40,15 @@ class KeeperReview {
       need(TaskFormField.reminder, 'REMINDER');
     }
   }
+  factory KeeperReview.forSuggestion(
+    TaskSuggestion suggestion, {
+    bool historical = false,
+  }) => KeeperReview.fromFields(
+    suggestion.keeper!,
+    storedDue: historical ? suggestion.localDue : null,
+    historical: historical,
+  );
+  final bool historical, needsTitle;
   final DateTime? date;
   final TimeOfDay? time;
   final TaskPriority? priority;
@@ -42,13 +61,18 @@ class KeeperReview {
       ? null
       : DateTime(date!.year, date!.month, date!.day, time!.hour, time!.minute);
   bool canQuickSave(DateTime now) =>
-      remaining.isEmpty && due != null && due!.isAfter(now);
+      !historical &&
+      !needsTitle &&
+      remaining.isEmpty &&
+      due != null &&
+      due!.isAfter(now);
 
   /// Mirrors the one-shot scheduler: when the requested lead time has passed,
   /// the ordinary editor saves a reminder at the deadline, not in the past.
   int displayedReminder(int defaultMinutes, DateTime now) {
     final lead = minutes ?? defaultMinutes;
     final at = due;
+    if (historical) return lead;
     if (lead < 0 ||
         at == null ||
         (repeat ?? RecurrenceType.none) != RecurrenceType.none) {

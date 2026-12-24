@@ -9,6 +9,7 @@ class KeeperFields {
     String? id,
     this.revision = 1,
     this.locked = false,
+    this.needsTitle = false,
     this.dateKey,
     this.timeKey,
   }) : id = id ?? const Uuid().v4(),
@@ -22,7 +23,7 @@ class KeeperFields {
   }
   final String id;
   final int revision;
-  final bool locked;
+  final bool locked, needsTitle;
   final String source;
   final String? dateKey, timeKey;
   DateTime? get resolvedDate {
@@ -49,6 +50,7 @@ class KeeperFields {
     String? source,
     Map<String, String>? values,
     bool locked = false,
+    bool? needsTitle,
     bool replaceSchedule = false,
     String? dateKey,
     String? timeKey,
@@ -58,6 +60,7 @@ class KeeperFields {
     source: source ?? this.source,
     values: values ?? this.values,
     locked: locked,
+    needsTitle: needsTitle ?? this.needsTitle,
     dateKey: replaceSchedule ? dateKey : this.dateKey,
     timeKey: replaceSchedule ? timeKey : this.timeKey,
   );
@@ -79,6 +82,7 @@ class KeeperFields {
     'id': id,
     'revision': revision,
     'locked': locked,
+    if (needsTitle) 'needsTitle': true,
   };
   factory KeeperFields.fromJson(Map<String, dynamic> json) => KeeperFields(
     source: json['source'] as String,
@@ -87,6 +91,7 @@ class KeeperFields {
     id: json['id'] as String?,
     revision: json['revision'] as int? ?? 1,
     locked: json['locked'] as bool? ?? false,
+    needsTitle: json['needsTitle'] as bool? ?? false,
     values: Map<String, String>.from(json['values'] as Map),
   );
 }
