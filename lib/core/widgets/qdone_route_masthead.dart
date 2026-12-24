@@ -4,6 +4,15 @@ import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/qdone_feathered_glass.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
 
+/// Independent controls can have their own vertical viewport (for example
+/// EditableText). Its scroll still bubbles for framework/selection listeners
+/// but must not be interpreted as content sliding under the route title.
+class QDoneMastheadScrollExclusion extends InheritedWidget {
+  const QDoneMastheadScrollExclusion({super.key, required super.child});
+  @override
+  bool updateShouldNotify(QDoneMastheadScrollExclusion oldWidget) => false;
+}
+
 /// The page fills the viewport (also behind the system status bar). Its first
 /// scrollable item reserves the *measured* toolbar, not a guessed 56dp.
 /// Headers may wrap at large text scales. No duplicate title for measurement,
@@ -28,8 +37,13 @@ class _RouteMastheadState extends State<QDoneRouteMasthead> {
   final _underlap = ValueNotifier(false);
   bool _requested = false;
   bool _queued = false;
-  void _update(ScrollMetrics m, int depth) {
-    if (depth != 0 || m.axis != Axis.vertical) return;
+  void _update(ScrollMetrics m, int depth, BuildContext? source) {
+    if (depth != 0 ||
+        m.axis != Axis.vertical ||
+        source?.getInheritedWidgetOfExactType<QDoneMastheadScrollExclusion>() !=
+            null) {
+      return;
+    }
     final next =
         (m.axisDirection == AxisDirection.up ? m.extentAfter : m.extentBefore) >
         .5;
@@ -68,12 +82,12 @@ class _RouteMastheadState extends State<QDoneRouteMasthead> {
               builder: (context, c) =>
                   NotificationListener<ScrollMetricsNotification>(
                     onNotification: (n) {
-                      _update(n.metrics, n.depth);
+                      _update(n.metrics, n.depth, n.context);
                       return false;
                     },
                     child: NotificationListener<ScrollNotification>(
                       onNotification: (n) {
-                        _update(n.metrics, n.depth);
+                        _update(n.metrics, n.depth, n.context);
                         return false;
                       },
                       child: widget.body(

@@ -1,3 +1,4 @@
+import 'package:qdone/features/assistant/presentation/chat_copy_action.dart';
 import 'package:qdone/features/assistant/presentation/keeper_review.dart';
 import 'package:qdone/features/assistant/presentation/keeper_thinking.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
@@ -155,7 +156,24 @@ class ChatTurnTile extends StatelessWidget {
     final due = draft?.localDue;
     final l10n = MaterialLocalizations.of(context);
     final keeper = draft?.keeper;
-    final proposal = keeper == null ? null : KeeperReview.fromFields(keeper);
+    final historical = turn.saved || turn.discarded || !current;
+    final proposal = keeper == null
+        ? null
+        : KeeperReview.forSuggestion(draft!, historical: historical);
+    final warnings = <String>[
+      if (!historical && proposal != null) ...[
+        if (proposal.needsTitle) 'название',
+        for (final entry in proposal.remaining.entries)
+          entry.value.isEmpty
+              ? entry.key.label
+              : '${entry.key.label} («${entry.value}»)',
+      ],
+    ];
+    final snapshotSchedule = <String>[
+      if (proposal?.date != null) l10n.formatShortDate(proposal!.date!),
+      if (proposal?.time != null)
+        l10n.formatTimeOfDay(proposal!.time!, alwaysUse24HourFormat: true),
+    ];
     final minutes =
         proposal?.displayedReminder(
           defaultReminderMinutes,
@@ -171,7 +189,9 @@ class ChatTurnTile extends StatelessWidget {
         ? 'Повтор не определён'
         : (proposal?.repeat ?? RecurrenceType.none).label;
     final reminderText =
-        proposal?.remaining.containsKey(TaskFormField.reminder) == true
+        historical && proposal != null && proposal.minutes == null
+        ? 'Напоминание не указано в записи'
+        : proposal?.remaining.containsKey(TaskFormField.reminder) == true
         ? 'Напоминание не определено'
         : minutes < 0
         ? 'Без напоминания'
@@ -194,15 +214,29 @@ class ChatTurnTile extends StatelessWidget {
                     t.elevatedSurface,
                   ),
                   shape: QDoneShape.of(context, radius: 22, cut: 18),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 15,
-                      vertical: 12,
-                    ),
-                    child: Text(
-                      turn.input,
-                      style: type.bodyMedium?.copyWith(height: 1.4),
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            15,
+                            12,
+                            0,
+                            12,
+                          ),
+                          child: Text(
+                            turn.input,
+                            style: type.bodyMedium?.copyWith(height: 1.4),
+                          ),
+                        ),
+                      ),
+                      ChatCopyAction(
+                        key: ValueKey('assistant-copy-${turn.id}'),
+                        text: turn.input,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -306,7 +340,7 @@ class ChatTurnTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      draft.title,
+                      draft.title.isEmpty ? 'Название не указано' : draft.title,
                       style: type.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
                         height: 1.13,
@@ -317,9 +351,9 @@ class ChatTurnTile extends StatelessWidget {
                         '${proposal.category?.name ?? TaskFormCategories.personal.name} · $priorityText',
                       ),
                       Text('$repeatText · $reminderText'),
-                      if (proposal.remaining.isNotEmpty)
+                      if (warnings.isNotEmpty)
                         Text(
-                          'Нужно уточнить: ${proposal.remaining.entries.map((e) => e.value.isEmpty ? e.key.label : "${e.key.label} («${e.value}»)").join(", ")}.',
+                          'Нужно уточнить: ${warnings.join(", ")}.',
                           style: type.bodySmall?.copyWith(color: t.warning),
                         ),
                     ],
@@ -335,7 +369,11 @@ class ChatTurnTile extends StatelessWidget {
                       children: [
                         Icon(Icons.event_outlined, size: 16, color: t.subdued),
                         Text(
-                          proposal != null
+                          historical && proposal != null
+                              ? (snapshotSchedule.isEmpty
+                                    ? 'Срок не сохранился в истории'
+                                    : snapshotSchedule.join(' · '))
+                              : proposal != null
                               ? [
                                   proposal.date == null
                                       ? 'Дата не определена'

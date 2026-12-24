@@ -29,7 +29,8 @@ final keeperInstallationProvider =
       return bridge.installation();
     });
 final keeperStatusProvider = FutureProvider.autoDispose<KeeperAvailability>(
-  (ref) async => (await ref.watch(keeperInstallationProvider.future)).availability,
+  (ref) async =>
+      (await ref.watch(keeperInstallationProvider.future)).availability,
 );
 final localChatModelProvider = Provider.autoDispose<LocalConversationModel?>(
   (ref) =>
@@ -669,32 +670,34 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Expanded(
-                            child: TextField(
-                              key: const ValueKey('assistant-note'),
-                              controller: _text,
-                              focusNode: _focus,
-                              readOnly: generating,
-                              minLines: 1,
-                              maxLines: compact ? 1 : 3,
-                              maxLength: TaskSuggestion.maxInputLength,
-                              keyboardType: TextInputType.multiline,
-                              textInputAction: TextInputAction.newline,
-                              style: type.bodyMedium,
-                              onChanged: (s) {
-                                final typed = s.trim().isNotEmpty;
-                                if (typed != _typed) {
-                                  setState(() => _typed = typed);
-                                }
-                              },
-                              decoration: const InputDecoration(
-                                hintText: 'Запишите задачу…',
-                                counterText: '',
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                filled: false,
-                                contentPadding: EdgeInsets.symmetric(
-                                  vertical: 11,
+                            child: QDoneMastheadScrollExclusion(
+                              child: TextField(
+                                key: const ValueKey('assistant-note'),
+                                controller: _text,
+                                focusNode: _focus,
+                                readOnly: generating,
+                                minLines: 1,
+                                maxLines: compact ? 1 : 3,
+                                maxLength: TaskSuggestion.maxInputLength,
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: TextInputAction.newline,
+                                style: type.bodyMedium,
+                                onChanged: (s) {
+                                  final typed = s.trim().isNotEmpty;
+                                  if (typed != _typed) {
+                                    setState(() => _typed = typed);
+                                  }
+                                },
+                                decoration: const InputDecoration(
+                                  hintText: 'Запишите задачу…',
+                                  counterText: '',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  filled: false,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    vertical: 11,
+                                  ),
                                 ),
                               ),
                             ),

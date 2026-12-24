@@ -56,6 +56,7 @@ Preview 10, 0.6.0-preview.10+2066; интеграция из шести обла
 - [Навигация](docs/preview/NAV_NEXT_RU.md): createAppRouter, UserSettings.startupPage, QDoneShell; восстановлена геометрия оригинальной «Волны», внешний URI сильнее стартовой настройки.
 - [Интерфейс](docs/preview/UI_NEXT_RU.md): QDoneStartupSurface, DeveloperDetails, TaskFormAddAction и оптимизация DailyPulseCard.
 - [Обновление частной модели Preview12](docs/preview/KEEPER_MODEL_UPDATE_12_RU.md): KeeperPack (два полных проверенных набора), KeeperInstall (ротация и восстановление), KeeperPlugin / KeeperInstallationProvider (реальная версия); PackUpgradeProbe, UI regression. Веса отдельно, main не менять.
+- [Поведение чата: шапка и копирование](docs/preview/KEEPER_CHAT_11_RU.md): `QDoneRouteMasthead`, `ChatCopyAction`, `chat_chrome_test.dart`.
 - [Кипер](docs/preview/KEEPER_INTEGRATION_NEXT_RU.md): KeeperBridge, KeeperLiteModel, KeeperFields, keeper_review.dart, закрытый нативный KeeperPlugin, KeeperTokens/Session/Pack. Публичный исходник содержит только код интеграции, веса отдельно. В мобильный Preview не перенесена вся Python-машина состояний.
 - [Независимая приёмка](docs/preview/QA_NEXT_RU.md): сценарии и анализ трассы виджета. Исторический [отчёт Preview 9](docs/android-qa/PREVIEW_9_RU.md) не используется как подтверждение Preview 10.
 
