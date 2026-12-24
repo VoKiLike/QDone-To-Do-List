@@ -1,10 +1,15 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/assistant/presentation/specter_orb_ink.dart';
 
-Future<Uint8List> frame(SpecterOrbInk painter, double phase) async {
+Future<Uint8List> frame(
+  SpecterOrbInk painter,
+  double phase, {
+  String? previewPath,
+}) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder)
     ..translate(48, 48)
@@ -13,6 +18,12 @@ Future<Uint8List> frame(SpecterOrbInk painter, double phase) async {
   final picture = recorder.endRecording();
   final image = await picture.toImage(96, 96);
   try {
+    if (previewPath != null) {
+      final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      await File(previewPath).writeAsBytes(
+        png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+      );
+    }
     final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
     return Uint8List.fromList(
       bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
@@ -40,6 +51,35 @@ void main() {
         return total;
       }
 
+      final previewDir = Platform.environment['QDONE_MOTION_PREVIEWS'];
+      if (previewDir != null) {
+        Directory(previewDir).createSync(recursive: true);
+        for (final i in [0, 1, 2, 3]) {
+          await frame(
+            dark,
+            i / 4,
+            previewPath: '$previewDir/specter-ink-dark-$i.png',
+          );
+          await frame(
+            SpecterOrbInk(Colors.black, Colors.grey),
+            i / 4,
+            previewPath: '$previewDir/specter-ink-mono-$i.png',
+          );
+        }
+      }
+      // Edges have no solid plate and fade fully before the padding.
+      for (final image in [a, b, end, mono]) {
+        for (var i = 0; i < 96; i++) {
+          for (final edge in [
+            5 * 96 + i,
+            90 * 96 + i,
+            96 * i + 5,
+            96 * i + 90,
+          ]) {
+            expect(image[edge * 4 + 3], lessThan(12));
+          }
+        }
+      }
       expect(delta(a, b), greaterThan(25000));
       expect(delta(a, mono), greaterThan(25000));
       expect(delta(a, end), lessThan(1500));
