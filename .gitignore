@@ -53,3 +53,8 @@ app.*.map.json
 *.onnx
 *.safetensors
 /keeper-private/
+
+# Offline release signing material
+*.pem
+*.p8
+*.key

@@ -74,10 +74,15 @@ void main() {
       expect(find.text('Кипер Lite установлен и проверен.'), findsOneWidget);
       expect(find.text('Заменить из файла'), findsOneWidget);
       expect(find.textContaining('Установлен · версия 0.11'), findsOneWidget);
-      selectedVersion = '0.9';
+      selectedVersion = '1.23.4';
       await tester.tap(find.byKey(const ValueKey('keeper-local-install')));
       await tester.pumpRouteFrames();
       expect(imports, 2);
+      expect(find.textContaining('Установлен · версия 1.23.4'), findsOneWidget);
+      selectedVersion = '0.9';
+      await tester.tap(find.byKey(const ValueKey('keeper-local-install')));
+      await tester.pumpRouteFrames();
+      expect(imports, 3);
       expect(find.textContaining('Установлен · версия 0.9'), findsOneWidget);
       expect(opens, 0);
       final history = find.text('История диалогов');

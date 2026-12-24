@@ -17,3 +17,5 @@ Read [AGENT_ENTRYPOINT_RU.md](AGENT_ENTRYPOINT_RU.md) first, then only the archi
 5. Provide one cumulative commit/bundle and concise handoff. No generated APK, private local model material or secret in Git. Review staged paths and test evidence before export.
 
 See [design system](docs/DESIGN_SYSTEM_RU.md), [architecture](docs/ARCHITECTURE_RU.md), [release gates](docs/RELEASE_READINESS_RU.md).
+
+Изменения установщика KEEPER: сверить [контракт пакета](docs/preview/KEEPER_SIGNED_PACK_RU.md). Никогда не включать закрытый ключ или веса в Git, APK и публичные артефакты.

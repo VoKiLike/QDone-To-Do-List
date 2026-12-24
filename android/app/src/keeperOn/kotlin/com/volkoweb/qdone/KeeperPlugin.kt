@@ -101,6 +101,8 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
             try {
                 val value = block()
                 main.post { if (attached) result.success(value) }
+            } catch (e: KeeperPack.Incompatible) {
+                main.post { if (attached) result.error("incompatible", "Версия протокола модели не поддерживается.", null) }
             } catch (e: Exception) {
                 main.post { if (attached) result.error(if(e is IllegalArgumentException) "input" else "model", "Проверьте комплект Кипера или сократите запись.", null) }
             } catch (e: LinkageError) {
@@ -150,18 +152,15 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
             if(!stage.mkdir())error("staging")
             try{
                 val input=resolver.openInputStream(uri)?:error("file unavailable")
-                val selected = input.use { KeeperPack.unpack(it,stage) }
+                input.use { KeeperPack.unpack(it,stage) }
                 val candidate=KeeperSession(stage)
                 try { check(candidate.predict("Напомни купить хлеб","").containsKey("intent")) }
                 finally { candidate.close() }
                 // A verified, explicitly selected different release replaces only the model.
-                // A same-release import is a no-op if the old install still opens.
+                // Explicit import also permits replacing legacy bytes with a signed envelope.
                 if (directory.exists()) {
                     try {
-                        val verified = KeeperPack.verify(directory)
                         load()
-                        if (verified == selected && version == selected &&
-                            KeeperPack.verify(directory) == selected) return@run true
                         // Cleanup if a previous interrupted transaction just reopened.
                         finishPrevious()
                     } catch (e:Exception) { closeSession() }

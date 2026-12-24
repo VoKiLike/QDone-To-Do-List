@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/theme/app_colors.dart';
@@ -60,6 +61,11 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
       notice = ok
           ? (remove ? 'Модель удалена.' : 'Кипер Lite установлен и проверен.')
           : (remove ? 'Не удалось удалить модель.' : 'Установка отменена.');
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      notice = error.code == 'incompatible'
+          ? 'Этой модели нужен другой протокол. Обновите QDone или выберите совместимую модель.'
+          : 'Не удалось проверить файл .qkeeper. Выберите оригинальный комплект QBiX.';
     } catch (_) {
       if (!mounted) return;
       notice =
@@ -149,7 +155,7 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Файл .qkeeper · версии 0.9 и 0.11. Распаковывать не нужно.',
+                    'Подписанный файл .qkeeper от QBiX или прежний комплект 0.9/0.11. Распаковывать не нужно.',
                   ),
                   if (status == KeeperAvailability.ready ||
                       status == KeeperAvailability.invalid)

@@ -17,7 +17,9 @@ class KeeperBridge {
   const KeeperBridge();
   // Stable channel protocol name: existing installations must survive upgrades.
   static const channel = MethodChannel('qdone/keeper_lite_09');
-  static const supportedVersions = ['0.9', '0.11'];
+  static final _modelVersion = RegExp(
+    r'^(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){1,2}$',
+  );
 
   Future<KeeperInstallation> installation() async {
     try {
@@ -27,7 +29,7 @@ class KeeperBridge {
       }
       if (status != null && status.startsWith('ready:')) {
         final version = status.substring('ready:'.length);
-        if (supportedVersions.contains(version)) {
+        if (_modelVersion.hasMatch(version)) {
           return KeeperInstallation(KeeperAvailability.ready, version);
         }
         return const KeeperInstallation(KeeperAvailability.invalid);

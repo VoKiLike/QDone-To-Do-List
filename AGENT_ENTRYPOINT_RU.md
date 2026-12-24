@@ -25,7 +25,7 @@
 | Настройки / заставка | `lib/features/settings/domain/user_settings.dart`, `presentation/pages/`, `lib/features/startup/` | Настройки устойчивы к перезапуску; изображение/кадр/фраза локально. |
 | Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
 | Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
-| KEEPER | `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite v0.9 или v0.11 (явная замена), не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
+| KEEPER | `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite: подписанные независимые релизы keeper-nlu-v1; для старых v0.9/v0.11 — точные исходные комплекты, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/`; файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
 
@@ -55,8 +55,10 @@ Preview 10, 0.6.0-preview.10+2066; интеграция из шести обла
 - [Виджет](docs/preview/WIDGET_NEXT_RU.md): TaskMutationService.onCommitted, WidgetCommitSignal, WidgetPublishQueue, QDoneWidgetProvider; свежая БД до публикации и осторожная работа с повторной галочкой.
 - [Навигация](docs/preview/NAV_NEXT_RU.md): createAppRouter, UserSettings.startupPage, QDoneShell; восстановлена геометрия оригинальной «Волны», внешний URI сильнее стартовой настройки.
 - [Интерфейс](docs/preview/UI_NEXT_RU.md): QDoneStartupSurface, DeveloperDetails, TaskFormAddAction и оптимизация DailyPulseCard.
-- [Обновление частной модели Preview12](docs/preview/KEEPER_MODEL_UPDATE_12_RU.md): KeeperPack (два полных проверенных набора), KeeperInstall (ротация и восстановление), KeeperPlugin / KeeperInstallationProvider (реальная версия); PackUpgradeProbe, UI regression. Веса отдельно, main не менять.
+- [Обновление частной модели Preview12](docs/preview/KEEPER_MODEL_UPDATE_12_RU.md): KeeperPack ([формат подписанных обновлений](docs/preview/KEEPER_SIGNED_PACK_RU.md), два прежних точных набора), KeeperInstall (ротация и восстановление), KeeperPlugin / KeeperInstallationProvider (реальная версия); PackUpgradeProbe, UI regression. Веса отдельно, main не менять.
 - [Поведение чата: шапка и копирование](docs/preview/KEEPER_CHAT_11_RU.md): `QDoneRouteMasthead`, `ChatCopyAction`, `chat_chrome_test.dart`.
+- [Черновик и явные списки Preview12](docs/preview/KEEPER_DIALOG_12_RU.md): KeeperLiteModel, KeeperFields, KeeperReview, KeeperExplicitSteps. Не пересчитывать историческую дату, не сохранять без названия или подтверждения.
+- [Спектр анимации](docs/SPECTER_MOTION_RU.md): SpecterOrbInk, отдельный painter, движение и прозрачность в рамках короткого состояния ответа.
 - [Кипер](docs/preview/KEEPER_INTEGRATION_NEXT_RU.md): KeeperBridge, KeeperLiteModel, KeeperFields, keeper_review.dart, закрытый нативный KeeperPlugin, KeeperTokens/Session/Pack. Публичный исходник содержит только код интеграции, веса отдельно. В мобильный Preview не перенесена вся Python-машина состояний.
 - [Независимая приёмка](docs/preview/QA_NEXT_RU.md): сценарии и анализ трассы виджета. Исторический [отчёт Preview 9](docs/android-qa/PREVIEW_9_RU.md) не используется как подтверждение Preview 10.
 
