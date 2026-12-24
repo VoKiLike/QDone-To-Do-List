@@ -69,10 +69,31 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
         val checked = KeeperPack.verify(directory)
         return KeeperSession(directory).also { session = it; version = checked }
     }
+    private fun finishPrevious() {
+        // Once current has opened, cleanup can retry on next load.
+        try { KeeperInstall.finish(previous) } catch (_:Exception) {}
+    }
     private fun load(): KeeperSession {
         return session ?: run {
             KeeperInstall.recover(directory, previous)
-            openCurrent()
+            val opened = try { openCurrent() }
+            catch (first:Exception) {
+                if (!previous.exists()) throw first
+                try {
+                    KeeperPack.verify(previous)
+                    KeeperInstall.rollback(directory, previous)
+                    openCurrent()
+                } catch (recovery:Exception) { first.addSuppressed(recovery); throw first }
+            } catch (first:LinkageError) {
+                if (!previous.exists()) throw first
+                try {
+                    KeeperPack.verify(previous)
+                    KeeperInstall.rollback(directory, previous)
+                    openCurrent()
+                } catch (recovery:Exception) { first.addSuppressed(recovery); throw first }
+            }
+            finishPrevious()
+            opened
         }
     }
     private fun run(result: MethodChannel.Result, block: () -> Any?) {
@@ -137,8 +158,12 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
                 // A same-release import is a no-op if the old install still opens.
                 if (directory.exists()) {
                     try {
+                        val verified = KeeperPack.verify(directory)
                         load()
-                        if (version == selected) return@run true
+                        if (verified == selected && version == selected &&
+                            KeeperPack.verify(directory) == selected) return@run true
+                        // Cleanup if a previous interrupted transaction just reopened.
+                        finishPrevious()
                     } catch (e:Exception) { closeSession() }
                 }
                 closeSession()
@@ -155,7 +180,7 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
                 }
                 // A cleanup error must not falsely report a completed swap as a failed import.
                 // Recovery will retry cleanup after restart.
-                try { KeeperInstall.finish(previous) } catch (_:Exception) {}
+                finishPrevious()
                 true
             } finally { if(stage.exists())stage.deleteRecursively() }
         }

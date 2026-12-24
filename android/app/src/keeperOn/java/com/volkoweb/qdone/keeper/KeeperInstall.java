@@ -25,8 +25,8 @@ public final class KeeperInstall {
             KeeperPack.verify(previous);
             clear(current);move(previous,current);return;
         }
-        // A complete current directory was activated after a successful smoke test.
-        clear(previous);
+        // Both are present: do not discard previous until current actually opens.
+        // Kotlin finishes cleanup only after reopening the ORT session.
     }
     /** The caller must smoke-test the verified stage, release the session and recover first. */
     public static void promote(File current,File stage,File previous)throws Exception{

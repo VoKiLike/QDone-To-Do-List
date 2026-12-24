@@ -69,6 +69,8 @@ public final class PackUpgradeProbe {
         same(version,KeeperPack.verify(current));smoke(current);
         // Recovery after completed activation but before cleanup keeps the new graph.
         KeeperInstall.recover(current,previous);same(version,KeeperPack.verify(current));
+        same("0.9",KeeperPack.verify(previous)); // cold-open failure still has old bytes
+        smoke(current);KeeperInstall.finish(previous);
         if(previous.exists())throw new AssertionError("Backup cleanup");
         // User explicitly imports old pack again to downgrade.
         extract(old,stage,"0.9");smoke(stage);KeeperInstall.promote(current,stage,previous);
