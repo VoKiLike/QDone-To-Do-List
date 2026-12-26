@@ -259,4 +259,72 @@ void main() {
       isNull,
     );
   });
+  test(
+    'exact clock correction can fill absent time, not conflicting or uncertain time',
+    () {
+      final now = DateTime(2026, 12, 30, 8);
+      const source = 'Подготовить стенд дата 31.12';
+      final empty = KeeperLiteModel.propose(
+        source,
+        prediction(source, 'CREATE', {
+          'TITLE': 'Подготовить стенд',
+          'DATE': '31.12',
+        }),
+        null,
+        localNow: now,
+      ).draft!;
+      expect(empty.keeper!.timeKey, isNull);
+      const edit = 'Нет, не на 11:15, а на 16:40';
+      final filled = KeeperLiteModel.propose(
+        edit,
+        prediction(edit, 'UPDATE', {'OLD_TIME': '11:15', 'TIME': '16:40'}),
+        empty,
+        localNow: now,
+      ).draft!;
+      expect(filled.keeper!.locked, false);
+      expect(filled.keeper!.timeKey, '16:40');
+      expect(filled.keeper!.values['TIME'], '16:40');
+      expect(filled.keeper!.dateKey, '2026-12-31');
+      expect(filled.title, empty.title);
+      final conflict = KeeperLiteModel.propose(
+        edit,
+        prediction(edit, 'UPDATE', {'OLD_TIME': '11:15', 'TIME': '16:40'}),
+        filled,
+        localNow: now,
+      ).draft!;
+      expect(conflict.keeper!.locked, isTrue);
+      expect(conflict.keeper!.timeKey, '16:40');
+      const ambiguous = 'Не в одиннадцать, а в четыре дня';
+      final unresolved = KeeperLiteModel.propose(
+        ambiguous,
+        prediction(ambiguous, 'UPDATE', {
+          'OLD_TIME': 'одиннадцать',
+          'TIME': 'четыре дня',
+        }),
+        empty,
+        localNow: now,
+      ).draft!;
+      expect(unresolved.keeper!.timeKey, isNull);
+      const unclearOld = 'Подготовить стенд дата 31.12 в четыре';
+      final hasUnresolved = KeeperLiteModel.propose(
+        unclearOld,
+        prediction(unclearOld, 'CREATE', {
+          'TITLE': 'Подготовить стенд',
+          'DATE': '31.12',
+          'TIME': 'четыре',
+        }),
+        null,
+        localNow: now,
+      ).draft!;
+      expect(hasUnresolved.keeper!.timeKey, isNull);
+      final blocked = KeeperLiteModel.propose(
+        edit,
+        prediction(edit, 'UPDATE', {'OLD_TIME': '11:15', 'TIME': '16:40'}),
+        hasUnresolved,
+        localNow: now,
+      ).draft!;
+      expect(blocked.keeper!.locked, isTrue);
+      expect(blocked.keeper!.timeKey, isNull);
+    },
+  );
 }

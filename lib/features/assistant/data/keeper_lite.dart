@@ -355,7 +355,14 @@ class KeeperLiteModel implements LocalConversationModel {
     final clockEdit = update
         ? KeeperCalendar.clockCorrection(parentInput)
         : null;
-    if (clockEdit != null && clockEdit.oldTime != old?.timeKey) {
+    // A previously absent clock can be supplied by an exact old/new phrase:
+    // there is no known field to contradict. An unresolved stored clock is not
+    // absent, and a known conflicting clock still locks the stale draft.
+    final previousClockPresent =
+        old?.timeKey != null || old?.values.containsKey('TIME') == true;
+    if (clockEdit != null &&
+        previousClockPresent &&
+        clockEdit.oldTime != old?.timeKey) {
       return lockedReply(
         'Указанное прежнее время отличается от времени черновика. Какое время оставить?',
       );
