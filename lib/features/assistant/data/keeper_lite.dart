@@ -264,6 +264,35 @@ class KeeperLiteModel implements LocalConversationModel {
       }
     }
     final parentInput = explicit?.parentText(input) ?? input;
+    // Two fragments of a single source-proven week+weekday may be repaired;
+    // all other multiple DATE fields still hit the ambiguity gate below.
+    final now = localNow ?? DateTime.now();
+    if (fields['DATE']?.length == 2 && !fields.containsKey('OLD_DATE')) {
+      final dateFragments = <({int start, int end})>[
+        for (final item in spans)
+          if (item['label'] == 'DATE' &&
+              (explicit == null ||
+                  (item['end'] as int) <= explicit.start ||
+                  (item['start'] as int) >= explicit.end))
+            (start: item['start'] as int, end: item['end'] as int),
+      ];
+      final titleRanges = <({int start, int end})>[
+        for (final item in spans)
+          if (item['label'] == 'TITLE')
+            (start: item['start'] as int, end: item['end'] as int),
+      ];
+      final recovered = KeeperCalendar.coalesceWeekDate(
+        input,
+        dateFragments,
+        anchor: now,
+        titleRange: titleRanges.length == 1 ? titleRanges.single : null,
+        titleSpan: fields['TITLE']?.length == 1
+            ? fields['TITLE']!.single
+            : null,
+        update: update,
+      );
+      if (recovered != null) fields['DATE'] = [recovered];
+    }
     final relativeEdit =
         update &&
         RegExp(
@@ -306,7 +335,6 @@ class KeeperLiteModel implements LocalConversationModel {
         (update ? active!.title : labeledTitle) ??
         '';
     final needsTitle = title.trim().isEmpty;
-    final now = localNow ?? DateTime.now();
     final schedule = KeeperCalendar.phrases(
       parentInput,
       dateSpan: fields['DATE']?.single,

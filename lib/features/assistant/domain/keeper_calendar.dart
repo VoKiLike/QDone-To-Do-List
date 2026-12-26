@@ -35,20 +35,18 @@ class KeeperCalendar {
   static const wk =
       r'(?:на )?(?:этой|следующей) неделе|(?:этой|следующей) недели';
   static final datePattern =
-      r'(?:' +
-      KeeperRussianTemporal.monthDatePattern +
-      '|' +
-      KeeperRussianTemporal.relativeDatePattern +
-      r'|послезавтра|завтра|сегодня|на (?:один )?день (?:позже|раньше)|\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.\d{4})?|(?:(?:' +
-      wk +
-      r') )?(?:в |во )?(?:(?:этот|эту|это|следующий|следующую|следующее) )?(?:' +
-      weekday +
-      r')(?: (?:' +
-      wk +
+      '(?:${KeeperRussianTemporal.monthDatePattern}|${KeeperRussianTemporal.relativeDatePattern}'
+      r'|послезавтра|завтра|сегодня|на (?:один )?день (?:позже|раньше)|\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.\d{4})?|(?:(?:'
+      '$wk'
+      r') )?(?:в |во )?(?:(?:этот|эту|это|следующий|следующую|следующее) )?(?:'
+      '$weekday'
+      r')(?: (?:'
+      '$wk'
       r'))?)';
   static const timePattern = r'(?:[0-2]?[0-9]:[0-9]{2})';
   static final _dRE = RegExp(
-    r'(?<![а-яa-z0-9.])' + datePattern + r'(?![а-яa-z0-9]|\.\d)',
+    '(?<![а-яa-z0-9.])$datePattern'
+    r'(?![а-яa-z0-9]|\.\d)',
     caseSensitive: false,
   );
   static final _tRE = RegExp(
@@ -68,15 +66,94 @@ class KeeperCalendar {
         r')(?![а-яa-z0-9])',
   );
   static final _monthRE = RegExp(
-    '^(' +
-        KeeperRussianTemporal.dayWordsPattern +
-        ') (' +
-        KeeperRussianTemporal.months.keys.join('|') +
-        r')(?: (\d{4})(?: года)?)?$',
+    '^(${KeeperRussianTemporal.dayWordsPattern}) (${KeeperRussianTemporal.months.keys.join('|')})'
+    r'(?: (\d{4})(?: года)?)?$',
   );
   static final _relativeRE = RegExp(
-    r'^через (' + KeeperRussianTemporal.numberPattern + r') (?:день|дня|дней)$',
+    '^через (${KeeperRussianTemporal.numberPattern}) (?:день|дня|дней)\$',
   );
+
+  /// Repair only fragmented DATE spans that are both within the same complete,
+  /// contiguous supported week+weekday phrase. Never reconcile separate dates.
+  /// Offsets are already-validated UTF-16 offsets into the original input.
+  static String? coalesceWeekDate(
+    String input,
+    List<({int start, int end})> fragments, {
+    required DateTime anchor,
+    ({int start, int end})? titleRange,
+    String? titleSpan,
+    required bool update,
+  }) {
+    if (fragments.length != 2 ||
+        RegExp(
+          r'(?:^|[^а-я])(?:не|нет|или|либо)(?:[^а-я]|$)',
+          caseSensitive: false,
+        ).hasMatch(input)) {
+      return null;
+    }
+    final dates = _dRE.allMatches(input).toList();
+    if (dates.length != 1) return null;
+    final found = dates.single;
+    final phrase = found[0]!;
+    if (!RegExp(
+      '^(?:(?:на )?(?:этой|следующей) неделе (?:в |во )?(?:$weekday)|'
+      '(?:в |во )?(?:$weekday) (?:этой|следующей) недели)\$',
+      caseSensitive: false,
+    ).hasMatch(phrase)) {
+      return null;
+    }
+    if (titleRange != null &&
+        titleRange.start < found.end &&
+        titleRange.end > found.start) {
+      return null;
+    }
+    final outside =
+        '${input.substring(0, found.start)} ${input.substring(found.end)}';
+    if (RegExp(
+      r'(?<![а-я])(?:на выходных|в выходные|на (?:этой|следующей) неделе|на днях|потом)(?![а-я])',
+      caseSensitive: false,
+    ).hasMatch(outside)) {
+      return null;
+    }
+    final weekWord = RegExp(
+      r'(?<![а-я])(?:этой|следующей)(?![а-я])',
+      caseSensitive: false,
+    ).firstMatch(phrase);
+    final dayWord = RegExp(
+      '(?<![а-я])(?:$weekday)(?![а-я])',
+      caseSensitive: false,
+    ).firstMatch(phrase);
+    if (weekWord == null ||
+        dayWord == null ||
+        dateKey(phrase, anchor) == null) {
+      return null;
+    }
+    final ordered = [...fragments]..sort((a, b) => a.start.compareTo(b.start));
+    if (ordered.first.end > ordered.last.start ||
+        ordered.any(
+          (f) => f.start < found.start || f.end > found.end || f.end <= f.start,
+        )) {
+      return null;
+    }
+    bool touches(({int start, int end}) f, RegExpMatch word) =>
+        f.start < found.start + word.end && f.end > found.start + word.start;
+    if (!((touches(ordered.first, weekWord) &&
+            touches(ordered.last, dayWord)) ||
+        (touches(ordered.first, dayWord) && touches(ordered.last, weekWord)))) {
+      return null;
+    }
+    if (titleSpan != null && _clean(titleSpan).contains(_clean(phrase))) {
+      return null;
+    }
+    final result = phrases(
+      input,
+      dateSpan: phrase,
+      titleSpan: titleSpan,
+      update: update,
+      anchor: anchor,
+    );
+    return result.date == _clean(phrase) ? phrase : null;
+  }
 
   static RegExpMatch? _correction(String raw) => RegExp(
     r'^(?:(?:ой|нет|поправка|перенеси|исправь)[,\s]+)*не\s+(?:на\s+|в\s+)?(.+?)\s*,?\s*а\s+(?:на\s+|в\s+)?(.+?)[.!]?$',

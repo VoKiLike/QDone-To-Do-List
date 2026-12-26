@@ -175,4 +175,88 @@ void main() {
     ).draft!;
     expect(wrong.keeper!.locked, isTrue);
   });
+  test('fragmented DATE repair needs a single source-proven week+day', () {
+    final now = DateTime(2026, 12, 28, 8);
+    Map<String, Object> split(
+      String text,
+      String first,
+      String second, {
+      String title = 'проверить освещение',
+    }) => {
+      'intent': 'CREATE',
+      'decision': 'CREATE',
+      'spans': [
+        for (final e in [('DATE', first), ('DATE', second), ('TITLE', title)])
+          {
+            'label': e.$1,
+            'text': e.$2,
+            'start': text.indexOf(e.$2),
+            'end': text.indexOf(e.$2) + e.$2.length,
+          },
+      ],
+    };
+    const valid = 'На следующей неделе во вторник проверить освещение';
+    final a = KeeperLiteModel.propose(
+      valid,
+      split(valid, 'следующей', 'вторник'),
+      null,
+      localNow: now,
+    ).draft!;
+    expect(a.keeper!.dateKey, '2027-01-05');
+    expect(a.title, 'проверить освещение');
+    expect(a.keeper!.source, valid);
+    const suffix = 'В четверг этой недели проверить освещение';
+    final b = KeeperLiteModel.propose(
+      suffix,
+      split(suffix, 'четверг', 'этой'),
+      null,
+      localNow: now,
+    ).draft!;
+    expect(b.keeper!.dateKey, '2026-12-31');
+    for (final raw in [
+      'На следующей неделе во вторник или в пятницу проверить освещение',
+      'На следующей неделе во вторник этой недели проверить освещение',
+      'На следующей неделе в следующий вторник проверить освещение',
+      'На следующей неделе во вторник, завтра проверить освещение',
+      'Не на следующей неделе во вторник проверить освещение',
+      'На следующей неделе во вторник на выходных проверить освещение',
+      'На следующей неделе, отдельно во вторник проверить освещение',
+    ]) {
+      expect(
+        KeeperLiteModel.propose(
+          raw,
+          split(raw, 'следующей', 'вторник'),
+          null,
+          localNow: now,
+        ).draft,
+        isNull,
+        reason: raw,
+      );
+    }
+    const titled = 'На следующей неделе во вторник проверить освещение';
+    expect(
+      KeeperLiteModel.propose(
+        titled,
+        split(
+          titled,
+          'следующей',
+          'вторник',
+          title: 'вторник проверить освещение',
+        ),
+        null,
+        localNow: now,
+      ).draft,
+      isNull,
+    );
+    const quoted = '«На следующей неделе во вторник» проверить освещение';
+    expect(
+      KeeperLiteModel.propose(
+        quoted,
+        split(quoted, 'следующей', 'вторник'),
+        null,
+        localNow: now,
+      ).draft,
+      isNull,
+    );
+  });
 }
