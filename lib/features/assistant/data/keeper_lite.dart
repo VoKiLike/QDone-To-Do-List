@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
 import '../domain/keeper_explicit_steps.dart';
+import '../domain/keeper_explicit_step_edit.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 
@@ -152,7 +153,7 @@ class KeeperLiteModel implements LocalConversationModel {
     LocalReply lockedReply(String message) =>
         LocalReply(text: message, draft: revisited(locked: true));
     if (RegExp(
-      r'(?:^|\s)(?:не сохраняй|не надо сохранять|пока не|не подтверждаю)(?:[.!?,\s]|$)',
+      r'(?<![а-яё])(?:не сохраняй|не надо сохранять|пока не|не подтверждаю|не (?:трогай(?:те)?|меняй(?:те)?|изменяй(?:те)?|добавляй(?:те)?|удаляй(?:те)?|убирай(?:те)?|заменяй(?:те)?|записывай(?:те)?)|ничего не (?:делай|меняй|добавляй|удаляй|записывай)|оставь(?:те)? (?:вс[её] )?как есть|не (?:надо|нужно) (?:менять|добавлять|удалять|убирать|заменять|записывать|сохранять))(?![а-яё])',
       caseSensitive: false,
     ).hasMatch(input)) {
       return lockedReply(
@@ -161,7 +162,8 @@ class KeeperLiteModel implements LocalConversationModel {
     }
     if (active != null &&
         active.keeper?.needsTitle == true &&
-        !active.keeper!.locked) {
+        !active.keeper!.locked &&
+        !KeeperExplicitStepEdit.looksLike(input)) {
       final supplied = _titleResponse(input, intent);
       if (supplied != null) {
         return LocalReply(
@@ -241,6 +243,51 @@ class KeeperLiteModel implements LocalConversationModel {
         throw const FormatException('Границы распознанного текста не совпали.');
       }
       (fields[key] ??= []).add(v);
+    }
+    // A whole, explicit checklist command may revise only the current unsaved
+    // draft after the model's UPDATE/CORRECT gate and validated source spans.
+    if (KeeperExplicitStepEdit.looksLike(input)) {
+      if (!update ||
+          active?.keeper == null ||
+          active!.keeper!.locked ||
+          (result['authorization'] != null &&
+              result['authorization'] != 'NONE')) {
+        return lockedReply('Уточните действие с текущим черновиком.');
+      }
+      try {
+        final edit = KeeperExplicitStepEdit.parse(input)!;
+        if (edit.kind == KeeperStepEditKind.add &&
+            fields.containsKey('REMOVE_SUBTASK')) {
+          return lockedReply(
+            'Не удалось однозначно определить изменение списка.',
+          );
+        }
+        // Extra model fields may be part of the literal operand, but not a
+        // competing title/time/category/etc. outside of it.
+        for (final item in spans) {
+          if (item['label'] == 'SUBTASK' || item['label'] == 'REMOVE_SUBTASK') {
+            continue;
+          }
+          final a = item['start'] as int, b = item['end'] as int;
+          if (!edit.ranges.any((r) => a >= r.start && b <= r.end)) {
+            return lockedReply('Уточните одно изменение списка подзадач.');
+          }
+        }
+        final checklist = edit.apply(active.checklist);
+        return LocalReply(
+          text:
+              'Список подзадач уточнён. Проверьте новую карточку перед сохранением.',
+          draft: TaskSuggestion(
+            title: active.title,
+            notes: active.notes,
+            localDue: active.localDue,
+            checklist: checklist,
+            keeper: active.keeper!.next(source: input),
+          ),
+        );
+      } on FormatException catch (e) {
+        return lockedReply(e.message);
+      }
     }
     // Never use a grammar to bypass a negative/destructive intent or the
     // model's authorization gate. Every native UTF-16 span was validated above.
