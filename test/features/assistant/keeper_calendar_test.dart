@@ -141,7 +141,7 @@ void main() {
       expect(corrected.last.keeper!.timeKey, '14:00');
     },
   );
-  test('an unresolved week edit cannot reuse a previously resolved date', () {
+  test('an unresolved week edit retains but locks the previous snapshot', () {
     const initial = 'Встреча завтра в 17:00';
     final draft = KeeperLiteModel.propose(
       initial,
@@ -160,7 +160,9 @@ void main() {
       draft,
       localNow: DateTime(2026, 12, 24),
     ).draft!;
-    expect(r.keeper!.dateKey, isNull);
+    expect(r.keeper!.locked, isTrue);
+    expect(r.keeper!.dateKey, draft.keeper!.dateKey);
+    expect(r.keeper!.values, draft.keeper!.values);
     expect(r.keeper!.timeKey, '17:00');
   });
   test('missing fields are not fabricated; calendar days survive DST', () {

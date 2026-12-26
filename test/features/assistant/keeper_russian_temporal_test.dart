@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/keeper_calendar.dart';
+import 'package:qdone/features/assistant/domain/keeper_fields.dart';
+import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 
 Map<String, Object> prediction(
   String text,
@@ -325,6 +327,100 @@ void main() {
       ).draft!;
       expect(blocked.keeper!.locked, isTrue);
       expect(blocked.keeper!.timeKey, isNull);
+    },
+  );
+  test(
+    'unresolved schedule edits lock atomically and retain every prior field',
+    () {
+      final now = DateTime(2027, 2, 1, 8, 0);
+      final original = TaskSuggestion(
+        title: 'Подготовить стенд',
+        notes: 'Место: актовый зал',
+        localDue: DateTime(2027, 2, 4, 13, 25),
+        checklist: ['Проверить розетки', 'Взять маркер'],
+        keeper: KeeperFields(
+          source: 'Исходный полный черновик',
+          id: 'snapshot-original',
+          revision: 4,
+          values: {
+            'DATE': '04.02.2027',
+            'TIME': '13:25',
+            'CATEGORY': 'Работа',
+            'PRIORITY': 'высокий',
+            'REPEAT': 'еженедельно',
+            'REMINDER': 'за 20 минут',
+          },
+          dateKey: '2027-02-04',
+          timeKey: '13:25',
+        ),
+      );
+      for (final (input, slots) in [
+        ('Перенеси на выходных', {'DATE': 'на выходных'}),
+        ('Перенеси на 31.02', {'DATE': '31.02'}),
+        ('Не в четверг', {'DATE': 'четверг'}),
+        ('Встречу перенеси примерно в 18:00', {'TIME': '18:00'}),
+        ('Не в 19:45', {'TIME': '19:45'}),
+        (
+          'Перенеси на 31.02 в 20:10 и принеси колонки',
+          {'DATE': '31.02', 'TIME': '20:10', 'SUBTASK': 'принеси колонки'},
+        ),
+      ]) {
+        final result = KeeperLiteModel.propose(
+          input,
+          prediction(input, 'UPDATE', slots),
+          original,
+          localNow: now,
+        ).draft!;
+        expect(result.keeper!.locked, true, reason: input);
+        expect(result.title, original.title, reason: input);
+        expect(result.notes, original.notes, reason: input);
+        expect(result.localDue, original.localDue);
+        expect(result.checklist.join('|'), original.checklist.join('|'));
+        expect(result.keeper!.source, original.keeper!.source);
+        expect(result.keeper!.id, original.keeper!.id);
+        expect(result.keeper!.revision, original.keeper!.revision + 1);
+        expect(result.keeper!.dateKey, original.keeper!.dateKey);
+        expect(result.keeper!.timeKey, original.keeper!.timeKey);
+        expect(
+          result.keeper!.values.toString(),
+          original.keeper!.values.toString(),
+        );
+      }
+      const valid = 'Перенеси на 20:10';
+      final changed = KeeperLiteModel.propose(
+        valid,
+        prediction(valid, 'UPDATE', {'TIME': '20:10'}),
+        original,
+        localNow: now,
+      ).draft!;
+      expect(changed.keeper!.locked, false);
+      expect(changed.keeper!.timeKey, '20:10');
+      expect(changed.keeper!.dateKey, '2027-02-04');
+      expect(changed.checklist.join('|'), original.checklist.join('|'));
+      expect(changed.notes, original.notes);
+      expect(changed.keeper!.values['CATEGORY'], 'Работа');
+
+      final unresolved = TaskSuggestion(
+        title: 'Другое дело',
+        keeper: KeeperFields(
+          source: 'Другое дело на днях',
+          values: {'DATE': 'на днях', 'TIME': 'в полдень'},
+        ),
+      );
+      const retry = 'Перенеси на 31.02';
+      final retained = KeeperLiteModel.propose(
+        retry,
+        prediction(retry, 'UPDATE', {'DATE': '31.02'}),
+        unresolved,
+        localNow: now,
+      ).draft!;
+      expect(retained.keeper!.locked, true);
+      expect(
+        retained.keeper!.values.toString(),
+        unresolved.keeper!.values.toString(),
+      );
+      expect(retained.keeper!.dateKey, isNull);
+      expect(retained.keeper!.timeKey, isNull);
     },
   );
 }

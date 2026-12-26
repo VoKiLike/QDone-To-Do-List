@@ -446,6 +446,24 @@ class KeeperLiteModel implements LocalConversationModel {
     final tk = schedule.attemptedTime
         ? KeeperCalendar.timeKey(schedule.time)
         : old?.timeKey;
+    // A proposed schedule edit is atomic at draft level. If any attempted
+    // temporal value is unresolved, do not clear a prior absolute key, replace
+    // its source fields, or partially apply another proposed change.
+    if (update &&
+        ((schedule.attemptedDate && dk == null) ||
+            (schedule.attemptedTime && tk == null))) {
+      return LocalReply(
+        text:
+            'Не удалось однозначно определить дату или время. Уточните задачу новой записью; прежняя карточка сохранена для просмотра и недоступна для подтверждения.',
+        draft: TaskSuggestion(
+          title: active!.title,
+          notes: active.notes,
+          localDue: active.localDue,
+          checklist: active.checklist,
+          keeper: active.keeper!.next(locked: true),
+        ),
+      );
+    }
     if (!update &&
         schedule.date != null &&
         dk != null &&
