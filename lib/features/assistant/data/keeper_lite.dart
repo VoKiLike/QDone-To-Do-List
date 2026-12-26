@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
 import '../domain/keeper_explicit_steps.dart';
+import '../domain/keeper_explicit_note.dart';
 import '../domain/keeper_explicit_step_edit.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
@@ -152,10 +153,17 @@ class KeeperLiteModel implements LocalConversationModel {
           );
     LocalReply lockedReply(String message) =>
         LocalReply(text: message, draft: revisited(locked: true));
+    KeeperExplicitNote? note;
+    try {
+      note = KeeperExplicitNote.parse(input);
+    } on FormatException catch (e) {
+      return lockedReply(e.message);
+    }
+    final noteMasked = note?.mask(input) ?? input;
     if (RegExp(
       r'(?<![а-яё])(?:не сохраняй|не надо сохранять|пока не|не подтверждаю|не (?:трогай(?:те)?|меняй(?:те)?|изменяй(?:те)?|добавляй(?:те)?|удаляй(?:те)?|убирай(?:те)?|заменяй(?:те)?|записывай(?:те)?)|ничего не (?:делай|меняй|добавляй|удаляй|записывай)|оставь(?:те)? (?:вс[её] )?как есть|не (?:надо|нужно) (?:менять|добавлять|удалять|убирать|заменять|записывать|сохранять))(?![а-яё])',
       caseSensitive: false,
-    ).hasMatch(input)) {
+    ).hasMatch(noteMasked)) {
       return lockedReply(
         'Сохранение на паузе. Прежняя версия больше не подтверждается. Для продолжения сформулируйте задачу заново или отбросьте эту карточку.',
       );
@@ -163,7 +171,8 @@ class KeeperLiteModel implements LocalConversationModel {
     if (active != null &&
         active.keeper?.needsTitle == true &&
         !active.keeper!.locked &&
-        !KeeperExplicitStepEdit.looksLike(input)) {
+        !KeeperExplicitStepEdit.looksLike(input) &&
+        note == null) {
       final supplied = _titleResponse(input, intent);
       if (supplied != null) {
         return LocalReply(
@@ -247,6 +256,8 @@ class KeeperLiteModel implements LocalConversationModel {
     // A whole, explicit checklist command may revise only the current unsaved
     // draft after the model's UPDATE/CORRECT gate and validated source spans.
     if (KeeperExplicitStepEdit.looksLike(input)) {
+      if (note != null)
+        return lockedReply('Укажите одно изменение описания или подзадачи.');
       if (!update ||
           active?.keeper == null ||
           active!.keeper!.locked ||
@@ -289,17 +300,49 @@ class KeeperLiteModel implements LocalConversationModel {
         return lockedReply(e.message);
       }
     }
+    final effectiveSpans = <Map>[];
+    if (note != null) {
+      if (update &&
+          (result['authorization'] != null &&
+              result['authorization'] != 'NONE')) {
+        return lockedReply('Уточните описание текущего черновика.');
+      }
+      if (!update && active != null && noteMasked.trim().isEmpty) {
+        return lockedReply('Уточните, описание какой задачи нужно изменить.');
+      }
+      fields.clear();
+    }
+    for (final item in spans) {
+      final a = item['start'] as int, b = item['end'] as int;
+      if (note?.includes(a, b) == true) continue;
+      if (note?.overlaps(a, b) == true) {
+        // An explicitly labeled parent title in the remaining source is
+        // authoritative; otherwise a cross-boundary span is ambiguous.
+        if (!update &&
+            item['label'] == 'TITLE' &&
+            _explicitParentTitle(noteMasked) != null) {
+          continue;
+        }
+        return lockedReply(
+          'Уточните границу названия, описания и других полей.',
+        );
+      }
+      effectiveSpans.add(item as Map);
+      if (note != null) {
+        (fields[item['label'] as String] ??= []).add(item['text'] as String);
+      }
+    }
     // Never use a grammar to bypass a negative/destructive intent or the
     // model's authorization gate. Every native UTF-16 span was validated above.
     if (!update && !fields.containsKey('REMOVE_SUBTASK')) {
       try {
-        explicit = KeeperExplicitSteps.parse(input);
+        explicit = KeeperExplicitSteps.parse(noteMasked);
       } on FormatException catch (e) {
         return lockedReply(e.message);
       }
       if (explicit != null) {
         fields.clear();
-        for (final item in spans) {
+        for (final item in effectiveSpans) {
           final a = item['start'] as int, b = item['end'] as int;
           if (a >= explicit.start && b <= explicit.end) continue;
           if (a < explicit.end && b > explicit.start) {
@@ -310,13 +353,13 @@ class KeeperLiteModel implements LocalConversationModel {
         (fields['SUBTASK'] ??= []).addAll(explicit.items);
       }
     }
-    final parentInput = explicit?.parentText(input) ?? input;
+    final parentInput = explicit?.parentText(noteMasked) ?? noteMasked;
     // Two fragments of a single source-proven week+weekday may be repaired;
     // all other multiple DATE fields still hit the ambiguity gate below.
     final now = localNow ?? DateTime.now();
     if (fields['DATE']?.length == 2 && !fields.containsKey('OLD_DATE')) {
       final dateFragments = <({int start, int end})>[
-        for (final item in spans)
+        for (final item in effectiveSpans)
           if (item['label'] == 'DATE' &&
               (explicit == null ||
                   (item['end'] as int) <= explicit.start ||
@@ -324,12 +367,12 @@ class KeeperLiteModel implements LocalConversationModel {
             (start: item['start'] as int, end: item['end'] as int),
       ];
       final titleRanges = <({int start, int end})>[
-        for (final item in spans)
+        for (final item in effectiveSpans)
           if (item['label'] == 'TITLE')
             (start: item['start'] as int, end: item['end'] as int),
       ];
       final recovered = KeeperCalendar.coalesceWeekDate(
-        input,
+        noteMasked,
         dateFragments,
         anchor: now,
         titleRange: titleRanges.length == 1 ? titleRanges.single : null,
@@ -352,11 +395,12 @@ class KeeperLiteModel implements LocalConversationModel {
     if (RegExp(
           r'(?:^|\s)(или|либо)(?:\s|$)',
           caseSensitive: false,
-        ).hasMatch(input) ||
+        ).hasMatch(noteMasked) ||
         fields.containsKey('REMOVE_SUBTASK') ||
         fields.entries.any((e) => e.key != 'SUBTASK' && e.value.length != 1) ||
         (update &&
             !relativeEdit &&
+            note == null &&
             fields.keys.every((k) => k.startsWith('OLD_')))) {
       return lockedReply(
         'Вижу неоднозначную поправку. Уточните итоговые значения в одной новой записи; прежняя карточка больше не активна.',
@@ -478,14 +522,55 @@ class KeeperLiteModel implements LocalConversationModel {
       caseSensitive: false,
     ).firstMatch(parentInput)?.group(1)?.trim();
     final priorNotes = update ? active!.notes : '';
-    final notes = location == null || location.isEmpty
+    final legacyLocation =
+        old?.descriptionText == null && old?.locationText == null
+        ? RegExp(r'^Место: ([^\r\n]+)$').firstMatch(priorNotes)?.group(1)
+        : null;
+    final previousLocation = old?.locationText ?? legacyLocation;
+    final previousDescription =
+        old?.descriptionText ??
+        (previousLocation != null && priorNotes == 'Место: $previousLocation'
+            ? ''
+            : priorNotes);
+    final locationChanged = location != null && location.isNotEmpty;
+    // A manually edited flat description may no longer correspond to its
+    // old provenance. Never restore stale metadata over that user text.
+    if ((note != null || locationChanged) &&
+        !(note != null && locationChanged) &&
+        (old?.descriptionText != null || old?.locationText != null)) {
+      final recordedNotes = [
+        if (old?.descriptionText?.isNotEmpty == true) old!.descriptionText!,
+        if (old?.locationText?.isNotEmpty == true)
+          'Место: ${old!.locationText!}',
+      ].join('\n');
+      if (recordedNotes != priorNotes) {
+        return lockedReply('Уточните описание и место одной новой записью.');
+      }
+    }
+    // A legacy mixed note containing a field-like location line has no known
+    // provenance. Do not silently drop it on a replacement request.
+    if ((note != null || locationChanged) &&
+        !(note != null && locationChanged) &&
+        old?.descriptionText == null &&
+        old?.locationText == null &&
+        legacyLocation == null &&
+        RegExp(r'(?:^|\n)Место: ').hasMatch(priorNotes)) {
+      return lockedReply('Уточните описание и место одной новой записью.');
+    }
+    final newDescription = note?.text ?? previousDescription;
+    final newLocation = locationChanged ? location : previousLocation;
+    final notes = note == null && !locationChanged
         ? priorNotes
         : [
-            ...priorNotes
-                .split('\n')
-                .where((s) => s.isNotEmpty && !s.startsWith('Место: ')),
-            'Место: $location',
+            if (newDescription.isNotEmpty) newDescription,
+            if (newLocation != null && newLocation.isNotEmpty)
+              'Место: $newLocation',
           ].join('\n');
+    if (notes.length > TaskSuggestion.maxInputLength) {
+      return lockedReply(
+        'Описание слишком длинное. Уточните его в новой записи.',
+      );
+    }
     final values = <String, String>{
       if (update) ...active!.keeper!.values,
       for (final k in KeeperFields.labels.keys)
@@ -498,7 +583,7 @@ class KeeperLiteModel implements LocalConversationModel {
         !RegExp(
           r'(?:^|[,;]\s*)категория(?:\s|:)',
           caseSensitive: false,
-        ).hasMatch(input)) {
+        ).hasMatch(noteMasked)) {
       if (update && old?.values['CATEGORY'] != null) {
         values['CATEGORY'] = old!.values['CATEGORY']!;
       } else {
@@ -520,6 +605,24 @@ class KeeperLiteModel implements LocalConversationModel {
             step.trim().toLowerCase() != 'место ${location.toLowerCase()}')
           step,
     ];
+    String noteKey(String s) => s
+        .trim()
+        .toLowerCase()
+        .replaceAll('ё', 'е')
+        .replaceAll(RegExp(r'\s+'), ' ');
+    if (note != null &&
+        (noteKey(note.text) == noteKey(title) ||
+            checklist.any((step) => noteKey(step) == noteKey(note!.text)) ||
+            values.values.any(
+              (value) => noteKey(value) == noteKey(note!.text),
+            ) ||
+            (newLocation != null &&
+                (noteKey(note.text) == noteKey(newLocation) ||
+                    noteKey(note.text) == noteKey('Место: $newLocation'))))) {
+      return lockedReply(
+        'Описание повторяет другое поле. Уточните отдельное описание.',
+      );
+    }
     final d = TaskSuggestion(
       title: title,
       notes: notes,
@@ -530,6 +633,12 @@ class KeeperLiteModel implements LocalConversationModel {
               values: values,
               replaceSchedule: true,
               needsTitle: needsTitle,
+              descriptionText: note != null || locationChanged
+                  ? newDescription
+                  : null,
+              locationText: note != null || locationChanged
+                  ? newLocation
+                  : null,
               dateKey: dk,
               timeKey: tk,
             )
@@ -537,6 +646,12 @@ class KeeperLiteModel implements LocalConversationModel {
               source: input,
               values: values,
               needsTitle: needsTitle,
+              descriptionText: note != null || locationChanged
+                  ? newDescription
+                  : null,
+              locationText: note != null || locationChanged
+                  ? newLocation
+                  : null,
               dateKey: dk,
               timeKey: tk,
             ),

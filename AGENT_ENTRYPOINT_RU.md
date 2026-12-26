@@ -25,7 +25,7 @@
 | Настройки / заставка | `lib/features/settings/domain/user_settings.dart`, `presentation/pages/`, `lib/features/startup/` | Настройки устойчивы к перезапуску; изображение/кадр/фраза локально. |
 | Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
 | Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
-| KEEPER | `lib/features/assistant/domain/keeper_calendar.dart`, `keeper_russian_temporal.dart`, `keeper_explicit_step_edit.dart`, `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite: подписанные независимые релизы keeper-nlu-v1; для старых v0.9/v0.11 — точные исходные комплекты, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
+| KEEPER | `lib/features/assistant/domain/keeper_calendar.dart`, `keeper_russian_temporal.dart`, `keeper_explicit_step_edit.dart`, `keeper_explicit_note.dart`, `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite: подписанные независимые релизы keeper-nlu-v1; для старых v0.9/v0.11 — точные исходные комплекты, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/`; файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
 
@@ -34,6 +34,8 @@
 [KEEPER_TEMPORAL_13_RU.md](docs/preview/KEEPER_TEMPORAL_13_RU.md) — чистый Dart, русские словесные часы и даты, проверяемые поправки и восстановление разрозненных фрагментов одной недели; неопределённая поправка атомарно удерживает и блокирует полный прежний снимок, защита от диапазонов/неоднозначности, прежний граф. `keeper_russian_temporal_test.dart` — 8 групп хостовых проверок; строгий анализ затронутых файлов чистый; полный Flutter и Android тестируются отдельно. Main/подпись/веса не изменены.
 
 [Внутренняя правка списка](docs/preview/KEEPER_STEP_EDIT_INTERNAL_RU.md): явная одиночная ADD/REMOVE/REPLACE только после UPDATE/CORRECT; уникальная полная цель, сохранение неизменённых полей, запрет записи без кнопки подтверждения. Четыре новых группы Dart дополнительно к восьми календарным. Номер кандидата не повышался.
+
+[Описание черновика](docs/preview/KEEPER_DESCRIPTION_INTERNAL_RU.md): один доказанный маркер, literal quote mask; отдельная локальная provenance descriptionText/locationText в KeeperFields вне контракта модели. Пять новых групп DartVM; 12 предыдущих повторно пройдены. Без установки и публикации.
 
 ## Приёмка
 
