@@ -26,6 +26,9 @@ final class KeeperExplicitNote {
         if (c == closing) closing = null;
         continue;
       }
+      if (c == 0x00bb || c == 0x201d) {
+        return (mask: String.fromCharCodes(units), closed: false);
+      }
       final close = switch (c) {
         0x00ab => 0x00bb,
         0x201c => 0x201d,
