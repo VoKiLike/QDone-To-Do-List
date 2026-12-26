@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' show TimeOfDay;
+import 'keeper_russian_temporal.dart';
 
 /// Converts a bounded Russian schedule phrase into local civil fields. No I/O.
 class KeeperCalendar {
@@ -33,10 +34,14 @@ class KeeperCalendar {
       r'понедельник|вторник|среду|среда|четверг|пятницу|пятница|субботу|суббота|воскресенье';
   static const wk =
       r'(?:на )?(?:этой|следующей) неделе|(?:этой|следующей) недели';
-  static const datePattern =
-      r'(?:послезавтра|завтра|сегодня|на (?:один )?день (?:позже|раньше)|\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.\d{4})?|(?:(?:' +
+  static final datePattern =
+      r'(?:' +
+      KeeperRussianTemporal.monthDatePattern +
+      '|' +
+      KeeperRussianTemporal.relativeDatePattern +
+      r'|послезавтра|завтра|сегодня|на (?:один )?день (?:позже|раньше)|\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.\d{4})?|(?:(?:' +
       wk +
-      r') )?(?:в |во )?(?:' +
+      r') )?(?:в |во )?(?:(?:этот|эту|это|следующий|следующую|следующее) )?(?:' +
       weekday +
       r')(?: (?:' +
       wk +
@@ -46,17 +51,64 @@ class KeeperCalendar {
     r'(?<![а-яa-z0-9.])' + datePattern + r'(?![а-яa-z0-9]|\.\d)',
     caseSensitive: false,
   );
-  static final _tRE = RegExp(r'(?<![\d:])' + timePattern + r'(?![\d:])');
+  static final _tRE = RegExp(
+    r'(?<![\d:])' +
+        timePattern +
+        r'(?: ' +
+        KeeperRussianTemporal.partPattern +
+        r')?(?![\d:а-я])',
+  );
+  // Spoken recovery requires explicit scheduling syntax, never a bare number
+  // guessed from a task name or shopping quantity.
+  static final _spokenRE = RegExp(
+    r'(?<![а-яa-z0-9])(?:(?:' +
+        KeeperRussianTemporal.partPattern +
+        r') в |(?:время|в|во|на|к)\s*:?\s+)(' +
+        KeeperRussianTemporal.spokenClockPattern +
+        r')(?![а-яa-z0-9])',
+  );
+  static final _monthRE = RegExp(
+    '^(' +
+        KeeperRussianTemporal.dayWordsPattern +
+        ') (' +
+        KeeperRussianTemporal.months.keys.join('|') +
+        r')(?: (\d{4})(?: года)?)?$',
+  );
+  static final _relativeRE = RegExp(
+    r'^через (' + KeeperRussianTemporal.numberPattern + r') (?:день|дня|дней)$',
+  );
+
+  static RegExpMatch? _correction(String raw) => RegExp(
+    r'^(?:(?:ой|нет|поправка|перенеси|исправь)[,\s]+)*не\s+(?:на\s+|в\s+)?(.+?)\s*,?\s*а\s+(?:на\s+|в\s+)?(.+?)[.!]?$',
+  ).firstMatch(_clean(raw));
+
+  /// Extract two fully specified values only from an exact correction.
+  static ({String oldTime, String newTime})? clockCorrection(String raw) {
+    final m = _correction(raw);
+    if (m == null) return null;
+    final oldTime = timeKey(m[1]), newTime = timeKey(m[2]);
+    return oldTime == null || newTime == null
+        ? null
+        : (oldTime: oldTime, newTime: newTime);
+  }
+
+  static ({String oldDate, String newDate})? dateCorrection(
+    String raw,
+    DateTime now,
+  ) {
+    final m = _correction(raw);
+    if (m == null) return null;
+    final oldDate = dateKey(m[1], now), newDate = dateKey(m[2], now);
+    return oldDate == null || newDate == null
+        ? null
+        : (oldDate: oldDate, newDate: newDate);
+  }
+
   static String? timeKey(String? raw) {
     if (raw == null) return null;
-    final m = RegExp(
-      r'^(?:(?:время|в|на)\s+)?(\d{1,2})(?::(\d{2}))?$',
-    ).firstMatch(_clean(raw));
-    if (m == null) return null;
-    final h = int.parse(m[1]!);
-    final min = int.parse(m[2] ?? '0');
-    if (h > 23 || min > 59) return null;
-    return clockKey(TimeOfDay(hour: h, minute: min));
+    return KeeperRussianTemporal.clock(
+      _clean(raw).replaceFirst(RegExp(r'^время\s*:\s*'), ''),
+    );
   }
 
   static String? dateKey(String? raw, DateTime localNow, {DateTime? previous}) {
@@ -81,6 +133,19 @@ class KeeperCalendar {
     ).hasMatch(s)) {
       if (previous == null) return null;
       value = plus(previous, s.endsWith('позже') ? 1 : -1);
+    } else if (_relativeRE.hasMatch(s)) {
+      final n = KeeperRussianTemporal.number(_relativeRE.firstMatch(s)![1]!);
+      if (n == null || n < 1 || n > 59) return null;
+      value = plus(base, n);
+    } else if (_monthRE.hasMatch(s.replaceFirst(RegExp(r'^на '), ''))) {
+      final m = _monthRE.firstMatch(s.replaceFirst(RegExp(r'^на '), ''))!;
+      final day = KeeperRussianTemporal.ordinal(m[1]!);
+      final month = KeeperRussianTemporal.months[m[2]]!;
+      final year = int.tryParse(m[3] ?? '') ?? base.year;
+      if (day == null || day < 1 || day > 31) return null;
+      value = DateTime(year, month, day);
+      if (value.year != year || value.month != month || value.day != day)
+        return null;
     } else {
       s = s.replaceFirst(RegExp(r'^(?:дата|на)\s+(?=\d)'), '');
       final dm = RegExp(r'^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$').firstMatch(s);
@@ -99,7 +164,7 @@ class KeeperCalendar {
         final m = RegExp(
           r'^(?:(?:' +
               wk +
-              r') )?(?:в |во )?(' +
+              r') )?(?:в |во )?(?:(?:этот|эту|это|следующий|следующую|следующее) )?(' +
               weekday +
               r')(?: (?:' +
               wk +
@@ -121,7 +186,7 @@ class KeeperCalendar {
         var days = n - base.weekday;
         if (s.contains('следующ')) {
           days += 7;
-        } else if (!s.contains('этой') && days < 0) {
+        } else if (!RegExp(r'этой|этот|эту|это ').hasMatch(s) && days < 0) {
           days += 7;
         }
         value = plus(base, days);
@@ -137,6 +202,8 @@ class KeeperCalendar {
     String input, {
     String? dateSpan,
     String? timeSpan,
+    String? titleSpan,
+    DateTime? anchor,
     required bool update,
   }) {
     final clean = _clean(
@@ -161,20 +228,77 @@ class KeeperCalendar {
     final body = kept.join(', ');
     String? safe(String? span) =>
         span != null && body.contains(_clean(span)) ? _clean(span) : null;
-    final ds = safe(dateSpan), ts = safe(timeSpan);
+    final ds = safe(dateSpan), ts = safe(timeSpan), title = safe(titleSpan);
     final dates = _dRE.allMatches(body).toList(),
         times = _tRE.allMatches(body).toList();
     final negative = RegExp(r'(?:^|[\s,])не(?:\s|$)').hasMatch(body);
     final interval = RegExp(
       r'(?:^|[\s,])(?:до|после|между|около|примерно|раньше|позже|с)\s+(?:(?:этой|следующей)\s+недел[еи]\s+)?(?:в\s+|во\s+)?(?:\d|сегодня|завтра|послезавтра|понедельник|вторник|сред[уы]|четверг|пятниц|суббот|воскресень)',
     ).hasMatch(body);
-    final correction = update
-        ? RegExp(
-            r'^(?:(?:ой|нет|поправка|перенеси|исправь)[,\s]+)*не\s+(?:на\s+|в\s+)?(\d{1,2}(?::\d{2})?)\s*,?\s*а\s+(?:на\s+|в\s+)?(\d{1,2}(?::\d{2})?)[.!]?$',
-          ).firstMatch(body.trim())
+    final edit = update ? _correction(body) : null;
+    final correction = update ? clockCorrection(body) : null;
+    final dateEdit = update && anchor != null
+        ? dateCorrection(body, anchor)
         : null;
+    final spoken = _spokenRE
+        .allMatches(body)
+        .where((m) => !times.any((n) => n.start < m.end && n.end > m.start))
+        .where((m) {
+          final part = m[0]!;
+          final value = m[1]!;
+          final pre = body.substring(0, m.start).trimRight();
+          if (title != null &&
+              title.contains(part) &&
+              (ts == null || !value.contains(ts)))
+            return false;
+          // If the model yielded a validated time fragment, require actual
+          // overlap. Otherwise allow only a clearly leading clock, or a label.
+          final labeled = part.startsWith('время');
+          final leading =
+              pre.isEmpty ||
+              RegExp(
+                r'^(?:поставь|создай|запиши|добавь|запланируй)(?: задачу)?$',
+              ).hasMatch(pre);
+          final spanOverlap =
+              ts != null &&
+              (value.contains(ts) || part.contains(ts) || ts.contains(value));
+          if (!labeled && !leading && !spanOverlap) return false;
+          // 'на три дня' is a duration, never a 15:00 clock.
+          if (part.startsWith('на ') &&
+              value.endsWith(' дня') &&
+              !value.contains('час') &&
+              !value.contains('минут') &&
+              ts == null)
+            return false;
+
+          // Dates are matched independently; don't treat a date prefix as a clock.
+          if (dates.any((d) => d.start < m.end && d.end > m.start))
+            return false;
+          // Bare numeric clock recovery is permitted only with existing explicit
+          // model TIME or a literal label. Number phrases require a word.
+          return RegExp(r'[а-я]').hasMatch(value) || spanOverlap || labeled;
+        })
+        .toList();
+    bool boundedSpan(String? span) {
+      if (span == null) return false;
+      final pattern = RegExp(
+        r'(?:^|[\s,])(?:до|после|между|около|примерно|раньше|позже|с)\s+(?:в\s+)?' +
+            RegExp.escape(span) +
+            r'(?![а-яa-z0-9])',
+      );
+      return pattern.hasMatch(body);
+    }
+
     final ambiguous =
-        interval || RegExp(r'(?:^|\s)(?:или|либо)(?:\s|$)').hasMatch(body);
+        interval ||
+        boundedSpan(ts) ||
+        boundedSpan(ds) ||
+        RegExp(r'(?:^|\s)(?:или|либо)(?:\s|$)').hasMatch(body) ||
+        RegExp(
+          r'(?:^|[\s,])(?:до|после|между|около|примерно)\s+(?:в\s+)?(?:' +
+              KeeperRussianTemporal.spokenClockPattern +
+              r')(?![а-я])',
+        ).hasMatch(body);
     bool schedulingCue(RegExpMatch m, bool date) {
       final pre = body.substring(0, m.start).trimRight(),
           post = body.substring(m.end).trimLeft();
@@ -195,20 +319,26 @@ class KeeperCalendar {
           (date && RegExp(r'^в\s+\d{1,2}(?:[:\s]|$)').hasMatch(post));
     }
 
-    final date = dates.length == 1 && schedulingCue(dates.single, true)
+    final date = dateEdit != null
+        ? edit![2]
+        : dates.length == 1 && schedulingCue(dates.single, true)
         ? dates.single[0]
         : dates.isEmpty
         ? ds
         : null;
     final time = correction != null
-        ? correction[2]
-        : times.length == 1 && schedulingCue(times.single, false)
+        ? edit![2]
+        : times.isEmpty && spoken.length == 1
+        ? spoken.single[0]
+        : times.length == 1 &&
+              spoken.isEmpty &&
+              schedulingCue(times.single, false)
         ? times.single[0]
-        : times.isEmpty
+        : times.isEmpty && spoken.isEmpty
         ? ts
         : null;
     return (
-      date: !ambiguous && !negative ? date : null,
+      date: !ambiguous && (!negative || dateEdit != null) ? date : null,
       time: !ambiguous && (!negative || correction != null) ? time : null,
       attemptedDate:
           dates.isNotEmpty ||
@@ -218,6 +348,7 @@ class KeeperCalendar {
           ).hasMatch(body),
       attemptedTime:
           times.isNotEmpty ||
+          spoken.isNotEmpty ||
           ts != null ||
           RegExp(r'(?:^|\s)(?:время|полвосьмого)(?:\s|:|$)').hasMatch(body),
     );

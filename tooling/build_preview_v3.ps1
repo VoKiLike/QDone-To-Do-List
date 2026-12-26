@@ -1,4 +1,4 @@
-param([string] $OutputDirectory = 'dist/qdone-0.6-preview.12')
+param([string] $OutputDirectory = 'dist/qdone-0.6-preview.13')
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -11,6 +11,7 @@ if (-not $sdk -or -not (Test-Path (Join-Path $sdk 'platforms/android-36/android.
 $env:ANDROID_SDK_ROOT = $sdk
 $env:ANDROID_HOME = $sdk
 $env:ORG_GRADLE_PROJECT_qdonePreviewV3 = 'true'
+$env:ORG_GRADLE_PROJECT_qdoneKeeperLite = 'true'
 Remove-Item Env:ORG_GRADLE_PROJECT_qdonePreview -ErrorAction SilentlyContinue
 function Run-Flutter {
     & flutter @args
@@ -20,16 +21,16 @@ Run-Flutter pub get --enforce-lockfile
 Run-Flutter analyze
 Run-Flutter test
 New-Item $OutputDirectory -ItemType Directory -Force | Out-Null
-$options = @('--release', '--build-name=0.6.0-preview.12', '--build-number=2068',
+$options = @('--release', '--build-name=0.6.0-preview.13', '--build-number=2069',
              '--target-platform=android-arm,android-arm64,android-x64')
 Run-Flutter build apk @options
-Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-0.6-Preview.12-universal.apk') -Force
+Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-0.6-Preview.13-universal.apk') -Force
 Run-Flutter build apk --split-per-abi @options
 foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86_64')) {
-    Copy-Item "build/app/outputs/flutter-apk/app-$abi-release.apk" (Join-Path $OutputDirectory "QDone-0.6-Preview.12-$abi.apk") -Force
+    Copy-Item "build/app/outputs/flutter-apk/app-$abi-release.apk" (Join-Path $OutputDirectory "QDone-0.6-Preview.13-$abi.apk") -Force
 }
 & (Join-Path $PSScriptRoot '../docs/android-qa/verify-release-set.ps1') -Directory $OutputDirectory
-Get-ChildItem (Join-Path $OutputDirectory 'QDone-0.6-Preview.12-*.apk') -File |
+Get-ChildItem (Join-Path $OutputDirectory 'QDone-0.6-Preview.13-*.apk') -File |
     Get-FileHash -Algorithm SHA256 |
     ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
     Set-Content (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ascii

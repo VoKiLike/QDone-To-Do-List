@@ -25,9 +25,13 @@
 | Настройки / заставка | `lib/features/settings/domain/user_settings.dart`, `presentation/pages/`, `lib/features/startup/` | Настройки устойчивы к перезапуску; изображение/кадр/фраза локально. |
 | Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
 | Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
-| KEEPER | `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite: подписанные независимые релизы keeper-nlu-v1; для старых v0.9/v0.11 — точные исходные комплекты, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
+| KEEPER | `lib/features/assistant/domain/keeper_calendar.dart`, `keeper_russian_temporal.dart`, `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `AssistantProfileHost.kt` | Закрытый Lite: подписанные независимые релизы keeper-nlu-v1; для старых v0.9/v0.11 — точные исходные комплекты, не универсальный чат. Отдельная приватная установка, нет записи из текстового ответа; только явный тап по актуальной проверенной карточке или форме. Не публиковать веса и корпус. |
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/`; файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
+
+## Preview 13: локальные расписания
+
+[KEEPER_TEMPORAL_13_RU.md](docs/preview/KEEPER_TEMPORAL_13_RU.md) — чистый Dart, русские словесные часы и даты, проверяемые поправки, защита от диапазонов/неоднозначности, прежний граф. `keeper_russian_temporal_test.dart` — 5 групп хостовых проверок; полный Flutter и Android тестируются отдельно. Main/подпись/веса не изменены.
 
 ## Приёмка
 

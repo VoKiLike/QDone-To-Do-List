@@ -311,9 +311,41 @@ class KeeperLiteModel implements LocalConversationModel {
       parentInput,
       dateSpan: fields['DATE']?.single,
       timeSpan: fields['TIME']?.single,
+      titleSpan: fields['TITLE']?.single,
+      anchor: now,
       update: update,
     );
     final old = update ? active!.keeper : null;
+    final dateEdit = update
+        ? KeeperCalendar.dateCorrection(parentInput, now)
+        : null;
+    if (dateEdit != null && dateEdit.oldDate != old?.dateKey) {
+      return lockedReply(
+        'Указанная прежняя дата отличается от даты черновика. Уточните дату.',
+      );
+    }
+    final clockEdit = update
+        ? KeeperCalendar.clockCorrection(parentInput)
+        : null;
+    if (clockEdit != null && clockEdit.oldTime != old?.timeKey) {
+      return lockedReply(
+        'Указанное прежнее время отличается от времени черновика. Какое время оставить?',
+      );
+    }
+    if (update &&
+        old?.dateKey != null &&
+        fields['OLD_DATE'] != null &&
+        KeeperCalendar.dateKey(
+              fields['OLD_DATE']!.single,
+              now,
+              previous: old?.resolvedDate,
+            ) !=
+            old!.dateKey) {
+      return lockedReply(
+        'Указанная прежняя дата отличается от даты черновика. Уточните дату.',
+      );
+    }
+
     if (update &&
         old?.timeKey != null &&
         fields['OLD_TIME'] != null &&
@@ -358,6 +390,8 @@ class KeeperLiteModel implements LocalConversationModel {
       if (update) ...active!.keeper!.values,
       for (final k in KeeperFields.labels.keys)
         if (fields[k] != null) k: fields[k]!.single,
+      if (schedule.date != null) 'DATE': schedule.date!,
+      if (schedule.time != null) 'TIME': schedule.time!,
     };
     if (location != null &&
         values['CATEGORY']?.toLowerCase() == location.toLowerCase() &&
