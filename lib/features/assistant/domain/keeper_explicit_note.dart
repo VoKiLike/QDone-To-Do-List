@@ -73,8 +73,9 @@ final class KeeperExplicitNote {
     if (close != null) {
       final closing = raw.indexOf(close, 1);
       if (closing < 1 ||
-          !RegExp(r'^[.!]?$').hasMatch(raw.substring(closing + 1).trim()))
+          !RegExp(r'^[.!]?$').hasMatch(raw.substring(closing + 1).trim())) {
         _ambiguous();
+      }
       text = raw.substring(1, closing).trim();
     } else {
       // Unquoted note must not swallow a field-like marker lacking the

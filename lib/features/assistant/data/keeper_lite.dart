@@ -256,8 +256,9 @@ class KeeperLiteModel implements LocalConversationModel {
     // A whole, explicit checklist command may revise only the current unsaved
     // draft after the model's UPDATE/CORRECT gate and validated source spans.
     if (KeeperExplicitStepEdit.looksLike(input)) {
-      if (note != null)
+      if (note != null) {
         return lockedReply('Укажите одно изменение описания или подзадачи.');
+      }
       if (!update ||
           active?.keeper == null ||
           active!.keeper!.locked ||
