@@ -144,8 +144,9 @@ class KeeperCalendar {
       final year = int.tryParse(m[3] ?? '') ?? base.year;
       if (day == null || day < 1 || day > 31) return null;
       value = DateTime(year, month, day);
-      if (value.year != year || value.month != month || value.day != day)
+      if (value.year != year || value.month != month || value.day != day) {
         return null;
+      }
     } else {
       s = s.replaceFirst(RegExp(r'^(?:дата|на)\s+(?=\d)'), '');
       final dm = RegExp(r'^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$').firstMatch(s);
@@ -249,8 +250,9 @@ class KeeperCalendar {
           final pre = body.substring(0, m.start).trimRight();
           if (title != null &&
               title.contains(part) &&
-              (ts == null || !value.contains(ts)))
+              (ts == null || !value.contains(ts))) {
             return false;
+          }
           // If the model yielded a validated time fragment, require actual
           // overlap. Otherwise allow only a clearly leading clock, or a label.
           final labeled = part.startsWith('время');
@@ -268,12 +270,14 @@ class KeeperCalendar {
               value.endsWith(' дня') &&
               !value.contains('час') &&
               !value.contains('минут') &&
-              ts == null)
+              ts == null) {
             return false;
+          }
 
           // Dates are matched independently; don't treat a date prefix as a clock.
-          if (dates.any((d) => d.start < m.end && d.end > m.start))
+          if (dates.any((d) => d.start < m.end && d.end > m.start)) {
             return false;
+          }
           // Bare numeric clock recovery is permitted only with existing explicit
           // model TIME or a literal label. Number phrases require a word.
           return RegExp(r'[а-я]').hasMatch(value) || spanOverlap || labeled;
