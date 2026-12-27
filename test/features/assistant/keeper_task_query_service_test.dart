@@ -231,7 +231,7 @@ void main() {
     () async {
       var reads = 0;
       final unavailable = KeeperTaskQueryService(
-        readForRange: (_, __) async {
+        readForRange: (_, _) async {
           reads++;
           throw StateError('unavailable');
         },

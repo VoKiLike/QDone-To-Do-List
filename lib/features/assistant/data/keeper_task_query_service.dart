@@ -45,8 +45,9 @@ final class KeeperTaskQueryService {
   Future<LocalReply?> reply(String input, {required DateTime localNow}) async {
     final match = KeeperTaskQuery.parse(input, localNow: localNow);
     if (match == null) return null;
-    if (match.clarification case final String message)
+    if (match.clarification case final String message) {
       return LocalReply(text: message);
+    }
     final query = match.query!;
     final now = localNow.toLocal();
     try {
@@ -137,8 +138,9 @@ final class KeeperTaskQueryService {
       lines.addAll(
         tasks.take(_displayLimit).map((t) => _taskLine(t, includeDate: true)),
       );
-      if (tasks.length > _displayLimit)
+      if (tasks.length > _displayLimit) {
         lines.add('Показаны первые $_displayLimit из ${tasks.length}.');
+      }
     }
     return lines.join('\n');
   }

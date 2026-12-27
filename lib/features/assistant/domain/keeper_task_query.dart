@@ -196,26 +196,29 @@ final class KeeperTaskQuery {
     // A yearless numeric/named date means this local calendar year only.
     if (text == 'вчера') return _plus(today, -1);
     final dm = RegExp(r'^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$').firstMatch(text);
-    if (dm != null)
+    if (dm != null) {
       return _validDay(
         int.tryParse(dm[3] ?? '') ?? today.year,
         int.parse(dm[2]!),
         int.parse(dm[1]!),
       );
+    }
     final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
-    if (iso != null)
+    if (iso != null) {
       return _validDay(
         int.parse(iso[1]!),
         int.parse(iso[2]!),
         int.parse(iso[3]!),
       );
+    }
     final named = _month.firstMatch(text);
-    if (named != null)
+    if (named != null) {
       return _validDay(
         int.tryParse(named[3] ?? '') ?? today.year,
         KeeperRussianTemporal.months[named[2]]!,
         KeeperRussianTemporal.ordinal(named[1]!) ?? 0,
       );
+    }
     final key = KeeperCalendar.dateKey(text, today);
     return key == null ? null : DateTime.tryParse(key);
   }
