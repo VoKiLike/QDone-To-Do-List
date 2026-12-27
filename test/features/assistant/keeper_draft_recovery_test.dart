@@ -1,4 +1,8 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/features/assistant/data/local_chat_store.dart';
+import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
@@ -145,6 +149,61 @@ void main() {
           expect(result.draft!.keeper!.timeKey, '14:00');
         }
       }
+    },
+  );
+
+  testWidgets(
+    'a persisted 1.0.0 hard hold requires an explicit resume; resume never saves',
+    (tester) async {
+      final store = LocalChatStore.memory();
+      final seed = _seed();
+      final held = TaskSuggestion(
+        title: seed.title,
+        notes: seed.notes,
+        checklist: seed.checklist,
+        keeper: KeeperFields.fromJson({
+          ...seed.keeper!.toJson(),
+          'locked': true,
+        }),
+      );
+      final turn = _turn('legacy', held);
+      await store.save(ChatThread(id: 'chat', turns: [turn]));
+      await store.select('chat');
+      var writes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: AssistantWorkspace(
+              store: store,
+              clock: () => _clock,
+              onReview: (_) async => false,
+              onSaveKeeper: (d, isCurrent) async {
+                expect(isCurrent(), isTrue);
+                expect(d.keeper!.revision, 2);
+                writes++;
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final resume = find.text('Вернуть к редактированию');
+      await tester.ensureVisible(resume);
+      await tester.tap(resume);
+      await tester.pumpAndSettle();
+      expect(writes, 0);
+      expect(resume, findsNothing);
+      final current = store.load('chat')!.turns.single;
+      expect(current.draft!.keeper!.paused, isFalse);
+      expect(current.draft!.title, seed.title);
+      final save = find.byKey(const ValueKey('assistant-review'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(writes, 1);
+      expect(save, findsNothing);
     },
   );
 }

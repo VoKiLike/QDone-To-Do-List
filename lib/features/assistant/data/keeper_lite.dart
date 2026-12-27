@@ -170,6 +170,17 @@ class KeeperLiteModel implements LocalConversationModel {
 
     LocalReply lockedReply(String message) =>
         LocalReply(text: message, draft: revisited(rejected: true));
+    // A native cancellation wins even if a trailing note cannot be parsed.
+    if (intent == 'CANCEL' ||
+        result['authorization'] == 'CANCEL' ||
+        result['decision'] == 'CANCEL') {
+      return LocalReply(
+        text: active == null
+            ? 'Нет актуального черновика для этого действия.'
+            : 'Сохранение на паузе. Ничего не добавлено в план.',
+        draft: revisited(pause: true),
+      );
+    }
     KeeperExplicitNote? note;
     try {
       note = KeeperExplicitNote.parse(input);
@@ -217,15 +228,15 @@ class KeeperLiteModel implements LocalConversationModel {
       return LocalReply(
         text:
             'Я Кип, полное имя Кипер. Я работаю на телефоне: выделяю из фразы задачу, даты и подзадачи. В план задача попадёт только после того, как вы нажмёте «Сохранить».',
-        draft: revisited(pause: intent == 'CANCEL'),
+        draft: revisited(),
       );
     }
-    if (intent == 'CONFIRM' || intent == 'CANCEL') {
+    if (intent == 'CONFIRM') {
       return LocalReply(
         text: active == null
             ? 'Нет актуального черновика для этого действия.'
             : 'Сообщение не меняет план. Чтобы продолжить, выберите действие на актуальной карточке.',
-        draft: revisited(pause: intent == 'CANCEL'),
+        draft: revisited(),
       );
     }
     if (intent != 'CREATE' && intent != 'UPDATE') {
