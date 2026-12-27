@@ -108,11 +108,13 @@ class KeeperLiteModel implements LocalConversationModel {
     required int depth,
     bool requireGroundedCreate = false,
   }) async {
-    // A stopped/failed inference produced no proposal: it must neither
-    // shadow the last card nor revive an older saved/discarded task.
+    // A stopped/failed inference or app-owned read query produced no proposal:
+    // it must neither shadow the last card nor revive an older saved/discarded
+    // task. Read-only chat answers are not native task creation context.
     ChatTurn? last;
     for (final turn in history.reversed) {
-      if (turn.kind == ChatTurnKind.failed ||
+      if (turn.readOnlyQuery ||
+          turn.kind == ChatTurnKind.failed ||
           turn.kind == ChatTurnKind.stopped) {
         continue;
       }

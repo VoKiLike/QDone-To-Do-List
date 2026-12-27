@@ -253,6 +253,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     RecurrenceRule recurrenceRule = const RecurrenceRule(),
     List<DateTime> reminderTimes = const <DateTime>[],
     List<TaskSubtask> subtasks = const [],
+    String? creationId,
   }) {
     return _saveForm(
       () => _mutations.addTask(
@@ -266,6 +267,7 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
         recurrenceRule: recurrenceRule,
         reminderTimes: reminderTimes,
         subtasks: subtasks,
+        creationId: creationId,
       ),
     );
   }

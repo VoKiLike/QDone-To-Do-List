@@ -2006,7 +2006,14 @@ class _DataManagementSettings extends ConsumerWidget {
       if (!context.mounted) {
         return;
       }
-      _showSnack(context, 'Файл экспорта сохранён: $savedFile');
+      final message = savedFile.requiresExternalCopy
+          ? 'Внешний файл не сохранён. Локальная копия останется только в QDone. '
+                'Повторите экспорт в «Загрузки» до удаления приложения.'
+          : savedFile.externalSaved
+          ? 'Файл экспорта сохранён: ${savedFile.fileName}. '
+                'Проверьте его в выбранной папке.'
+          : 'Файл экспорта сохранён: ${savedFile.localPath}';
+      _showSnack(context, message);
     } catch (error) {
       if (context.mounted) {
         _showSnack(context, 'Не удалось сохранить файл: $error');
@@ -2038,7 +2045,8 @@ class _DataManagementSettings extends ConsumerWidget {
       message:
           'Задач в файле: ${payload.tasks.length}. Список в этом приложении будет заменён, не объединён. '
           'Сначала сохраним локальную копию текущих данных. '
-          'Старая версия 0.5.12 не включает журнал выполнений и файлы заставок в обычный JSON.',
+          'Файлы заставок, чаты, профиль помощника и модель не входят в JSON. '
+          'Старая версия 0.5.12 также не экспортирует журнал выполнений.',
     );
     if (!confirmed) {
       return;
