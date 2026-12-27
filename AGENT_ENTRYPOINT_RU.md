@@ -42,6 +42,12 @@
 - APK: `QDone-1.0.0-universal.apk` (122 284 662 байт, код `63`) и `QDone-1.0.0-arm64-v8a.apk` (43 547 101 байт, код `2063`); `com.volkoweb.qdone`, `1.0.0`, метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`; `INTERNET` отсутствует; ONNX Runtime и канал KEEPER присутствуют; веса, `.qkeeper` и приватные ключи не включены; подпись `CN=QDone Release, O=QBiX, C=RU`, SHA-256 `48932ef2…019631`. SHA-256 APK — в `dist/qdone-1.0.0/SHA256SUMS.txt` и [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md).
 - **Не проверялось на реальном Android:** в среде не было подключённого устройства и эмулятора. Установка APK, перенос из 0.5.12, уведомления после длительной блокировки, синхронизация виджета и импорт/откат `.qkeeper` через системный выбор файла остаются ручной приёмкой. Не выдавать host-тесты за проверку устройства.
 
+## Проверка патча KEEPER после 1.0.0 (27.12.2026)
+
+- Код проверен на `cb2fb608a4c28dc8fa4867ff4b3e7d26a2124db0` (поверх production main `623b5f7`); `flutter analyze` чисто, `flutter test` 387 passed, 1 skipped. Для Linux-хостовых тестов применён локальный тестовый hook к точному upstream-бинарнику SQLite 3.3.2, проверенному по SHA-256; production pubspec не изменён.
+- Точки входа тестов: `keeper_task_attributes_test.dart`, `keeper_draft_recovery_test.dart`, `keeper_recovery_save_acceptance_test.dart` в `test/features/assistant/`. Независимая проверка с реальной подписанной 0.16, ONNX Runtime 1.22 в Java и Dart/Flutter: 12 новых сценариев, исходный main 2/12, патч 11/12; в двух сценариях UI → SQLite до явного сохранения 0 записей, после — ровно одна. Это узкие проверки патча, не общая точность модели.
+- Ограничение: произвольный порядок слов в параметрах по-прежнему может потребовать отдельного уточнения или ручного редактирования; неприменённое уточнение не должно стирать черновик. Android Gradle unit tests, production-сборка и физический Android на этом патче ещё не проверены.
+
 ## Приёмка
 
 - `flutter analyze`, `flutter test`, Android unit tests и проверочные скрипты в `docs/android-qa/`; для KEEPER — host-пробы и тесты пакетов.
