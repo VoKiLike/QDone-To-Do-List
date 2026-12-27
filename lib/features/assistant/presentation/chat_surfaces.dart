@@ -142,6 +142,7 @@ class ChatTurnTile extends StatelessWidget {
     this.motionStyle = KeeperMotionStyle.qbix,
     this.defaultReminderMinutes = 15,
     this.now,
+    this.batchCoincidences = 0,
   });
   final ChatTurn turn;
   final VoidCallback? onEdit, onReview, onRestore, onDiscard, onResume;
@@ -149,6 +150,7 @@ class ChatTurnTile extends StatelessWidget {
   final KeeperMotionStyle motionStyle;
   final int defaultReminderMinutes;
   final DateTime? now;
+  final int batchCoincidences;
   static String _offsetLabel(List<int> offsets) => offsets.isEmpty
       ? 'Без напоминания'
       : offsets.map(TaskFormOffset.label).join(' и ');
@@ -239,7 +241,9 @@ class ChatTurnTile extends StatelessWidget {
                             12,
                           ),
                           child: Text(
-                            turn.input,
+                            turn.batchIndex == null
+                                ? turn.input
+                                : 'Задача №${turn.batchIndex} из ${turn.batchCount}:\n${turn.input}',
                             style: type.bodyMedium?.copyWith(height: 1.4),
                           ),
                         ),
@@ -350,6 +354,11 @@ class ChatTurnTile extends StatelessWidget {
                         ),
                       ],
                     ),
+                    if (batchCoincidences > 0)
+                      Text(
+                        'Ещё карточек этой группы на ту же дату и минуту: $batchCoincidences. Длительность задач не учитывается.',
+                        style: type.bodySmall?.copyWith(color: t.warning),
+                      ),
                     const SizedBox(height: 7),
                     Text(
                       draft.title.isEmpty ? 'Название не указано' : draft.title,

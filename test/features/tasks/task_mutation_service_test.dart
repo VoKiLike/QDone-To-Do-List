@@ -12,6 +12,32 @@ import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart'
 
 void main() {
   test(
+    'stable application-generated batch creation ID never overwrites a committed task',
+    () async {
+      final repo = _MemoryTaskRepository([]);
+      final scheduler = _FakeScheduler();
+      final service = _service(repo, scheduler);
+      const id = 'a4d5fb75-5165-4380-b1a0-925ee46f6f7a';
+      await service.addTask(
+        title: 'Первая запись',
+        dueDate: DateTime(2030, 1, 1),
+        dueTime: const TimeOfDay(hour: 14, minute: 0),
+        creationId: id,
+      );
+      await service.addTask(
+        title: 'Повтор после сбоя',
+        dueDate: DateTime(2030, 1, 2),
+        dueTime: const TimeOfDay(hour: 15, minute: 0),
+        creationId: id,
+      );
+      expect(repo.tasks.length, 1);
+      expect(repo.tasks.single.id, id);
+      expect(repo.tasks.single.title, 'Первая запись');
+      expect(scheduler.reconciliations, 1);
+    },
+  );
+
+  test(
     'widget publishes committed state before reconciling; duplicate has no effects',
     () async {
       final repository = _MemoryTaskRepository([_task(id: 'widget-day')]);

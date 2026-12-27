@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/app/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
@@ -19,8 +20,16 @@ class KeeperCardActions {
     WidgetRef ref,
     TaskSuggestion d, {
     bool Function()? isCurrent,
+    String? creationId,
   }) async {
     if (d.keeper?.paused == true || isCurrent?.call() == false) return false;
+    if (creationId != null) {
+      final existing = await ref
+          .read(taskRepositoryProvider)
+          .getById(creationId);
+      if (!context.mounted || isCurrent?.call() == false) return false;
+      if (existing != null) return true;
+    }
     final p = d.keeper == null ? null : KeeperReview.fromFields(d.keeper!);
     var saved = false;
     await TaskFormModal.show(
@@ -42,6 +51,7 @@ class KeeperCardActions {
       initialAttention: p?.remaining ?? const {},
       initialSubtasks: _steps(d),
       canSubmit: isCurrent,
+      creationId: creationId,
       onSaved: () => saved = true,
     );
     return saved;
@@ -54,13 +64,28 @@ class KeeperCardActions {
     TaskSuggestion d,
     UserSettings prefs, {
     required bool Function() isCurrent,
+    String? creationId,
   }) async {
     if (!isCurrent()) return false;
-    if (d.keeper == null) return edit(context, ref, d, isCurrent: isCurrent);
+    if (d.keeper == null) {
+      return edit(
+        context,
+        ref,
+        d,
+        isCurrent: isCurrent,
+        creationId: creationId,
+      );
+    }
     if (d.keeper!.paused) return false;
     final p = KeeperReview.fromFields(d.keeper!);
     if (!p.canQuickSave(DateTime.now())) {
-      return edit(context, ref, d, isCurrent: isCurrent);
+      return edit(
+        context,
+        ref,
+        d,
+        isCurrent: isCurrent,
+        creationId: creationId,
+      );
     }
     final due = p.due!, rule = p.effectiveRule;
     final spec = p.reminders(
@@ -74,7 +99,13 @@ class KeeperCardActions {
         : null;
     if (!context.mounted || !isCurrent()) return false;
     if (!due.isAfter(DateTime.now())) {
-      return edit(context, ref, d, isCurrent: isCurrent);
+      return edit(
+        context,
+        ref,
+        d,
+        isCurrent: isCurrent,
+        creationId: creationId,
+      );
     }
     await ref
         .read(tasksControllerProvider.notifier)
@@ -89,6 +120,7 @@ class KeeperCardActions {
           subtasks: _steps(d),
           recurrenceRule: rule,
           reminderTimes: at(DateTime.now()),
+          creationId: creationId,
         );
     if (context.mounted) {
       final msg = !prefs.notificationsEnabled && reminders.isNotEmpty

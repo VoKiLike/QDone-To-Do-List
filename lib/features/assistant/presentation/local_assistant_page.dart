@@ -16,6 +16,7 @@ import 'package:qdone/features/assistant/data/assistant_host.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/features/assistant/presentation/keeper_sheet.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
+import 'package:qdone/features/assistant/domain/keeper_batch.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/chat_surfaces.dart';
 import 'package:qdone/features/assistant/presentation/edit_chat_draft.dart';
@@ -75,6 +76,23 @@ class LocalAssistantPage extends ConsumerWidget {
       ),
       onEditKeeper: (draft, isCurrent) =>
           KeeperCardActions.edit(context, ref, draft, isCurrent: isCurrent),
+      onSaveBatchKeeper: (draft, isCurrent, creationId) =>
+          KeeperCardActions.save(
+            context,
+            ref,
+            draft,
+            settings,
+            isCurrent: isCurrent,
+            creationId: creationId,
+          ),
+      onEditBatchKeeper: (draft, isCurrent, creationId) =>
+          KeeperCardActions.edit(
+            context,
+            ref,
+            draft,
+            isCurrent: isCurrent,
+            creationId: creationId,
+          ),
       defaultReminderMinutes: settings.notificationsEnabled
           ? settings.defaultReminderMinutes
           : -1,
@@ -96,6 +114,10 @@ class AssistantWorkspace extends StatefulWidget {
     required this.onReview,
     this.onSaveKeeper,
     this.onEditKeeper,
+    this.onSaveBatchKeeper,
+    this.onEditBatchKeeper,
+    this.queryTasks,
+    this.coincidentCount,
     this.defaultReminderMinutes = 15,
     this.motionStyle = KeeperMotionStyle.qbix,
     this.clock = DateTime.now,
@@ -112,6 +134,20 @@ class AssistantWorkspace extends StatefulWidget {
   onSaveKeeper;
   final Future<bool> Function(TaskSuggestion draft, bool Function() isCurrent)?
   onEditKeeper;
+  final Future<bool> Function(
+    TaskSuggestion draft,
+    bool Function() isCurrent,
+    String creationId,
+  )? onSaveBatchKeeper,
+      onEditBatchKeeper;
+  final Future<LocalReply?> Function(String input, DateTime localNow)?
+  queryTasks;
+  final Future<int> Function(
+    DateTime due,
+    DateTime localNow,
+    String? excludeId,
+  )?
+  coincidentCount;
   final int defaultReminderMinutes;
   final KeeperMotionStyle motionStyle;
   final DateTime Function() clock;
@@ -283,11 +319,168 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
           TickerMode.of(context);
       final started = Stopwatch()..start();
       final LocalReply reply;
+      final query = await widget.queryTasks?.call(input, now);
+      if (!mounted || stop.isCancelled || _pending != turn.id) return;
+      if (query != null) {
+        _finish(
+          turn.update(
+            kind: ChatTurnKind.reply,
+            answer: query.text,
+            readOnlyQuery: true,
+          ),
+        );
+        return;
+      }
+      final batch = KeeperBatch.parse(input);
+      if (batch != null) {
+        if (model == null) {
+          throw const FormatException(
+            'Для нескольких задач установите Кипера.',
+          );
+        }
+        if (history.length + 1 + batch.items.length > LocalChatStore.maxTurns) {
+          throw const FormatException(
+            'В этом диалоге недостаточно места для всех карточек. Откройте новый чат.',
+          );
+        }
+        final replies = await batch.propose(
+          model: model,
+          localNow: now,
+          stop: stop,
+        );
+        if (!mounted || stop.isCancelled || _pending != turn.id) return;
+        final batchId = const Uuid().v4();
+        final members = <ChatTurn>[];
+        for (var i = 0; i < replies.length; i++) {
+          final response = replies[i];
+          final creationId = const Uuid().v4();
+          final answer = await _withCoincidence(
+            response?.text ?? '',
+            response?.draft,
+            now,
+            creationId,
+          );
+          if (!mounted || stop.isCancelled || _pending != turn.id) return;
+          members.add(
+            ChatTurn(
+              id: const Uuid().v4(),
+              input: batch.items[i],
+              kind: response == null ? ChatTurnKind.failed : ChatTurnKind.reply,
+              answer: response == null
+                  ? 'Не удалось подготовить эту карточку. Верните её во ввод и уточните отдельно.'
+                  : answer,
+              draft: response?.draft,
+              batchId: batchId,
+              batchIndex: i + 1,
+              batchCount: replies.length,
+              batchCreationId: creationId,
+            ),
+          );
+        }
+        _finishBatch(turn, batchId, members);
+        return;
+      }
+      final pointer = KeeperBatch.target(input);
+      if (pointer != null) {
+        final id = _thread.latestBatchId;
+        final target = id == null
+            ? null
+            : _thread.batchMember(id, pointer.index);
+        if (target == null ||
+            model == null ||
+            target.draft?.keeper?.paused == true) {
+          _finish(
+            turn.update(
+              kind: ChatTurnKind.reply,
+              answer:
+                  'Укажите актуальную открытую карточку последней группы или откройте нужную форму.',
+              readOnlyQuery: true,
+            ),
+          );
+          return;
+        }
+        final updated = await model.reply(
+          history: [target],
+          input: pointer.input,
+          localNow: now,
+          stop: stop,
+        );
+        if (!mounted || stop.isCancelled || _pending != turn.id) return;
+        final prior = target.draft!.keeper!, next = updated.draft?.keeper;
+        if (next == null ||
+            next.id != prior.id ||
+            next.revision <= prior.revision ||
+            !_thread.isCurrent(target)) {
+          _finish(
+            turn.update(
+              kind: ChatTurnKind.reply,
+              answer:
+                  'Уточнение не изменило выбранную карточку. Используйте её форму.',
+              readOnlyQuery: true,
+            ),
+          );
+          return;
+        }
+        final answer = await _withCoincidence(
+          updated.text,
+          updated.draft,
+          now,
+          target.batchCreationId,
+        );
+        if (!mounted ||
+            stop.isCancelled ||
+            _pending != turn.id ||
+            !_thread.isCurrent(target)) {
+          return;
+        }
+        _finish(
+          ChatTurn(
+            id: turn.id,
+            input: input,
+            kind: ChatTurnKind.reply,
+            answer: answer,
+            draft: updated.draft,
+            batchId: target.batchId,
+            batchIndex: target.batchIndex,
+            batchCount: target.batchCount,
+            batchCreationId: target.batchCreationId,
+          ),
+        );
+        return;
+      }
+      if (KeeperBatch.looksTarget(input)) {
+        _finish(
+          turn.update(
+            kind: ChatTurnKind.reply,
+            answer:
+                'Укажите номер карточки и текст: «Задача №2: перенеси на 15:00».',
+            readOnlyQuery: true,
+          ),
+        );
+        return;
+      }
+      final batchBoundary = _thread.requiresBatchTarget;
+      if (batchBoundary && !KeeperBatch.explicitNewTask(input)) {
+        _finish(
+          turn.update(
+            kind: ChatTurnKind.reply,
+            answer:
+                'Для уточнения укажите номер карточки, например «Задача №2: перенеси на 15:00». Для новой отдельной задачи начните с «Создай задачу».',
+            readOnlyQuery: true,
+          ),
+        );
+        return;
+      }
+      // A new explicit request after batch review must not use a sibling as
+      // the implicit previous card. Read-only replies are context-neutral.
+      final modelHistory = batchBoundary
+          ? const <ChatTurn>[]
+          : history.where((t) => !t.readOnlyQuery).toList();
       if (model is ProfileAwareLocalModel) {
         final data = (await widget.assistantHost.readProfile()).inferenceData;
         if (stop.isCancelled || !mounted) return;
         reply = await model.replyWithProfile(
-          history: history,
+          history: modelHistory,
           input: input,
           localNow: now,
           stop: stop,
@@ -295,7 +488,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         );
       } else if (model != null) {
         reply = await model.reply(
-          history: history,
+          history: modelHistory,
           input: input,
           localNow: now,
           stop: stop,
@@ -340,6 +533,78 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     }
   }
 
+  Future<String> _withCoincidence(
+    String answer,
+    TaskSuggestion? draft,
+    DateTime now,
+    String? excludeId,
+  ) async {
+    final due = KeeperBatch.exactDue(draft);
+    if (due == null || widget.coincidentCount == null) return answer;
+    try {
+      final count = await widget.coincidentCount!(due, now, excludeId);
+      if (count > 0) {
+        return '$answer\nНа момент подготовки на эту же дату и минуту уже запланировано задач: $count. Это совпадение времени, не проверка длительности.'
+            .trim();
+      }
+      return answer;
+    } catch (_) {
+      return '$answer\nНе удалось проверить совпадения времени с текущим планом.'
+          .trim();
+    }
+  }
+
+  void _finishBatch(ChatTurn request, String batchId, List<ChatTurn> members) {
+    final made = members.where((t) => t.draft != null).length;
+    final summary = ChatTurn(
+      id: request.id,
+      input: request.input,
+      kind: ChatTurnKind.reply,
+      answer:
+          'Подготовлено карточек: $made из ${members.length}. Сохраните каждую отдельно. Для правки напишите «Задача №2: ...» или откройте её форму.',
+      batchId: batchId,
+      batchCount: members.length,
+    );
+    setState(() {
+      _thread = ChatThread(
+        id: _thread.id,
+        turns: [
+          for (final t in _thread.turns)
+            if (t.id == request.id) summary else t,
+          ...members,
+        ],
+      );
+      _pending = null;
+      _stop = null;
+    });
+    unawaited(_record(_store.save(_thread)));
+    _scrollToLatest();
+  }
+
+  int _batchCoincidences(ChatTurn turn) {
+    final due = KeeperBatch.exactDue(turn.draft);
+    if (due == null ||
+        turn.batchId == null ||
+        turn.saved ||
+        turn.discarded ||
+        !_thread.isCurrent(turn)) {
+      return 0;
+    }
+    return _thread.turns
+        .where(
+          (t) =>
+              t.id != turn.id &&
+              t.batchId == turn.batchId &&
+              t.batchIndex != turn.batchIndex &&
+              !t.saved &&
+              !t.discarded &&
+              _thread.isCurrent(t) &&
+              KeeperBatch.exactDue(t.draft) != null &&
+              KeeperBatch.sameMinute(due, KeeperBatch.exactDue(t.draft)!),
+        )
+        .length;
+  }
+
   void _finish(ChatTurn updated) {
     setState(() {
       _thread = _thread.replace(updated);
@@ -370,7 +635,17 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     try {
       final TaskSuggestion? draft;
       bool saved = false;
-      if (edit && turn.draft!.keeper != null && widget.onEditKeeper != null) {
+      final creationId = turn.batchCreationId;
+      if (creationId != null &&
+          (edit ? widget.onEditBatchKeeper : widget.onSaveBatchKeeper) !=
+              null) {
+        draft = null;
+        saved = await (edit
+            ? widget.onEditBatchKeeper!
+            : widget.onSaveBatchKeeper!)(turn.draft!, isCurrent, creationId);
+      } else if (edit &&
+          turn.draft!.keeper != null &&
+          widget.onEditKeeper != null) {
         draft = null;
         saved = await widget.onEditKeeper!(turn.draft!, isCurrent);
       } else if (edit) {
@@ -636,6 +911,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                               now: widget.clock(),
                               latest: index == 0,
                               current: _thread.isCurrent(turn),
+                              batchCoincidences: _batchCoincidences(turn),
                               onDiscard:
                                   turn.draft?.keeper == null ||
                                       !enabled ||
@@ -671,7 +947,14 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                                   : () => _changeDraft(turn, edit: false),
                               onRestore: !enabled || _typed
                                   ? null
-                                  : () => _useText(turn.input),
+                                  : () => _useText(
+                                      turn.batchIndex != null &&
+                                              turn.kind == ChatTurnKind.failed
+                                          ? KeeperBatch.inferenceText(
+                                              turn.input,
+                                            )
+                                          : turn.input,
+                                    ),
                             );
                           },
                         ),

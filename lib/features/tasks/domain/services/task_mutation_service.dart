@@ -42,37 +42,48 @@ class TaskMutationService {
     RecurrenceRule recurrenceRule = const RecurrenceRule(),
     List<DateTime> reminderTimes = const <DateTime>[],
     List<TaskSubtask> subtasks = const [],
+    String? creationId,
   }) async {
-    final id = _uuid.v4();
-    await _save(
-      Task(
-        id: id,
-        title: title.trim(),
-        description: description?.trim().isEmpty ?? true
-            ? null
-            : description?.trim(),
-        createdAt: DateTime.now(),
-        dueDate: dueDate,
-        dueTime: dueTime,
-        priority: priority,
-        category:
-            category ??
-            const TaskCategory(
-              id: 'personal',
-              name: 'Личное',
-              colorValue: 0xFF8B5CF6,
-            ),
-        recurrenceRule: recurrenceRule,
-        reminders: reminderTimes
-            .map(
-              (dateTime) =>
-                  Reminder(id: _uuid.v4(), taskId: id, dateTime: dateTime),
-            )
-            .toList(),
-        energyLevel: energyLevel,
-        subtasks: List.unmodifiable(subtasks),
-      ),
+    final id = creationId ?? _uuid.v4();
+    final task = Task(
+      id: id,
+      title: title.trim(),
+      description: description?.trim().isEmpty ?? true
+          ? null
+          : description?.trim(),
+      createdAt: DateTime.now(),
+      dueDate: dueDate,
+      dueTime: dueTime,
+      priority: priority,
+      category:
+          category ??
+          const TaskCategory(
+            id: 'personal',
+            name: 'Личное',
+            colorValue: 0xFF8B5CF6,
+          ),
+      recurrenceRule: recurrenceRule,
+      reminders: reminderTimes
+          .map(
+            (dateTime) =>
+                Reminder(id: _uuid.v4(), taskId: id, dateTime: dateTime),
+          )
+          .toList(),
+      energyLevel: energyLevel,
+      subtasks: List.unmodifiable(subtasks),
     );
+    if (creationId == null) {
+      await _save(task);
+      return;
+    }
+    // One app-generated ID per batch member. A process may have committed the
+    // row but stopped before persisting its chat receipt. Never overwrite it.
+    final inserted = await repository.completionTransaction(() async {
+      if (await repository.getById(id) != null) return false;
+      await repository.upsert(task);
+      return true;
+    });
+    if (inserted) await _reconcileAfterCompletion();
   }
 
   Future<void> updateTask(Task task) => _save(task);

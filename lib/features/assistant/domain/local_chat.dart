@@ -71,6 +71,11 @@ final class ChatTurn {
     this.draft,
     this.saved = false,
     this.discarded = false,
+    this.batchId,
+    this.batchIndex,
+    this.batchCount,
+    this.batchCreationId,
+    this.readOnlyQuery = false,
   });
   final String id;
   final String input;
@@ -79,6 +84,10 @@ final class ChatTurn {
   final TaskSuggestion? draft;
   final bool saved;
   final bool discarded;
+  final String? batchId;
+  final int? batchIndex, batchCount;
+  final bool readOnlyQuery;
+  final String? batchCreationId;
 
   ChatTurn update({
     required ChatTurnKind kind,
@@ -86,6 +95,7 @@ final class ChatTurn {
     TaskSuggestion? draft,
     bool? saved,
     bool? discarded,
+    bool? readOnlyQuery,
   }) => ChatTurn(
     id: id,
     input: input,
@@ -94,6 +104,11 @@ final class ChatTurn {
     draft: draft ?? this.draft,
     saved: saved ?? this.saved,
     discarded: discarded ?? this.discarded,
+    batchId: batchId,
+    batchIndex: batchIndex,
+    batchCount: batchCount,
+    batchCreationId: batchCreationId,
+    readOnlyQuery: readOnlyQuery ?? this.readOnlyQuery,
   );
 
   Map<String, Object?> toJson() => {
@@ -103,6 +118,11 @@ final class ChatTurn {
     'answer': answer,
     'saved': saved,
     'discarded': discarded,
+    if (batchId != null) 'batchId': batchId,
+    if (batchIndex != null) 'batchIndex': batchIndex,
+    if (batchCount != null) 'batchCount': batchCount,
+    if (batchCreationId != null) 'batchCreationId': batchCreationId,
+    if (readOnlyQuery) 'readOnlyQuery': true,
     if (draft case final d?)
       'draft': {
         'title': d.title,
@@ -126,6 +146,11 @@ final class ChatTurn {
       answer: value['answer'] as String,
       saved: value['saved'] as bool,
       discarded: value['discarded'] as bool? ?? false,
+      batchId: value['batchId'] as String?,
+      batchIndex: value['batchIndex'] as int?,
+      batchCount: value['batchCount'] as int?,
+      batchCreationId: value['batchCreationId'] as String?,
+      readOnlyQuery: value['readOnlyQuery'] as bool? ?? false,
       draft: rawDraft == null
           ? null
           : TaskSuggestion(
@@ -164,13 +189,46 @@ final class ChatThread {
   /// carrying a given draft id/revision can act, including after app restart.
   bool isCurrent(ChatTurn turn) {
     final wanted = turn.draft?.keeper;
-    if (wanted == null) return true;
+    if (wanted == null) return !turn.saved && !turn.discarded;
     for (final current in turns.reversed) {
       if (current.draft?.keeper?.id != wanted.id) continue;
       return current.id == turn.id &&
           current.draft!.keeper!.revision == wanted.revision &&
           !current.saved &&
           !current.discarded;
+    }
+    return false;
+  }
+
+  /// Latest batch remains addressable while its individual drafts are open.
+  String? get latestBatchId =>
+      turns.reversed.where((t) => t.batchId != null).firstOrNull?.batchId;
+
+  ChatTurn? batchMember(String batchId, int index) {
+    for (final turn in turns.reversed) {
+      if (turn.batchId == batchId &&
+          turn.batchIndex == index &&
+          turn.draft?.keeper != null) {
+        return isCurrent(turn) && !turn.saved && !turn.discarded ? turn : null;
+      }
+    }
+    return null;
+  }
+
+  bool get requiresBatchTarget {
+    // Read-only queries and failed/stopped attempts must not select a member.
+    for (final t in turns.reversed) {
+      if (t.readOnlyQuery || t.kind != ChatTurnKind.reply) continue;
+      if (t.batchId != null) {
+        final batch = t.batchId!;
+        return turns.any(
+          (member) =>
+              member.batchId == batch &&
+              member.batchIndex != null &&
+              batchMember(batch, member.batchIndex!) != null,
+        );
+      }
+      if (t.draft != null) return false;
     }
     return false;
   }

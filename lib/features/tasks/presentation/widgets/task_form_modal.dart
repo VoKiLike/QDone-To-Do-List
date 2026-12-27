@@ -34,6 +34,7 @@ class TaskFormModal {
     String? initialDescription,
     List<TaskSubtask> initialSubtasks = const [],
     VoidCallback? onSaved,
+    String? creationId,
     bool Function()? canSubmit,
     DateTime? initialDate,
     TimeOfDay? initialTime,
@@ -87,6 +88,7 @@ class TaskFormModal {
                 recurrenceRule: value.recurrenceRule,
                 reminderTimes: value.reminderTimes,
                 subtasks: value.subtasks,
+                creationId: creationId,
               );
             } else {
               await controller.editTask(
