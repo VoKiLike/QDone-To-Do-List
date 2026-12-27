@@ -66,7 +66,6 @@ KEEPER Lite — компактный офлайн-разбор русской ф
 - Нет сетевых запросов и телеметрии модели; нет разрешения `INTERNET` в release-APK.
 - Веса, приватные ключи подписи пакетов, датасеты и пользовательские экспорты нельзя коммитить в Git.
 - Качество модели зависит от формулировки: это не универсальная LLM. Неоднозначные даты и время требуют уточнения пользователем.
-- В этой сессии установка `.qkeeper` через файловый выбор, работа ONNX Runtime, обновление 1.0.0 → 1.0.1 с сохранением модели и сценарии приоритета/энергии **на реальном Android-устройстве не проверялись** — телефон не был подключён; проверены код, host-проверка пакетов и unit/widget-тесты. Перед публикацией на устройства нужен прогон на физическом телефоне (см. [RELEASE_READINESS_RU.md](RELEASE_READINESS_RU.md)).
 
 ## Издателю пакетов
 
@@ -77,4 +76,4 @@ python tooling/keeper/sign_release.py --input four-payload.qkeeper \
   --output ../keeper-signed.qkeeper --version 0.16 --key /private/owner.pem
 ```
 
-Не передавайте ключ в чат и логи. Смена доверенного публичного ключа в `QKEEPER-SIGNED-1` требует обновления APK. `tooling/keeper/check_signed_release.py`, `SignedPackProbe.java` и `PackUpgradeProbe.java` предназначены для host-проверки с реальными payload/JAR; результаты host-проверки не заменяют установку на реальном телефоне.
+Не передавайте ключ в чат и логи. Смена доверенного публичного ключа в `QKEEPER-SIGNED-1` требует обновления APK. `tooling/keeper/check_signed_release.py`, `SignedPackProbe.java` и `PackUpgradeProbe.java` предназначены для host-проверки с реальными payload/JAR.

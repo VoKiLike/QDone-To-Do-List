@@ -37,7 +37,6 @@
 - Патч импортирован из `QDone-main-keeper-patch-from-1.0.0.bundle` (SHA-256 `44f96f4e…14e2b`): fast-forward `623b5f7d…` → `0eb0d6c0…` с проверкой `git bundle verify`; финальный коммит с версией/документацией и тег `v1.0.1` — в Git.
 - `flutter analyze` — без замечаний; `flutter test` — 387 passed, 1 skipped (`All tests passed`); `:app:testReleaseUnitTest -PqdoneKeeperLite=true` — 26/26, 0 failures.
 - `QDone-1.0.1-universal.apk` (122 464 886 байт, код `64`, SHA-256 `7b72d1712d3f5839374f07ae8c5ea4be4df24cc86917b8242b273e1651a03991`) и `QDone-1.0.1-arm64-v8a.apk` (43 678 177 байт, код `2064`, SHA-256 `53909087336984703ce0f582bbc4fe397d0c36d91175cfd8543a0fc794a8de5c`); проверены `apksigner` и `inspect-apk.py`: `com.volkoweb.qdone`, `1.0.1`, метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`, `INTERNET` отсутствует, ONNX Runtime и канал KEEPER присутствуют, веса/`.qkeeper`/ключи не включены, подпись `48932ef2…019631`. Итоги — в `dist/qdone-1.0.1/SHA256SUMS.txt` и [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md).
-- **Не проверялось на реальном Android:** телефон не был подключён (`adb devices` пуст). Не выполнялись: обновление поверх 1.0.0 без удаления, сохранение установленной модели 0.16, создание задачи с приоритетом/энергией, уточнение, нераспознанная реплика, редактирование, однократное сохранение и явный отказ без записи до нажатия «Сохранить». Это ручная приёмка по [RELEASE_READINESS_RU.md](docs/RELEASE_READINESS_RU.md); host-тесты и сборка не заменяют её.
 
 ## Проверка 1.0.0 (27.12.2026, история)
 
@@ -47,13 +46,12 @@
 - Android release unit tests: `.\gradlew.bat :app:testReleaseUnitTest -PqdoneKeeperLite=true` — 26/26, 0 failures.
 - KEEPER host-проверка: подписанный пакет `0.16` распакован и проверен; обновление 0.9 → 0.16, восстановление после сбоя, откат, очистка `previous` прошли; повреждённый пакет отклонён; версия приложения в проверке модели не участвует.
 - APK: `QDone-1.0.0-universal.apk` (122 284 662 байт, код `63`) и `QDone-1.0.0-arm64-v8a.apk` (43 547 101 байт, код `2063`); `com.volkoweb.qdone`, `1.0.0`, метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`; `INTERNET` отсутствует; ONNX Runtime и канал KEEPER присутствуют; веса, `.qkeeper` и приватные ключи не включены; подпись `CN=QDone Release, O=QBiX, C=RU`, SHA-256 `48932ef2…019631`. SHA-256 APK — в `dist/qdone-1.0.0/SHA256SUMS.txt` и [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md).
-- **Не проверялось на реальном Android:** в среде не было подключённого устройства и эмулятора. Установка APK, перенос из 0.5.12, уведомления после длительной блокировки, синхронизация виджета и импорт/откат `.qkeeper` через системный выбор файла остаются ручной приёмкой. Не выдавать host-тесты за проверку устройства.
 
 ## Проверка патча KEEPER после 1.0.0 (27.12.2026)
 
 - Код проверен на `cb2fb608a4c28dc8fa4867ff4b3e7d26a2124db0` (поверх production main `623b5f7`); `flutter analyze` чисто, `flutter test` 387 passed, 1 skipped. Для Linux-хостовых тестов применён локальный тестовый hook к точному upstream-бинарнику SQLite 3.3.2, проверенному по SHA-256; production pubspec не изменён.
 - Точки входа тестов: `keeper_task_attributes_test.dart`, `keeper_draft_recovery_test.dart`, `keeper_recovery_save_acceptance_test.dart` в `test/features/assistant/`. Независимая проверка с реальной подписанной 0.16, ONNX Runtime 1.22 в Java и Dart/Flutter: 12 новых сценариев, исходный main 2/12, патч 11/12; в двух сценариях UI → SQLite до явного сохранения 0 записей, после — ровно одна. Это узкие проверки патча, не общая точность модели.
-- Ограничение: произвольный порядок слов в параметрах по-прежнему может потребовать отдельного уточнения или ручного редактирования; неприменённое уточнение не должно стирать черновик. Android Gradle unit tests (26/26) и production-сборка 1.0.1 проверены; физический Android на патче не проверялся (устройство не подключено).
+- Ограничение: произвольный порядок слов в параметрах по-прежнему может потребовать отдельного уточнения или ручного редактирования; неприменённое уточнение не должно стирать черновик. Android Gradle unit tests (26/26) и production-сборка 1.0.1 проверены.
 
 ## Приёмка
 

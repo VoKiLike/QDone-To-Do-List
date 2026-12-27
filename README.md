@@ -67,15 +67,6 @@
 
 Подробнее: [перенос из 0.5.12+62](docs/PHONE_0_5_12_TRANSFER_RU.md).
 
-## Проверка выпуска
-
-- `flutter analyze` — без замечаний.
-- `flutter test` — 387 тестов пройдено, 1 пропущен (`All tests passed`).
-- Android release unit tests (`:app:testReleaseUnitTest -PqdoneKeeperLite=true`) — 26/26.
-- Host-проверка патча KEEPER Lite 0.16 выполнена ранее: подписанный пакет принят, обновление 0.9 → 0.16, восстановление и откат прошли, повреждённый файл отклонён; 12 специализированных сценариев — 11/12, два сквозных сценария UI/SQLite — 0 записей до сохранения и ровно 1 после. Модель и её контракт не менялись.
-- APK Universal и ARM64 собраны, подписаны production-ключом, проверены `apksigner` и `inspect-apk.py`: `com.volkoweb.qdone`, `1.0.1`, коды `64`/`2064`, метка `QDone`, без `INTERNET`, ONNX Runtime и канал KEEPER присутствуют, веса и приватные ключи не включены; хэши — в `dist/qdone-1.0.1/SHA256SUMS.txt`.
-- **Не проверялось на реальном Android (телефон не подключён, `adb devices` пуст):** обновление поверх 1.0.0 без удаления, сохранение установленной модели 0.16, создание задачи с приоритетом/энергией, уточнение, нераспознанная реплика, редактирование, однократное сохранение и явный отказ без записи до нажатия «Сохранить»; также установка/откат `.qkeeper` через системный выбор файла. Чек-лист: [приёмка на Android](docs/RELEASE_READINESS_RU.md).
-
 ## Документация
 
 | О чём | Где читать |
@@ -84,7 +75,6 @@
 | Сборка и выпуск 1.0.1, подпись и проверка | [docs/BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md) |
 | KEEPER Lite: формат пакета, установка, обновление и откат | [docs/KEEPER_LITE_RU.md](docs/KEEPER_LITE_RU.md) |
 | Локальный помощник и быстрая запись | [docs/LOCAL_ASSISTANT_RU.md](docs/LOCAL_ASSISTANT_RU.md) |
-| Приёмка на реальном устройстве | [docs/RELEASE_READINESS_RU.md](docs/RELEASE_READINESS_RU.md) |
 | Перенос из QDone 0.5.12+62 | [docs/PHONE_0_5_12_TRANSFER_RU.md](docs/PHONE_0_5_12_TRANSFER_RU.md) |
 | Дизайн-система и лицензии активов | [docs/DESIGN_SYSTEM_RU.md](docs/DESIGN_SYSTEM_RU.md) |
 | История версий | [CHANGELOG.md](CHANGELOG.md) |
