@@ -141,7 +141,7 @@ class KeeperLiteModel implements LocalConversationModel {
     if (attrs.found && attrs.input.isEmpty) {
       // Exactly specified UI fields on this conversation's current draft.
       // No model inference, task lookup, confirmation or database writes.
-      if (active == null || active.keeper!.locked) {
+      if (active == null || active.keeper!.paused) {
         return propose(
           input,
           const {},
@@ -160,6 +160,10 @@ class KeeperLiteModel implements LocalConversationModel {
           checklist: active.checklist,
           keeper: active.keeper!.next(
             source: input,
+            // A metadata-only edit does not resolve a previous rejected
+            // date/title correction. Keep its explicit save-without-edit cue.
+            locked: active.keeper!.unappliedEdit,
+            unappliedEdit: active.keeper!.unappliedEdit,
             energy: attrs.energy,
             values: {
               ...active.keeper!.values,
