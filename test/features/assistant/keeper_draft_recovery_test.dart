@@ -152,6 +152,44 @@ void main() {
     },
   );
 
+  test(
+    'uncertainty is not an explicit pause and cannot become the draft title',
+    () {
+      for (final s in [
+        'Пока не знаю',
+        'Я пока не понял, в какой день',
+        'Пока не решила',
+      ]) {
+        final result = KeeperLiteModel.propose(s, {
+          'intent': 'UPDATE',
+          'decision': 'CORRECT',
+          'spans': [
+            {'label': 'TITLE', 'start': 0, 'end': s.length, 'text': s},
+          ],
+        }, _seed()).draft!;
+        expect(result.keeper!.unappliedEdit, isTrue);
+        expect(result.keeper!.paused, isFalse);
+        expect(result.title, 'Отнести книгу');
+      }
+      for (final s in [
+        'Пока не сохраняй',
+        'Пока не добавляйте',
+        'Пока не нужно менять время',
+      ]) {
+        final result = KeeperLiteModel.propose(s, {
+          'intent': 'OTHER',
+        }, _seed()).draft!;
+        expect(result.keeper!.paused, isTrue, reason: s);
+        expect(result.keeper!.unappliedEdit, isFalse);
+      }
+      final denied = KeeperLiteModel.propose('Описание: «', {
+        'intent': 'OTHER',
+        'authorization': 'CANCEL',
+      }, _seed()).draft!;
+      expect(denied.keeper!.paused, isTrue);
+    },
+  );
+
   testWidgets(
     'a persisted 1.0.0 hard hold requires an explicit resume; resume never saves',
     (tester) async {
