@@ -349,6 +349,10 @@ class KeeperLiteModel implements LocalConversationModel {
           input.substring(a, b) != v) {
         throw const FormatException('Границы распознанного текста не совпали.');
       }
+      if (key == 'PRIORITY' &&
+          KeeperTaskAttributes.protectedSpan(input, a, b)) {
+        continue;
+      }
       (fields[key] ??= []).add(v);
     }
     // A whole, explicit checklist command may revise only the current unsaved
@@ -415,6 +419,10 @@ class KeeperLiteModel implements LocalConversationModel {
     }
     for (final item in spans) {
       final a = item['start'] as int, b = item['end'] as int;
+      if (item['label'] == 'PRIORITY' &&
+          KeeperTaskAttributes.protectedSpan(input, a, b)) {
+        continue;
+      }
       if (note?.includes(a, b) == true) continue;
       if (note?.overlaps(a, b) == true) {
         // An explicitly labeled parent title in the remaining source is

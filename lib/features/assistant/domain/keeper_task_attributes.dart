@@ -18,7 +18,7 @@ final class KeeperTaskAttributes {
       r'(?:приоритет(?:ом|а)?|(?:уровень|уровнем|расход|расходом|затраты) энергии|энерг(?:ия|ию|ией|ии)|энергозатраты)';
   static const _prefix =
       r'(?:(?:поставь|установи|измени|поменяй|сделай|задай|выставь|укажи)\s+)?(?:с\s+)?';
-  static const _sep = r'\s*(?:[:=—–-]\s*)?';
+  static const _sep = r'(?:\s*[:=—–-]\s*|\s+)';
   static final _forward = RegExp(
     '^$_prefix($_field)$_sep(?:на\\s+)?(?:не\\s+($_level)\\s*,?\\s+а\\s+)?($_level)\$',
     caseSensitive: false,
@@ -118,8 +118,23 @@ final class KeeperTaskAttributes {
     return String.fromCharCodes(units);
   }
 
+  static final _possible = RegExp(
+    r'приоритет|энерг|(?:мало|немного|много)\s+сил',
+    caseSensitive: false,
+  );
+  static bool protectedSpan(String source, int start, int end) {
+    final mask = _mask(source);
+    if (mask == null || mask.substring(start, end).contains('\uFFFC')) {
+      return true;
+    }
+    final prior = _segment.allMatches(mask.substring(0, start)).lastOrNull;
+    final clause = mask.substring(prior?.end ?? 0, end);
+    return _literalStart.hasMatch(clause);
+  }
+
   static KeeperTaskAttributes parse(String source) {
     final unchanged = KeeperTaskAttributes._(source, null, null);
+    if (!_possible.hasMatch(source)) return unchanged;
     final mask = _mask(source);
     if (mask == null) return unchanged;
     final result = <bool, int>{}, remaining = StringBuffer();
@@ -154,8 +169,9 @@ final class KeeperTaskAttributes {
         for (final boundary in _suffix.allMatches(raw)) {
           final prefix = raw.substring(0, boundary.start).trimRight();
           if (prefix.isEmpty ||
-              RegExp(r'(?:^|\s)не$', caseSensitive: false).hasMatch(prefix))
+              RegExp(r'(?:^|\s)не$', caseSensitive: false).hasMatch(prefix)) {
             continue;
+          }
           final tail = raw
               .substring(boundary.end)
               .trim()
@@ -172,10 +188,11 @@ final class KeeperTaskAttributes {
       if (parts == null) {
         remaining.write(source.substring(start == 0 ? 0 : start - 1, end));
       } else {
-        if (prefixLength > 0)
+        if (prefixLength > 0) {
           remaining.write(
             source.substring(start == 0 ? 0 : start - 1, start + prefixLength),
           );
+        }
         for (final part in parts) {
           if (result.containsKey(part.priority)) {
             throw const FormatException(
@@ -194,8 +211,9 @@ final class KeeperTaskAttributes {
       if (RegExp(
         r'не (?:сохраняй|трогай|меняй)|пока не|оставь как есть',
         caseSensitive: false,
-      ).hasMatch(mask))
+      ).hasMatch(mask)) {
         return unchanged;
+      }
       throw const FormatException('Уточните, какие параметры нужно изменить.');
     }
     return KeeperTaskAttributes._(

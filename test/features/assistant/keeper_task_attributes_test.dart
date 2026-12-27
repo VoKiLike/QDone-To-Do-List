@@ -1,3 +1,6 @@
+import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_form_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
@@ -33,6 +36,68 @@ class _Bridge extends KeeperBridge {
 }
 
 void main() {
+  testWidgets(
+    'assistant editor preserves both initial sliders through form submit',
+    (tester) async {
+      final proposal = KeeperReview.fromFields(
+        KeeperFields(
+          source: 'Сверить план',
+          values: {'PRIORITY': 'высокий'},
+          energy: EnergyLevel.low,
+          dateKey: '2098-12-27',
+          timeKey: '09:00',
+        ),
+      );
+      TaskFormValue? saved;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: TaskFormSheet(
+              initialTitle: 'Сверить план',
+              initialDate: proposal.date,
+              initialTime: proposal.time,
+              initialPriority: proposal.priority,
+              initialEnergy: proposal.energy,
+              notificationsEnabled: false,
+              onSubmit: (v) async {
+                saved = v;
+              },
+            ),
+          ),
+        ),
+      );
+      final button = find.text('Создать задачу');
+      await Scrollable.ensureVisible(tester.element(button), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(saved?.priority, TaskPriority.high);
+      expect(saved?.energyLevel, EnergyLevel.low);
+    },
+  );
+  test(
+    'quoted model PRIORITY evidence cannot silently populate a task setting',
+    () {
+      const input = 'Обсудить статью «Приоритет высокий»';
+      final draft = KeeperLiteModel.propose(input, {
+        'intent': 'CREATE',
+        'decision': 'CREATE',
+        'spans': [
+          {'label': 'TITLE', 'text': input, 'start': 0, 'end': input.length},
+          {
+            'label': 'PRIORITY',
+            'text': 'высокий',
+            'start': input.indexOf('высокий'),
+            'end': input.indexOf('высокий') + 'высокий'.length,
+          },
+        ],
+      }, null).draft!;
+      expect(draft.title, input);
+      expect(draft.keeper!.values.containsKey('PRIORITY'), false);
+    },
+  );
+
   test(
     'natural Russian named values, word order, cases, ASR and conjunctions',
     () {
