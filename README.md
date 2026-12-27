@@ -12,7 +12,7 @@
 ![Flutter](https://img.shields.io/badge/Flutter-3.38.4-171717?style=flat-square&logo=flutter)
 ![Offline](https://img.shields.io/badge/Inference-Offline-171717?style=flat-square)
 ![KEEPER Lite](https://img.shields.io/badge/KEEPER%20Lite-0.16-171717?style=flat-square)
-![License](https://img.shields.io/badge/QBiX%20code-GPLv3-171717?style=flat-square)
+![GPLv3 for QBiX code](https://img.shields.io/badge/QBiX%20code-GPLv3-171717?style=flat-square)
 ![Version](https://img.shields.io/badge/Version-1.0.1-171717?style=flat-square)
 
 [Скачать APK](https://github.com/VoKiLike/QDone-To-Do-List/releases) · [Документация](docs/README.md) · [QBiX Team](https://qbixteam.ru/)
@@ -135,7 +135,7 @@ QDone не использует серверную базу или обязат�
 
 ## Команда и лицензия
 
-QDone развивает **QBiX Team** · [qbixteam.ru](https://qbixteam.ru/). Прикладной код распространяется под [GPL-3.0-only](LICENSE.md); поставляемые шрифты и заимствованные иконки имеют собственные лицензии, перечисленные в [дизайн-системе](docs/DESIGN_SYSTEM_RU.md) и [лицензии Material Icons](docs/material-icons/LICENSE). Веса KEEPER Lite и приватные ключи в репозиторий и APK не входят.
+QDone развивает **QBiX Team** · [qbixteam.ru](https://qbixteam.ru/). © 2026 volkoweb studio / QBiX Team. Прикладной код распространяется под **GPL-3.0-only** ([LICENSE](LICENSE.md)); исходный код доступен в этом репозитории. Поставляемые шрифты и заимствованные иконки имеют собственные лицензии, перечисленные в [дизайн-системе](docs/DESIGN_SYSTEM_RU.md) и [лицензии Material Icons](docs/material-icons/LICENSE). Веса KEEPER Lite и приватные ключи в репозиторий и APK не входят.
 
 <div align="center">
 
