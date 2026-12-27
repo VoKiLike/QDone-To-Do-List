@@ -9,12 +9,16 @@ final class KeeperTaskQuery {
   const KeeperTaskQuery._({
     required this.kind,
     required this.countOnly,
+    this.pendingOnly = false,
     this.from,
     this.to,
   });
 
   final KeeperTaskQueryKind kind;
   final bool countOnly;
+
+  /// Explicitly asked for unfinished tasks; ordinary calendar questions include done slots.
+  final bool pendingOnly;
   final DateTime? from;
   final DateTime? to;
 
@@ -26,18 +30,32 @@ final class KeeperTaskQuery {
   static DateTime _plus(DateTime d, int n) =>
       DateTime(d.year, d.month, d.day + n);
 
+  static const _pendingAdj =
+      r'(?:невыполненн(?:ые|ых)|активн(?:ые|ых)|незавершенн(?:ые|ых)|оставш(?:иеся|ихся))';
   static final _overdue = RegExp(
-    r'^(?:(?:покажи(?:те)?|перечисли(?:те)?|выведи(?:те)?|какие|сколько|список) )?(?:(?:все|моих|мои|у меня) )?просроченн(?:ые|ых) (?:задачи|задач|дела|дел)(?: у меня)?$'
-    r'|^(?:что (?:у меня )?просрочено|(?:какие )?задачи(?: у меня)? просрочены|есть ли(?: у меня)? просроченные задачи)$',
+    r'^(?:(?:покажи(?:те)?|перечисли(?:те)?|выведи(?:те)?|какие|сколько|список) )?(?:(?:все|моих|мои|у меня) )?просроченн(?:ые|ых) (?:задачи|задач|дела|дел)(?: у меня)?(?: на данный момент| сейчас)?$'
+    r'|^(?:что (?:у меня )?просрочено|(?:какие )?задачи(?: у меня)? просрочены|есть ли(?: у меня)? просроченные задачи)(?: на данный момент| сейчас)?$',
   );
   static final _countPrefix = RegExp(
-    r'^сколько(?: у меня)? (?:задач|дел)(?: у меня)?(?: (?:запланировано|назначено))?(?: |$)',
+    r'^сколько(?: у меня)? (?:осталось )?'
+    '(?:$_pendingAdj )?'
+    r'(?:задач|дел)(?: у меня)?(?: (?:запланировано|назначено|осталось))?(?: |$)',
+  );
+  static final _listPrefix = RegExp(
+    r'^(?:(?:покажи(?:те)?|перечисли(?:те)?|выведи(?:те)?) )?список (?:(?:моих|всех) )?'
+    '(?:$_pendingAdj )?'
+    r'(?:задач|дел)(?: у меня)?(?: |$)',
   );
   static final _subjectPrefix = RegExp(
-    r'^(?:(?:покажи(?:те)?|перечисли(?:те)?|выведи(?:те)?|какие|список|есть ли) )?(?:(?:мои|мой|все|у меня) )?(?:задачи|дела|план(?: дня)?|список задач)(?: у меня)?(?: (?:запланированы|назначены))?(?: |$)',
+    r'^(?:(?:покажи(?:те)?|перечисли(?:те)?|выведи(?:те)?|какие|список|есть ли) )?(?:(?:мои|мой|все|у меня) )?'
+    '(?:$_pendingAdj )?'
+    r'(?:задачи|дела|план(?: дня)?|планы|список задач)(?: у меня)?(?: (?:запланированы|назначены))?(?: |$)',
   );
   static final _whatPrefix = RegExp(
-    r'^что (?:у меня(?: запланировано| назначено)?|запланировано(?: у меня)?|назначено(?: у меня)?|мне (?:нужно|надо|предстоит) сделать)(?: |$)',
+    r'^что (?:(?:у меня |мне )?осталось(?: сделать)?|у меня(?: запланировано| назначено| в плане)?|запланировано(?: у меня)?|назначено(?: у меня)?|в плане|мне (?:нужно|надо|предстоит) сделать|предстоит(?: сделать)?)(?: |$)',
+  );
+  static final _pendingMarker = RegExp(
+    '(?:^| )($_pendingAdj|осталось)(?: |\$)',
   );
   static final _planDefault = RegExp(
     r'^(?:(?:покажи(?:те)?|выведи(?:те)?|какой) )?(?:(?:мой|у меня) )?план(?: дня| на день)(?: у меня)?$',
@@ -88,6 +106,14 @@ final class KeeperTaskQuery {
         )
         .trim();
     s = s.replaceFirst(RegExp(r',? пожалуйста$'), '').trim();
+    s = s.replaceFirst(
+      RegExp(r'^(?:скажи(?:те)?|покажи(?:те)?),? (?=какие |что |сколько )'),
+      '',
+    );
+    s = s.replaceFirst(
+      RegExp(r'^(?:покажи(?:те)?|перечисли(?:те)?|выведи(?:те)?) (?=список )'),
+      '',
+    );
     if (_overdue.hasMatch(s)) {
       return KeeperTaskQueryMatch(
         query: KeeperTaskQuery._(
@@ -101,17 +127,25 @@ final class KeeperTaskQuery {
     }
     final count = _countPrefix.firstMatch(s);
     final head =
-        count ?? _subjectPrefix.firstMatch(s) ?? _whatPrefix.firstMatch(s);
+        count ??
+        _listPrefix.firstMatch(s) ??
+        _subjectPrefix.firstMatch(s) ??
+        _whatPrefix.firstMatch(s) ??
+        RegExp(r'^что ').firstMatch(s);
     if (head == null) return null;
     // Do not accept just a bare subject or show-all: broad, unbounded requests
     // must not produce an unexpected database read.
     var tail = s.substring(head.end).trim();
     if (tail.isEmpty) return null;
-    tail = tail.replaceFirst(RegExp(r'^на '), '');
+    tail = tail.replaceFirst(RegExp(r'^(?:на|за) '), '');
+    tail = tail.replaceFirst(RegExp(r'^период '), '');
     final only = count != null;
+    final pending = _pendingMarker.hasMatch(head[0]!.trim());
+    KeeperTaskQueryMatch schedule(DateTime? from, DateTime? to) =>
+        _schedule(from, to, only, pendingOnly: pending);
     if (tail == 'этой неделе' || tail == 'эту неделю' || tail == 'неделю') {
       final monday = _plus(today, DateTime.monday - today.weekday);
-      return _schedule(monday, _plus(monday, 6), only);
+      return schedule(monday, _plus(monday, 6));
     }
     if (tail == 'следующей неделе' ||
         tail == 'следующую неделю' ||
@@ -119,29 +153,28 @@ final class KeeperTaskQuery {
         tail == 'прошлую неделю') {
       final offset = tail.startsWith('следующ') ? 7 : -7;
       final monday = _plus(today, DateTime.monday - today.weekday + offset);
-      return _schedule(monday, _plus(monday, 6), only);
+      return schedule(monday, _plus(monday, 6));
     }
     if (tail == 'выходные' ||
         tail == 'в выходные' ||
         tail == 'ближайшие выходные') {
       // Upcoming weekend, including today's Sunday when already in progress.
       final saturday = _plus(today, DateTime.saturday - today.weekday);
-      return _schedule(saturday, _plus(saturday, 1), only);
+      return schedule(saturday, _plus(saturday, 1));
     }
     final nextDays = _nextDays.firstMatch(tail);
     if (nextDays != null) {
       final n = KeeperRussianTemporal.number(nextDays[1]!);
       if (n == null || n < 1 || n > maxCalendarDays) return _tooBroad;
-      return _schedule(today, _plus(today, n - 1), only);
+      return schedule(today, _plus(today, n - 1));
     }
     final short = _shortRange.firstMatch(tail);
     if (short != null) {
       final year = int.tryParse(short[4] ?? '') ?? today.year;
       final month = KeeperRussianTemporal.months[short[3]]!;
-      return _schedule(
+      return schedule(
         _validDay(year, month, KeeperRussianTemporal.ordinal(short[1]!) ?? 0),
         _validDay(year, month, KeeperRussianTemporal.ordinal(short[2]!) ?? 0),
-        only,
       );
     }
     final range = _range.firstMatch(tail) ?? _dashRange.firstMatch(tail);
@@ -149,18 +182,19 @@ final class KeeperTaskQuery {
       final a = range[1]!.trim();
       final b = range[2]!.trim();
       if (!_dateSyntax.hasMatch(a) || !_dateSyntax.hasMatch(b)) return null;
-      return _schedule(_date(a, today), _date(b, today), only);
+      return schedule(_date(a, today), _date(b, today));
     }
     if (!_dateSyntax.hasMatch(tail)) return null;
     final when = _date(tail, today);
-    return _schedule(when, when, only);
+    return schedule(when, when);
   }
 
   static KeeperTaskQueryMatch _schedule(
     DateTime? from,
     DateTime? to,
-    bool countOnly,
-  ) {
+    bool countOnly, {
+    bool pendingOnly = false,
+  }) {
     if (from == null || to == null || from.isAfter(to)) {
       return const KeeperTaskQueryMatch(
         clarification:
@@ -180,6 +214,7 @@ final class KeeperTaskQuery {
       query: KeeperTaskQuery._(
         kind: KeeperTaskQueryKind.schedule,
         countOnly: countOnly,
+        pendingOnly: pendingOnly,
         from: from,
         to: to,
       ),

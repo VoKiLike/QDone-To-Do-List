@@ -292,4 +292,56 @@ void main() {
       expect(result.text.length, lessThan(5000));
     },
   );
+  test(
+    'remaining query filters completed slots including recurrence history, normal plan unchanged',
+    () async {
+      final day = DateTime(2030, 12, 27);
+      final repeat = _task(
+        'repeat',
+        day,
+        9,
+        rule: const RecurrenceRule(
+          isEnabled: true,
+          type: RecurrenceType.daily,
+          timesOfDay: [
+            TimeOfDay(hour: 9, minute: 0),
+            TimeOfDay(hour: 18, minute: 0),
+          ],
+        ),
+      );
+      await repo.saveAll([
+        repeat,
+        _task('active', day, 12),
+        _task('already-done', day, 13, status: TaskStatus.completed),
+        _task('arch', day, 14, archived: true),
+      ]);
+      await repo.putCompletion(
+        TaskOccurrenceCompletion(
+          id: 'completed-9',
+          key: (taskId: repeat.id, day: 20301227, minute: 540),
+          completedAt: DateTime(2030, 12, 27, 10),
+          completedDay: 20301227,
+        ),
+      );
+      final original = await snapshot();
+      final remaining = (await service.reply(
+        'что у меня осталось сделать сегодня?',
+        localNow: _now,
+      ))!;
+      expect(remaining.text, contains('Осталось: 2.'));
+      expect(remaining.text, contains('18:00 — repeat'));
+      expect(remaining.text, contains('12:00 — active'));
+      expect(remaining.text, isNot(contains('09:00')));
+      expect(remaining.text, isNot(contains('already-done')));
+      final count = (await service.reply(
+        'сколько невыполненных задач на сегодня',
+        localNow: _now,
+      ))!;
+      expect(count.text, contains('Осталось: 2.'));
+      expect(count.text, isNot(contains('repeat')));
+      final all = (await service.reply('план дня', localNow: _now))!;
+      expect(all.text, contains('Всего: 4. Выполнено: 2. Осталось: 2.'));
+      expect(await snapshot(), original);
+    },
+  );
 }

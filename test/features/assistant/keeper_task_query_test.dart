@@ -176,4 +176,51 @@ void main() {
       expect(transition?.to, DateTime(2031, 3, 31));
     },
   );
+  test(
+    'explicit remaining/active modifiers select unfinished occurrences only',
+    () {
+      for (final input in [
+        'Покажи невыполненные задачи на сегодня',
+        'Покажи список невыполненных задач на сегодня',
+        'Какие активные задачи на завтра?',
+        'Сколько незавершенных задач на 27 декабря?',
+        'Сколько у меня активных задач на сегодня',
+        'Сколько осталось задач на завтра',
+        'Сколько задач осталось на сегодня',
+        'Что у меня осталось сделать сегодня?',
+        'Что мне осталось на завтра?',
+        'Что осталось сделать на следующей неделе?',
+      ]) {
+        final q = parse(input)?.query;
+        expect(q?.pendingOnly, isTrue, reason: input);
+        expect(q?.kind, KeeperTaskQueryKind.schedule, reason: input);
+        expect(q?.countOnly, input.startsWith('Сколько'), reason: input);
+      }
+      for (final input in [
+        'Какие задачи на сегодня?',
+        'Скажи, какие у меня дела 28 декабря?',
+        'Что в плане на 28 декабря?',
+        'Что завтра?',
+        'планы за 27 декабря',
+      ]) {
+        final q = parse(input)?.query;
+        expect(q?.pendingOnly, isFalse, reason: input);
+      }
+      expect(
+        parse('список просроченных задач на данный момент')?.query?.kind,
+        KeeperTaskQueryKind.overdue,
+      );
+      for (final input in [
+        'покажи невыполненные задачи на сегодня и добавь новую',
+        'сколько задач осталось на сегодня, перенеси их',
+        'не показывай активные задачи завтра',
+        'что мне осталось сделать сегодня: купить хлеб',
+        'план: что осталось сделать завтра',
+        'что осталось сделать',
+        'что завтра или послезавтра',
+      ]) {
+        expect(parse(input), isNull, reason: input);
+      }
+    },
+  );
 }

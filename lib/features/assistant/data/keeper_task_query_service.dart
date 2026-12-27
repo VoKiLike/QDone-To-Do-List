@@ -73,7 +73,7 @@ final class KeeperTaskQueryService {
     // projections. Expand each civil day with the same service as Calendar.
     final candidates = await _readForRange(from, _end(to));
     final visible = <Task>[];
-    int count = 0, completed = 0, collisions = 0;
+    int count = 0, completed = 0, collisions = 0, scanned = 0;
     bool truncated = false;
     for (var day = from; !day.isAfter(to); day = _tomorrow(day)) {
       final tasks = _calendar.tasksForDay(candidates, day, now: now)
@@ -82,6 +82,8 @@ final class KeeperTaskQueryService {
       // from simultaneous pending-task groups and use distinct parent IDs.
       final atMinute = <int, Set<String>>{};
       for (final task in tasks) {
+        scanned++;
+        if (query.pendingOnly && task.isCompleted) continue;
         if (count < _displayLimit) visible.add(task);
         count++;
         if (task.isCompleted) {
@@ -95,19 +97,24 @@ final class KeeperTaskQueryService {
       // We have completed today's calendar expansion. Stop before another
       // day when the range is unusually dense. Counts describe only the
       // scanned subset and are presented explicitly as lower bounds.
-      if (count >= _calendarCountLimit && day.isBefore(to)) {
+      if (scanned >= _calendarCountLimit && day.isBefore(to)) {
         truncated = true;
         break;
       }
     }
+    final subject = query.pendingOnly ? 'Невыполненные задачи' : 'Задачи';
     final title = from == to
-        ? 'Задачи на ${_labelDay(from)}'
-        : 'Задачи с ${_labelDay(from)} по ${_labelDay(to)}';
-    if (count == 0) return '$title\nЗапланированных задач нет.';
+        ? '$subject на ${_labelDay(from)}'
+        : '$subject с ${_labelDay(from)} по ${_labelDay(to)}';
+    if (count == 0 && !truncated) {
+      return '$title\n${query.pendingOnly ? 'Невыполненных задач нет.' : 'Запланированных задач нет.'}';
+    }
     final lines = <String>[
       title,
       if (truncated)
         'Найдено не менее $count ${_taskWord(count)}. Период очень насыщенный; уточните даты для полного подсчёта.'
+      else if (query.pendingOnly)
+        'Осталось: $count.'
       else
         'Всего: $count. Выполнено: $completed. Осталось: ${count - completed}.',
     ];

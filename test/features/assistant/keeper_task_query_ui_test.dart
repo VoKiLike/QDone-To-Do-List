@@ -131,10 +131,11 @@ void main() {
       expect(query.readOnlyQuery, isTrue);
       expect(query.answer, contains('10:15 — Встреча в университете'));
       expect(query.draft, isNull);
+      final threadAfterQuery = store.load(store.active)!;
       expect(
-        find.byKey(const ValueKey('assistant-review')),
-        findsOneWidget,
-        reason: 'open card remains editable',
+        threadAfterQuery.isCurrent(threadAfterQuery.turns.first),
+        isTrue,
+        reason: 'query is not a newer revision of the open card',
       );
       await send('Перенеси на 14:00');
       expect(bridge.calls.length, 2);
