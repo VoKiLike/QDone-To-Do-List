@@ -134,6 +134,105 @@ void main() {
       }
     },
   );
+  test('sentence-separated and introductory settings do not eat task text', () {
+    for (final (source, text, priority, energy) in [
+      (
+        'Добавь на завтра в 17:00 подготовить лекцию. Расход энергии: высокий.',
+        'Добавь на завтра в 17:00 подготовить лекцию',
+        null,
+        EnergyLevel.high,
+      ),
+      (
+        'Поменяй приоритет на низкий, а расход энергии на высокий.',
+        '',
+        TaskPriority.low,
+        EnergyLevel.high,
+      ),
+      (
+        'Высокий приоритет. Отправить документы завтра к 11:30',
+        'Отправить документы завтра к 11:30',
+        TaskPriority.high,
+        null,
+      ),
+      (
+        'Пожалуйста, мне нужно изменить расход энергии на высокий.',
+        '',
+        null,
+        EnergyLevel.high,
+      ),
+      (
+        'Давай приоритет средний, а низкая энергия.',
+        '',
+        TaskPriority.medium,
+        EnergyLevel.low,
+      ),
+      (
+        'Сдать отчёт до 30.12.2026 в 10:00 на 2,5 ставки. Приоритет высокий',
+        'Сдать отчёт до 30.12.2026 в 10:00 на 2,5 ставки',
+        TaskPriority.high,
+        null,
+      ),
+      (
+        'Позвонить в офис проф. Иванова, энергия средняя',
+        'Позвонить в офис проф. Иванова',
+        null,
+        EnergyLevel.medium,
+      ),
+    ]) {
+      final a = KeeperTaskAttributes.parse(source);
+      expect(a.input, text, reason: source);
+      expect(a.priority, priority, reason: source);
+      expect(a.energy, energy, reason: source);
+    }
+    for (final source in [
+      'Название: отчёт. Приоритет высокий',
+      'Купить книгу «Энергия: высокая. Приоритет низкий»',
+      'Описание: поговорить с врачом. Энергия низкая',
+    ]) {
+      final a = KeeperTaskAttributes.parse(source);
+      expect(a.input, source);
+      expect(a.found, false);
+    }
+  });
+
+  test('native PRIORITY spans cannot turn unresolved energy into priority', () {
+    for (final input in [
+      'Сдать отчёт. Расход энергии: крайне высокий.',
+      'Сдать отчёт, энергия слишком высокий',
+      'Сдать отчёт, очень высокий расход энергии',
+      'Сдать отчёт; поставь расход энергии высокий уровень',
+    ]) {
+      final offset = input.indexOf('высокий');
+      final draft = KeeperLiteModel.propose(input, {
+        'intent': 'CREATE',
+        'decision': 'CREATE',
+        'spans': [
+          {'label': 'TITLE', 'text': 'Сдать отчёт', 'start': 0, 'end': 11},
+          {
+            'label': 'PRIORITY',
+            'text': 'высокий',
+            'start': offset,
+            'end': offset + 7,
+          },
+        ],
+      }, null).draft!;
+      expect(
+        draft.keeper!.values.containsKey('PRIORITY'),
+        false,
+        reason: input,
+      );
+    }
+    const ordinary = 'Сдать отчёт, приоритет высокий';
+    final offset = ordinary.indexOf('высокий');
+    expect(
+      KeeperTaskAttributes.protectedSpan(ordinary, offset, offset + 7),
+      false,
+    );
+    const reverse = 'Сдать отчёт, высокий приоритет';
+    final r = reverse.indexOf('высокий');
+    expect(KeeperTaskAttributes.protectedSpan(reverse, r, r + 7), false);
+  });
+
   test('explicit trailing metadata removed without eating task text', () {
     for (final s in [
       'Сдать отчёт, высокий приоритет и низкая энергия',
@@ -216,7 +315,7 @@ void main() {
         draft: first,
       );
       final next = (await reply(
-        'поменяй приоритет на высокий и энергию на среднюю',
+        'Поменяй приоритет на высокий, а энергию на среднюю.',
         [turn],
       )).draft!;
       expect(bridge.calls, 1);

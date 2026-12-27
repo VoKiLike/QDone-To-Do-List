@@ -14,10 +14,11 @@ final class KeeperTaskAttributes {
 
   static const _level =
       r'(?:низк(?:ий|ая|ое|ую|им|ой|ого)|средн(?:ий|яя|ее|юю|им|ей|его)|высок(?:ий|ая|ое|ую|им|ой|ого))';
-  static const _field =
-      r'(?:приоритет(?:ом|а)?|(?:уровень|уровнем|расход|расходом|затраты) энергии|энерг(?:ия|ию|ией|ии)|энергозатраты)';
+  static const _energyField =
+      r'(?:(?:уровень|уровнем|расход|расходом|затраты) энергии|энерг(?:ия|ию|ией|ии)|энергозатраты)';
+  static const _field = '(?:приоритет(?:ом|а)?|$_energyField)';
   static const _prefix =
-      r'(?:(?:поставь|установи|измени|поменяй|сделай|задай|выставь|укажи)\s+)?(?:с\s+)?';
+      r'(?:(?:а также|а|и)\s+)?(?:(?:пожалуйста|мне нужно|мне надо|я хочу|давай)\s+)?(?:(?:поставь|поставить|установи|установить|измени|изменить|поменяй|поменять|сделай|сделать|задай|задать|выставь|выставить|укажи|указать)\s+)?(?:(?:пожалуйста)\s+)?(?:с\s+)?';
   static const _sep = r'(?:\s*[:=—–-]\s*|\s+)';
   static final _forward = RegExp(
     '^$_prefix($_field)$_sep(?:на\\s+)?(?:не\\s+($_level)\\s*,?\\s+а\\s+)?($_level)\$',
@@ -32,11 +33,11 @@ final class KeeperTaskAttributes {
     caseSensitive: false,
   );
   static final _segment = RegExp(
-    r'[,;\n](?!\s*а\s+(?:низк|средн|высок))',
+    r'(?:(?<!\d),|,(?!\d)|[;\n])(?!\s*а\s+(?:низк|средн|высок))|[.!](?=\s)',
     caseSensitive: false,
   );
   static final _join = RegExp(
-    r'\s+(?:(?:и|а также)\s+)?',
+    r'(?:,\s*|\s+)(?:(?:и|а(?: также)?)\s+)?',
     caseSensitive: false,
   );
   static List<({bool priority, int level})>? _parts(String clause) {
@@ -68,6 +69,36 @@ final class KeeperTaskAttributes {
     r'(?:^|[^а-яё])(?:не надо|не нужно|не ставь|не меняй|не сохраняй|не добавляй|оставь как есть|или|либо)(?![а-яё])',
     caseSensitive: false,
   );
+
+  // Sentence punctuation is only a field separator when one of the
+  // adjacent clauses is clearly metadata. Periods in dates, decimals,
+  // abbreviations and quoted/literal content remain part of the task.
+  static Iterable<RegExpMatch> _boundaries(String mask) sync* {
+    var start = 0;
+    for (final m in _segment.allMatches(mask)) {
+      if (m[0] == '.' || m[0] == '!') {
+        final before = mask.substring(start, m.start).trim();
+        final after = mask.substring(m.end).trimLeft();
+        if (_literalStart.hasMatch(before) ||
+            (m[0] == '.' &&
+                RegExp(
+                  r'(?:^|\s)(?:[а-яa-z]|ул|им|просп|проф|стр|мин|час|руб|коп)$',
+                  caseSensitive: false,
+                ).hasMatch(before))) {
+          continue;
+        }
+        if (_parts(before) == null && !_fieldLike.hasMatch(after)) continue;
+      }
+      yield m;
+      start = m.end;
+    }
+  }
+
+  static final _namedField = RegExp(
+    '(?<![а-яё])$_field(?![а-яё])',
+    caseSensitive: false,
+  );
+  static final _politeOnly = RegExp(r'^пожалуйста[.!]?$', caseSensitive: false);
 
   static int _index(String s) => s.startsWith('низк')
       ? 0
@@ -127,9 +158,37 @@ final class KeeperTaskAttributes {
     if (mask == null || mask.substring(start, end).contains('\uFFFC')) {
       return true;
     }
-    final prior = _segment.allMatches(mask.substring(0, start)).lastOrNull;
-    final clause = mask.substring(prior?.end ?? 0, end);
-    return _literalStart.hasMatch(clause);
+    final boundaries = _boundaries(mask).toList();
+    final prior = boundaries.where((m) => m.end <= start).lastOrNull;
+    final following = boundaries.where((m) => m.start >= end).firstOrNull;
+    final clauseStart = prior?.end ?? 0;
+    final clauseEnd = following?.start ?? mask.length;
+    final clause = mask.substring(clauseStart, clauseEnd);
+    if (_literalStart.hasMatch(clause)) return true;
+    // PRIORITY has no way to represent ENERGY in the signed ABI. Do not
+    // accept a high/low label from an energy clause, even if the spoken
+    // energy value was not understood by the explicit metadata parser.
+    final names = _namedField.allMatches(clause).toList();
+    final relativeStart = start - clauseStart;
+    final relativeEnd = end - clauseStart;
+    final before = names.where((m) => m.start < relativeEnd).lastOrNull;
+    final after = names.where((m) => m.start >= relativeEnd).firstOrNull;
+    bool isEnergy(RegExpMatch m) =>
+        !m[0]!.toLowerCase().startsWith('приоритет');
+    if (after != null &&
+        !isEnergy(after) &&
+        RegExp(r'^\s+$').hasMatch(clause.substring(relativeEnd, after.start))) {
+      return false;
+    }
+    if (before != null && isEnergy(before)) return true;
+    // Reverse word order: «очень высокий расход энергии».
+    if (after != null &&
+        isEnergy(after) &&
+        (before == null || before.end <= relativeStart) &&
+        RegExp(r'^\s*$').hasMatch(clause.substring(relativeEnd, after.start))) {
+      return true;
+    }
+    return false;
   }
 
   static KeeperTaskAttributes parse(String source) {
@@ -138,11 +197,9 @@ final class KeeperTaskAttributes {
     final mask = _mask(source);
     if (mask == null) return unchanged;
     final result = <bool, int>{}, remaining = StringBuffer();
+    String? leadingPoliteness;
     var start = 0;
-    for (final end in [
-      ..._segment.allMatches(mask).map((m) => m.start),
-      mask.length,
-    ]) {
+    for (final end in [..._boundaries(mask).map((m) => m.start), mask.length]) {
       final raw = mask.substring(start, end);
       final clause = raw.trim().replaceFirst(RegExp(r'[.!]+$'), '').trimRight();
       var prefixLength = 0;
@@ -185,7 +242,11 @@ final class KeeperTaskAttributes {
           }
         }
       }
-      if (parts == null) {
+      if (parts == null && start == 0 && _politeOnly.hasMatch(clause)) {
+        // A dictation fragment «Пожалуйста, ...» does not become an
+        // independent task when the rest is solely a settings command.
+        leadingPoliteness = source.substring(start, end + 1);
+      } else if (parts == null) {
         remaining.write(source.substring(start == 0 ? 0 : start - 1, end));
       } else {
         if (prefixLength > 0) {
@@ -216,8 +277,15 @@ final class KeeperTaskAttributes {
       }
       throw const FormatException('Уточните, какие параметры нужно изменить.');
     }
+    var task = remaining.toString().trim().replaceFirst(
+      RegExp(r'^[,;.!]\s*'),
+      '',
+    );
+    if (task.isNotEmpty && leadingPoliteness != null) {
+      task = '$leadingPoliteness $task';
+    }
     return KeeperTaskAttributes._(
-      remaining.toString().trim().replaceFirst(RegExp(r'^[,;]\s*'), ''),
+      task,
       result[true] == null ? null : TaskPriority.values[result[true]!],
       result[false] == null ? null : EnergyLevel.values[result[false]!],
     );
