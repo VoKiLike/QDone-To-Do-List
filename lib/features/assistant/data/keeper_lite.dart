@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
+import '../domain/keeper_task_attributes.dart';
 import '../domain/keeper_explicit_steps.dart';
 import '../domain/keeper_explicit_note.dart';
 import '../domain/keeper_explicit_step_edit.dart';
@@ -125,9 +126,53 @@ class KeeperLiteModel implements LocalConversationModel {
             'Требуется просмотр карточки.',
           ].join('. ');
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+    KeeperTaskAttributes attrs;
+    try {
+      attrs = KeeperTaskAttributes.parse(input);
+    } on FormatException catch (error) {
+      return propose(
+        input,
+        const {},
+        active,
+        localNow: localNow,
+        attributeError: error.message,
+      );
+    }
+    if (attrs.found && attrs.input.isEmpty) {
+      // Exactly specified UI fields on this conversation's current draft.
+      // No model inference, task lookup, confirmation or database writes.
+      if (active == null || active.keeper!.locked) {
+        return propose(
+          input,
+          const {},
+          active,
+          localNow: localNow,
+          attributeError:
+              'Укажите задачу для этих параметров. Сохранённые задачи из чата не меняются.',
+        );
+      }
+      return LocalReply(
+        text: 'Параметры черновика уточнены. Проверьте карточку.',
+        draft: TaskSuggestion(
+          title: active.title,
+          notes: active.notes,
+          localDue: active.localDue,
+          checklist: active.checklist,
+          keeper: active.keeper!.next(
+            source: input,
+            energy: attrs.energy,
+            values: {
+              ...active.keeper!.values,
+              if (attrs.priority case final p?)
+                'PRIORITY': p.label.toLowerCase(),
+            },
+          ),
+        ),
+      );
+    }
     Map<Object?, Object?> result;
     try {
-      result = await bridge.predict(input, context);
+      result = await bridge.predict(attrs.input, context);
     } on PlatformException catch (e) {
       if (e.code == 'input') {
         throw const FormatException(
@@ -139,7 +184,14 @@ class KeeperLiteModel implements LocalConversationModel {
       );
     }
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
-    return propose(input, result, active, localNow: localNow);
+    return propose(
+      attrs.input,
+      result,
+      active,
+      localNow: localNow,
+      sourceInput: input,
+      parsedAttributes: attrs,
+    );
   }
 
   static LocalReply propose(
@@ -147,6 +199,9 @@ class KeeperLiteModel implements LocalConversationModel {
     Map<Object?, Object?> result,
     TaskSuggestion? active, {
     DateTime? localNow,
+    String? attributeError,
+    String? sourceInput,
+    KeeperTaskAttributes? parsedAttributes,
   }) {
     final intent = result['intent'];
     // Rejected corrections create a current revision of the *unchanged*
@@ -197,6 +252,7 @@ class KeeperLiteModel implements LocalConversationModel {
         draft: revisited(pause: true),
       );
     }
+    if (attributeError != null) return lockedReply(attributeError);
     // «Пока не знаю» is uncertainty, not a cancellation or a task title.
     // If the user also gives a concrete instruction, don't apply half of it.
     if (active != null &&
@@ -220,7 +276,15 @@ class KeeperLiteModel implements LocalConversationModel {
             notes: active.notes,
             localDue: active.localDue,
             checklist: active.checklist,
-            keeper: active.keeper!.next(needsTitle: false),
+            keeper: active.keeper!.next(
+              needsTitle: false,
+              energy: parsedAttributes?.energy,
+              values: {
+                ...active.keeper!.values,
+                if (parsedAttributes?.priority case final p?)
+                  'PRIORITY': p.label.toLowerCase(),
+              },
+            ),
           ),
         );
       }
@@ -290,8 +354,10 @@ class KeeperLiteModel implements LocalConversationModel {
     // A whole, explicit checklist command may revise only the current unsaved
     // draft after the model's UPDATE/CORRECT gate and validated source spans.
     if (KeeperExplicitStepEdit.looksLike(input)) {
-      if (note != null) {
-        return lockedReply('Укажите одно изменение описания или подзадачи.');
+      if (note != null || parsedAttributes?.found == true) {
+        return lockedReply(
+          'Укажите одно изменение подзадачи отдельно от остальных полей.',
+        );
       }
       if (!update ||
           active?.keeper == null ||
@@ -600,6 +666,8 @@ class KeeperLiteModel implements LocalConversationModel {
       if (update) ...active!.keeper!.values,
       for (final k in KeeperFields.labels.keys)
         if (fields[k] != null) k: fields[k]!.single,
+      if (parsedAttributes?.priority case final p?)
+        'PRIORITY': p.label.toLowerCase(),
       if (schedule.date != null) 'DATE': schedule.date!,
       if (schedule.time != null) 'TIME': schedule.time!,
     };
@@ -654,7 +722,8 @@ class KeeperLiteModel implements LocalConversationModel {
       checklist: explicit == null ? checklist.toSet() : checklist,
       keeper: update
           ? active!.keeper!.next(
-              source: input,
+              source: sourceInput ?? input,
+              energy: parsedAttributes?.energy,
               values: values,
               replaceSchedule: true,
               needsTitle: needsTitle,
@@ -668,7 +737,8 @@ class KeeperLiteModel implements LocalConversationModel {
               timeKey: tk,
             )
           : KeeperFields(
-              source: input,
+              source: sourceInput ?? input,
+              energy: parsedAttributes?.energy,
               values: values,
               needsTitle: needsTitle,
               descriptionText: note != null || locationChanged

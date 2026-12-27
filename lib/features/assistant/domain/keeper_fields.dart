@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart' show TimeOfDay;
 import 'package:uuid/uuid.dart';
+import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 
 /// Unresolved model spans are input for review, not task parameters or a calendar.
 class KeeperFields {
@@ -15,6 +16,7 @@ class KeeperFields {
     this.timeKey,
     this.descriptionText,
     this.locationText,
+    this.energy,
   }) : id = id ?? const Uuid().v4(),
        values = Map.unmodifiable(values) {
     if (source.isEmpty ||
@@ -38,6 +40,8 @@ class KeeperFields {
   final String? dateKey, timeKey;
   // Application-local note provenance, not model labels; absent in legacy drafts.
   final String? descriptionText, locationText;
+  // App-side attribute; not a new token label in the installed KEEPER pack.
+  final EnergyLevel? energy;
   DateTime? get resolvedDate {
     final s = dateKey;
     if (s == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) return null;
@@ -69,6 +73,7 @@ class KeeperFields {
     String? timeKey,
     String? descriptionText,
     String? locationText,
+    EnergyLevel? energy,
   }) => KeeperFields(
     id: id,
     revision: revision + 1,
@@ -81,6 +86,7 @@ class KeeperFields {
     timeKey: replaceSchedule ? timeKey : this.timeKey,
     descriptionText: descriptionText ?? this.descriptionText,
     locationText: locationText ?? this.locationText,
+    energy: energy ?? this.energy,
   );
 
   final Map<String, String> values;
@@ -98,6 +104,7 @@ class KeeperFields {
     if (timeKey != null) 'timeKey': timeKey!,
     if (descriptionText != null) 'descriptionText': descriptionText!,
     if (locationText != null) 'locationText': locationText!,
+    if (energy != null) 'energyLevel': energy!.name,
     'values': values,
     'id': id,
     'revision': revision,
@@ -111,6 +118,12 @@ class KeeperFields {
     timeKey: json['timeKey'] as String?,
     descriptionText: json['descriptionText'] as String?,
     locationText: json['locationText'] as String?,
+    energy: switch (json['energyLevel']) {
+      'low' => EnergyLevel.low,
+      'medium' => EnergyLevel.medium,
+      'high' => EnergyLevel.high,
+      _ => null,
+    },
     id: json['id'] as String?,
     revision: json['revision'] as int? ?? 1,
     locked: json['locked'] as bool? ?? false,

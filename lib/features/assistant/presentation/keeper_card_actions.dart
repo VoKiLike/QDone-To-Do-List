@@ -31,6 +31,7 @@ class KeeperCardActions {
       initialTitle: d.title,
       initialDescription: d.notes,
       initialPriority: p?.priority,
+      initialEnergy: p?.energy,
       initialCategory: p?.category,
       initialRepeat: p?.repeat,
       initialReminderMinutes: p?.minutes,
@@ -89,6 +90,7 @@ class KeeperCardActions {
           dueDate: p.date!,
           dueTime: p.time!,
           priority: p.priority ?? TaskPriority.medium,
+          energyLevel: p.energy ?? EnergyLevel.medium,
           category: p.category,
           subtasks: _steps(d),
           recurrenceRule: RecurrenceRule(

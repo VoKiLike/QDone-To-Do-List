@@ -19,6 +19,7 @@ class KeeperReview {
        time = historical && storedDue != null
            ? TimeOfDay.fromDateTime(storedDue)
            : fields.resolvedTime,
+       energy = fields.energy,
        priority = _priority(_clean(fields.values['PRIORITY'])),
        category = _category(fields.values['CATEGORY']),
        repeat = _repeat(_clean(fields.values['REPEAT'])),
@@ -52,6 +53,7 @@ class KeeperReview {
   final DateTime? date;
   final TimeOfDay? time;
   final TaskPriority? priority;
+  final EnergyLevel? energy;
   final TaskCategory? category;
   final RecurrenceType? repeat;
   final int? minutes;

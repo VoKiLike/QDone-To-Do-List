@@ -28,6 +28,7 @@ class TaskFormSheet extends StatefulWidget {
     this.initialTask,
     this.initialTitle,
     this.initialPriority,
+    this.initialEnergy,
     this.initialCategory,
     this.initialRepeat,
     this.initialReminderMinutes,
@@ -47,6 +48,7 @@ class TaskFormSheet extends StatefulWidget {
   final Task? initialTask;
   final String? initialTitle;
   final TaskPriority? initialPriority;
+  final EnergyLevel? initialEnergy;
   final TaskCategory? initialCategory;
   final RecurrenceType? initialRepeat;
   // null: normal defaults; -1: explicitly disabled; >=0: selected lead time.
@@ -125,7 +127,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     _time =
         task?.dueTime ?? widget.initialTime ?? TimeOfDay.fromDateTime(proposed);
     _priority = task?.priority ?? widget.initialPriority ?? TaskPriority.medium;
-    _energy = task?.energyLevel ?? EnergyLevel.medium;
+    _energy = task?.energyLevel ?? widget.initialEnergy ?? EnergyLevel.medium;
     _category =
         task?.category ?? widget.initialCategory ?? TaskFormCategories.personal;
     _customCategoryEnabled = !TaskFormCategories.isPreset(_category);

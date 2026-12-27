@@ -351,6 +351,7 @@ class ChatTurnTile extends StatelessWidget {
                       Text(
                         '${proposal.category?.name ?? TaskFormCategories.personal.name} · $priorityText',
                       ),
+                      if (proposal.energy != null) Text(proposal.energy!.label),
                       Text('$repeatText · $reminderText'),
                       if (warnings.isNotEmpty)
                         Text(
