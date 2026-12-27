@@ -148,6 +148,8 @@ def inspect_apk(path):
         'targetSdkVersion': android_sdk.get('targetSdkVersion'),
         'debuggable': app.get('debuggable', False),
         'launcherAliases': [item.get('name') for item in aliases],
+        'components': {tag: [item.get('name') for item in nodes.get(tag, ())]
+                       for tag in ('activity', 'service', 'receiver')},
         'declaredPermissions': declared_permissions(nodes),
         'nativeLibraries': dict(sorted((abi, sorted(libs)) for abi, libs in inventory.items())),
         'fileBytes': path.stat().st_size,

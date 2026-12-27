@@ -8,6 +8,7 @@
 |---|---|
 | [Архитектура](ARCHITECTURE_RU.md) · [Дизайн-код](DESIGN_SYSTEM_RU.md) | Карта данных, Flutter/Kotlin, жизненный цикл, интерфейс, шрифты и ресурсы |
 | [Сборка и выпуск 1.0.1](BUILD_RELEASE_RU.md) | Production-подпись и сертификат, скрипты сборки и проверки APK |
+| [Переход на Android ID QBiX](ANDROID_QBIX_MIGRATION_RU.md) | Новый ID `com.qbix.qdone`, внешний экспорт/импорт, сохранение старой установки до проверки, обновлённые release-скрипты |
 | [Перенос из QDone 0.5.12+62](PHONE_0_5_12_TRANSFER_RU.md) | Production-ключ 1.0.0 и обновление 1.0.1 поверх 1.0.0, экспорт/импорт JSON, что не переносится и как сохранить историю |
 | [KEEPER Lite](KEEPER_LITE_RU.md) · [Локальный помощник](LOCAL_ASSISTANT_RU.md) · [Контракт черновика](KEEPER_TASK_DRAFT_P1_RU.md) · [Извлечение полей](KEEPER_SOURCE_FIELDS_RU.md) | Формат подписанного `.qkeeper`, установка модели 0.16/0.9/0.11, откат, приватность, быстрая запись и черновики |
 | [Архитектура напоминаний](android-reminders-v3.md) · [Права Android](android-qa/REMINDER_PERMISSION_RU.md) · [Виджет и иконки](android-qa/WIDGET_IDENTITY_062_RU.md) | Разрешения, доставка, внешние действия и ограничения лаунчера |

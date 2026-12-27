@@ -3,6 +3,24 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+class BackupExportResult {
+  const BackupExportResult({
+    required this.localPath,
+    required this.fileName,
+    required this.offeredSystemDialog,
+    required this.externalSaved,
+  });
+
+  final String localPath;
+  final String fileName;
+  final bool offeredSystemDialog;
+  final bool externalSaved;
+
+  // A private Android copy is deleted with the old app; do not present it
+  // as a successful portable export when the SAF operation was canceled.
+  bool get requiresExternalCopy => offeredSystemDialog && !externalSaved;
+}
+
 class BackupFileService {
   const BackupFileService();
 
@@ -19,25 +37,32 @@ class BackupFileService {
 
   Future<String?> importBackupJson() => pickBackupJson();
 
-  Future<String> exportBackupJson(String content, {DateTime? now}) async {
+  Future<BackupExportResult> exportBackupJson(
+    String content, {
+    DateTime? now,
+  }) async {
     final fileName = _backupFileName(now ?? DateTime.now());
     final localPath = await saveBackupJson(content, fileName: fileName);
-    if (supportsSystemFileDialogs) {
+    final offeredSystemDialog = supportsSystemFileDialogs;
+    var externalSaved = false;
+    if (offeredSystemDialog) {
       try {
-        final saved =
+        externalSaved =
             await _channel.invokeMethod<bool>('exportBackup', <String, Object>{
               'fileName': fileName,
               'content': content,
             }) ??
             false;
-        if (saved) {
-          return '$fileName; копия в приложении: $localPath';
-        }
       } catch (_) {
-        // The local file above is the reliable export path; SAF is best effort.
+        // Keep the private rollback copy, but do not claim portable success.
       }
     }
-    return localPath;
+    return BackupExportResult(
+      localPath: localPath,
+      fileName: fileName,
+      offeredSystemDialog: offeredSystemDialog,
+      externalSaved: externalSaved,
+    );
   }
 
   Future<String> saveBackupJson(String content, {String? fileName}) async {

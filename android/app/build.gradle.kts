@@ -7,7 +7,8 @@ plugins {
 
 // Build a parallel-install QA APK with ORG_GRADLE_PROJECT_qdonePreview=true.
 // Use the separate V3 ID when the original Preview signing key is not available.
-// A normal build retains its original identity and data directory.
+// Production uses the final QBiX application ID. Old installs migrate by JSON;
+// the Preview package IDs and native implementation namespace stay stable.
 val qdonePreviewV3 = providers.gradleProperty("qdonePreviewV3").orNull == "true"
 val qdonePreview = providers.gradleProperty("qdonePreview").orNull == "true"
 // Optional native inference. The model weights are never bundled in the APK.
@@ -51,7 +52,7 @@ if (hasReleaseSigning) {
     }
 }
 require(!requireProductionSigning || (!qdonePreview && !qdonePreviewV3)) {
-    "Production release must use the original application ID, not Preview flags."
+    "Production release must use the QBiX application ID, not Preview flags."
 }
 require(!requireProductionSigning || keeperLite) {
     "Production release must include KEEPER Lite."
@@ -65,6 +66,8 @@ android {
         java.srcDirs(if (keeperLite) "src/keeperOn/java" else "src/keeperOff/java",
             if (keeperLite) "src/keeperOn/kotlin" else "src/keeperOff/kotlin")
     }
+    // This is the native class/resource namespace, NOT the installed application ID.
+    // Keeping it preserves explicit manifest component and Preview alias identities.
     namespace = "com.volkoweb.qdone"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -84,7 +87,7 @@ android {
         applicationId = when {
             qdonePreviewV3 -> "com.volkoweb.qdone.preview.v3"
             qdonePreview -> "com.volkoweb.qdone.preview"
-            else -> "com.volkoweb.qdone"
+            else -> "com.qbix.qdone"
         }
         manifestPlaceholders["qdoneAppLabel"] = when {
             qdonePreviewV3 -> "QDone 0.6 Preview"

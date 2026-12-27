@@ -168,7 +168,8 @@ class HomeWidgetSyncService {
 
   Future<void> redraw() async {
     if (await HomeWidget.updateWidget(
-          // The preview has another applicationId, not another Kotlin namespace.
+          // Production and Preview have distinct applicationIds, but the
+          // implementation class remains in the same Kotlin namespace.
           qualifiedAndroidName: 'com.volkoweb.qdone.QDoneWidgetProvider',
           iOSName: 'QDoneWidget',
         ) !=

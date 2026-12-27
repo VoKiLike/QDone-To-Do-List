@@ -4,6 +4,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
+if ((Get-Content 'android/app/build.gradle.kts' -Raw) -notmatch 'else\s*->\s*"com\.volkoweb\.qdone"') {
+    throw 'This historical build script requires the old 1.0.1 checkout; use tooling/build_release.ps1 for QBiX production.'
+}
 foreach ($name in @('QDONE_RELEASE_KEYSTORE', 'QDONE_RELEASE_STORE_PASSWORD', 'QDONE_RELEASE_KEY_ALIAS', 'QDONE_RELEASE_KEY_PASSWORD')) {
     if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
         throw "Set $name for the production release build."
