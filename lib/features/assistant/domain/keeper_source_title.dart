@@ -1,0 +1,234 @@
+/// Masks text only for locating structural markers. Every offset is a UTF-16
+/// offset into the original dictation; literal output is always sliced there.
+String? keeperQuotedStructure(String source) {
+  final units = source.codeUnits.toList();
+  int? close;
+  for (var i = 0; i < units.length; i++) {
+    final c = units[i];
+    if (close != null) {
+      units[i] = 0xfffc;
+      if (c == close) close = null;
+    } else {
+      close = switch (c) {
+        0xab => 0xbb,
+        0x201c => 0x201d,
+        0x22 => 0x22,
+        _ => null,
+      };
+      if (close != null) {
+        units[i] = 0xfffc;
+      } else if (c == 0xbb || c == 0x201d) {
+        return null;
+      }
+    }
+  }
+  return close == null ? String.fromCharCodes(units) : null;
+}
+
+final class KeeperSourceLocation {
+  const KeeperSourceLocation._(this.start, this.end, this.text);
+  final int start, end;
+  final String text;
+
+  static final _head = RegExp(
+    r'(?:^|[,;\n]|[.!](?=\s))\s*место(?:\s*[:—–-]\s*|\s+)',
+    caseSensitive: false,
+  );
+  static final _next = RegExp(
+    r'[,;\n.]\s*(?=(?:(?:первая|вторая|третья|четв[её]ртая|пятая)\s+)?(?:подзадач[аи]|чек[- ]?лист|заголовок|название|описание|заметка|примечание|комментарий|дата|время|напоминание|повтор|приоритет|уровень энергии|расход энергии|энергия|категория|место)(?:\s*[:—–-]|\s+))',
+    caseSensitive: false,
+  );
+  static KeeperSourceLocation? parse(String input) {
+    final mask = keeperQuotedStructure(input);
+    if (mask == null) return null;
+    final heads = _head.allMatches(mask).toList();
+    if (heads.isEmpty) return null;
+    if (heads.length != 1) {
+      throw const FormatException('Уточните одно место задачи.');
+    }
+    final h = heads.single;
+    final tail = mask.substring(h.end);
+    final next = _next.firstMatch(tail);
+    final fieldLimit = h.end + (next?.start ?? tail.length);
+    // Previous extraction may have masked all following checklist/note text.
+    // Never claim that space as literal-place provenance or remove its slots.
+    // A neighbouring literal field may already be blanked in this view.
+    // Its unquoted separator is structural and is not part of the address.
+    // Use the quote mask, not the original text, to fence literal punctuation.
+    final bounded = mask
+        .substring(h.end, fieldLimit)
+        .replaceFirst(RegExp(r'[,;\s]+$'), '');
+    final rawValue = input.substring(h.end, h.end + bounded.length);
+    final end = h.end + rawValue.length;
+    final value = rawValue.trimLeft();
+    if (value.isEmpty ||
+        value.length > 200 ||
+        RegExp(
+          r'(?<![а-яё])(?:или|либо|подзадача|напоминание|подзадачи|название|заголовок|дата|время|создай|поставь)(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(mask.substring(h.end, end))) {
+      throw const FormatException('Уточните место отдельно от других полей.');
+    }
+    return KeeperSourceLocation._(h.start, end, value);
+  }
+
+  String mask(String source) =>
+      source.replaceRange(start, end, ' ' * (end - start));
+}
+
+/// Recover the wording of ONE source-bounded title, not a generic summary.
+/// Called for validated CREATE only, after the schedule is independently read.
+/// Returns null when no stronger candidate exists; leaves native behavior alone.
+final class KeeperSourceTitle {
+  /// Whole labeled, quoted title (including the label in the protected range).
+  /// Unlike a comma-separated model span its literal payload can itself contain
+  /// commas, timestamps and field labels. Never promote quotes in free prose.
+  static ({String text, int start, int end})? quotedLabel(String input) {
+    final marker = RegExp(
+      r'(?:^|[,;\n]|[.](?=\s))\s*(?:название|заголовок)\s*:\s*',
+      caseSensitive: false,
+    );
+    if (!marker.hasMatch(input)) return null;
+    final shape = keeperQuotedStructure(input);
+    if (shape == null) {
+      throw const FormatException('Уточните границы названия в кавычках.');
+    }
+    final markers = marker.allMatches(shape).toList();
+    if (markers.isEmpty) return null;
+    final quoted = markers
+        .where(
+          (x) =>
+              x.end < input.length &&
+              const ['«', '“', '"'].contains(input[x.end]),
+        )
+        .toList();
+    if (quoted.isEmpty) return null;
+    if (markers.length != 1) {
+      throw const FormatException('Уточните одно название задачи.');
+    }
+    final h = quoted.single;
+    final close = switch (input[h.end]) {
+      '«' => '»',
+      '“' => '”',
+      _ => '"',
+    };
+    final end = input.indexOf(close, h.end + 1);
+    if (end < 0 ||
+        (end + 1 < input.length &&
+            !RegExp(r'^[\s.,;!?]').hasMatch(input.substring(end + 1)))) {
+      throw const FormatException('Уточните границы названия в кавычках.');
+    }
+    final rest = input.substring(end + 1);
+    if (rest.trim().isNotEmpty && !RegExp(r'^\s*[,.;!?\n]').hasMatch(rest)) {
+      throw const FormatException('Отделите поля после названия.');
+    }
+    final value = input.substring(h.end + 1, end).trim();
+    if (value.isEmpty || value.length > 200) {
+      throw const FormatException('Укажите короткое название задачи.');
+    }
+    return (text: value, start: h.start, end: end + 1);
+  }
+
+  static final _command = RegExp(
+    r'^(?:(?:пожалуйста|давай)[, ]+)?(?:поставь|создай|запиши|запланируй|добавь)(?:те)?\s+(?:мне\s+)?задачу\s*[:—–-]?\s+',
+    caseSensitive: false,
+  );
+  static final _field = RegExp(
+    r'(?:^|[,;\n]|[.!](?=\s))\s*(?:(?:первая|вторая|третья)\s+)?(?:дата|время|место|категория|повтор|приоритет|энергия|расход энергии|напоминание|описание|примечание|заметка|комментарий|подзадач[аи]|чек[- ]?лист)(?:\s*[:—–-]|\s+)',
+    caseSensitive: false,
+  );
+  static final _meta = RegExp(
+    r'(?<![а-яё])(?:сегодня|завтра|послезавтра|дата|время|место\s*:|заголовок|название|категория|описание|подзадач[аиу]|приоритет|энергия|напомни|повтор|задачу|через|примерно|поправка|либо|или|если|может|вернее|потом|хотя|отмени|не\s+(?:надо|нужно|знаю|создавай|сохраняй|добавляй))(?![а-яё])|\d+:\d\d|[?!;\n]',
+    caseSensitive: false,
+  );
+  static String? recover(
+    String parentInput, {
+    required String? modelTitle,
+    required String? date,
+    required String? time,
+  }) {
+    var s = parentInput.trim();
+    var mask = keeperQuotedStructure(s);
+    if (mask == null || s.isEmpty || s.length > 4000) return null;
+    final c = _command.firstMatch(mask);
+    if (c != null) {
+      s = s.substring(c.end);
+      mask = mask.substring(c.end);
+    }
+    final tail = _field.firstMatch(mask);
+    // Leading labeled fields may have a following title, but are never
+    // guessed over: an explicit "Название:" belongs to its labeled grammar.
+    if (tail != null && tail.start > 0) {
+      s = s.substring(0, tail.start);
+    }
+    s = s.trim();
+    bool removed = false;
+    // Recognized schedule at either edge only. Never remove digits or a
+    // preposition on its own, approximate a clock, or strip from the middle.
+    final values = [
+      if (date?.trim().isNotEmpty == true) date!,
+      if (time?.trim().isNotEmpty == true) time!,
+    ];
+    final edge = RegExp(r'^[\s,;.]+|[\s,;.]+$');
+    for (var p = 0; p < 2; p++) {
+      for (final v in values) {
+        final pattern = RegExp.escape(v.trim()).replaceAll(' ', r'\s+');
+        final lead = RegExp(
+          '^(?:(?:на|во?|к|дата|время)\\s*:?\\s+)?(?:$pattern)(?![а-яёa-z0-9])[,;:.\\s]*',
+          caseSensitive: false,
+        );
+        final end = RegExp(
+          '(?:[,;]\\s*|\\s+)(?:(?:на|во?|к|дата|время)\\s*:?\\s+)?(?:$pattern)[.,;\\s]*\$',
+          caseSensitive: false,
+        );
+        final shape = keeperQuotedStructure(s)!;
+        final l = lead.firstMatch(shape), r = end.firstMatch(shape);
+        if (l != null) {
+          s = s.substring(l.end).trim();
+          removed = true;
+        } else if (r != null) {
+          s = s.substring(0, r.start).trim();
+          removed = true;
+        }
+      }
+    }
+    if (!removed && c == null) return null;
+    s = s.replaceAll(edge, '');
+    if (s.isEmpty || s.length > 160) return null;
+    final shape = keeperQuotedStructure(s);
+    if (shape == null ||
+        _meta.hasMatch(shape) ||
+        RegExp(r'[.,:]').hasMatch(shape)) {
+      return null;
+    }
+    final lower = s.toLowerCase(),
+        native = modelTitle?.trim().toLowerCase() ?? '';
+    // A native fragment is useful evidence only inside this same candidate.
+    // Alternatively accept an explicit task command, or a time-first action
+    // phrase headed by an infinitive, not unbounded prose/another request.
+    final boundedNative =
+        native.isNotEmpty &&
+        RegExp(
+          '(?<![а-яёa-z0-9])${RegExp.escape(native)}(?![а-яёa-z0-9])',
+          caseSensitive: false,
+        ).hasMatch(s);
+    final action = RegExp(
+      r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?:\s|$)',
+      caseSensitive: false,
+    ).hasMatch(s);
+    // If the native label spans the whole noun title *and* a validated
+    // adjacent clock/day, the remaining exact source phrase is evidence too.
+    // Do not turn arbitrary substrings or noun locations into a title.
+    final coveredNative =
+        removed &&
+        native.isNotEmpty &&
+        parentInput.toLowerCase().contains(native) &&
+        RegExp(
+          '(?<![а-яёa-z0-9])${RegExp.escape(lower)}(?![а-яёa-z0-9])',
+          caseSensitive: false,
+        ).hasMatch(native);
+    if (!boundedNative && !coveredNative && !action && c == null) return null;
+    if (lower == native) return null;
+    return s;
+  }
+}

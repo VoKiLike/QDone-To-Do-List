@@ -105,6 +105,12 @@ class RecurrenceService {
       unit,
       rule.type == RecurrenceType.yearly ? interval * 12 : interval,
       weekdays,
+      // Preserve older built-in monthly/yearly anchor/filter behavior.
+      // Custom monthly schedules explicitly enumerate month days.
+      rule.type == RecurrenceType.custom &&
+              unit == RecurrenceIntervalUnit.months
+          ? monthDays
+          : const <int>{},
     )) {
       if (!matches(day)) continue;
       // Construct each local wall time independently. Around a DST gap the
@@ -194,6 +200,7 @@ class RecurrenceService {
     RecurrenceIntervalUnit unit,
     int stride,
     Set<int> weekdays,
+    Set<int> selectedMonthDays,
   ) sync* {
     if (last.isBefore(first)) return;
     if (unit == RecurrenceIntervalUnit.days) {
@@ -226,14 +233,19 @@ class RecurrenceService {
       int monthsTo(DateTime day) =>
           (day.year - anchor.year) * 12 + day.month - anchor.month;
       final end = monthsTo(last);
+      final explicitDays = selectedMonthDays.toList()..sort();
       for (var n = monthsTo(first) ~/ stride * stride; n <= end; n += stride) {
         final monthEnd = DateTime.utc(anchor.year, anchor.month + n + 1, 0);
-        final date = DateTime.utc(
-          monthEnd.year,
-          monthEnd.month,
-          math.min(anchor.day, monthEnd.day),
-        );
-        if (!date.isBefore(first) && !date.isAfter(last)) yield date;
+        // An explicitly selected 31st is not an implicit 28th/30th.
+        // With no selection, retain the longstanding anchor-day clamp.
+        final days = explicitDays.isEmpty
+            ? [math.min(anchor.day, monthEnd.day)]
+            : explicitDays;
+        for (final day in days) {
+          if (day > monthEnd.day) continue;
+          final date = DateTime.utc(monthEnd.year, monthEnd.month, day);
+          if (!date.isBefore(first) && !date.isAfter(last)) yield date;
+        }
       }
     }
   }

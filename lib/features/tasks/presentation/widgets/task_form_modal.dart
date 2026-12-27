@@ -2,6 +2,7 @@ import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.da
 import 'package:flutter/material.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,8 @@ class TaskFormModal {
     EnergyLevel? initialEnergy,
     TaskCategory? initialCategory,
     RecurrenceType? initialRepeat,
+    RecurrenceRule? initialRecurrenceRule,
+    List<int>? initialReminderOffsets,
     int? initialReminderMinutes,
     String? initialTitle,
     String? initialDescription,
@@ -53,6 +56,8 @@ class TaskFormModal {
           initialEnergy: initialEnergy,
           initialCategory: initialCategory,
           initialRepeat: initialRepeat,
+          initialRecurrenceRule: initialRecurrenceRule,
+          initialReminderOffsets: initialReminderOffsets,
           initialReminderMinutes: initialReminderMinutes,
           initialDescription: initialDescription,
           initialSubtasks: initialSubtasks,

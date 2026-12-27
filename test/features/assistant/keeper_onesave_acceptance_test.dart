@@ -31,7 +31,7 @@ class _KnownPrediction extends KeeperBridge {
         ('CATEGORY', 'работа'),
         ('SUBTASK', 'подготовить план'),
         ('SUBTASK', 'распечатать схему'),
-        ('REMINDER', 'без напоминания'),
+        if (text.contains('без напоминания')) ('REMINDER', 'без напоминания'),
       ])
         {
           'label': label,
@@ -108,7 +108,10 @@ void main() {
       expect(row.dueTime, const TimeOfDay(hour: 17, minute: 0));
       expect(row.description, contains('библиотека'));
       expect(row.category.id, 'work');
-      expect(row.subtasks.map((v) => v.title), ['подготовить план', 'распечатать схему']);
+      expect(row.subtasks.map((v) => v.title), [
+        'подготовить план',
+        'распечатать схему',
+      ]);
       expect(row.reminders, isEmpty);
       expect(save, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());

@@ -34,7 +34,7 @@ class _KnownPrediction extends KeeperBridge {
           ('CATEGORY', 'работа'),
           ('SUBTASK', 'подготовить план'),
           ('SUBTASK', 'распечатать схему'),
-          ('REMINDER', 'без напоминания'),
+          if (text.contains('без напоминания')) ('REMINDER', 'без напоминания'),
         ])
           {
             'label': label,

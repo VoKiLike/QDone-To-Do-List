@@ -54,7 +54,7 @@ class KeeperCalendar {
         timePattern +
         r'(?: ' +
         KeeperRussianTemporal.partPattern +
-        r')?(?![\d:а-я])',
+        r')?(?=$|[^\d:а-яa-z]|:\s+(?=[а-яёa-z«“"]))',
   );
   // Spoken recovery requires explicit scheduling syntax, never a bare number
   // guessed from a task name or shopping quantity.
@@ -309,6 +309,22 @@ class KeeperCalendar {
     final ds = safe(dateSpan), ts = safe(timeSpan), title = safe(titleSpan);
     final dates = _dRE.allMatches(body).toList(),
         times = _tRE.allMatches(body).toList();
+    // A standalone colon followed by prose can delimit the title after a
+    // valid HH:MM; it is not the first colon of seconds. Conversely, never
+    // truncate a malformed/seconds clock to a shorter model or spoken span.
+    final malformedClock = RegExp(r'(?<![\d:])\d{1,2}:+\d+(?::+\s*\d+)*')
+        .allMatches(body)
+        .any((m) {
+          final token = m[0]!;
+          if (RegExp(r'^\d{1,2}:\d{2}$').hasMatch(token) &&
+              timeKey(token) != null) {
+            return false;
+          }
+          final before = body.substring(0, m.start).trimRight();
+          return before.isEmpty ||
+              RegExp(r'(?:^|[\s,])(?:в|на|время)\s*:?$').hasMatch(before) ||
+              (ts != null && (token.contains(ts) || ts.contains(token)));
+        });
     final negative = RegExp(r'(?:^|[\s,])не(?:\s|$)').hasMatch(body);
     final interval = RegExp(
       r'(?:^|[\s,])(?:до|после|между|около|примерно|раньше|позже|с)\s+(?:(?:этой|следующей)\s+недел[еи]\s+)?(?:в\s+|во\s+)?(?:\d|сегодня|завтра|послезавтра|понедельник|вторник|сред[уы]|четверг|пятниц|суббот|воскресень)',
@@ -420,7 +436,9 @@ class KeeperCalendar {
         : null;
     return (
       date: !ambiguous && (!negative || dateEdit != null) ? date : null,
-      time: !ambiguous && (!negative || correction != null) ? time : null,
+      time: !ambiguous && !malformedClock && (!negative || correction != null)
+          ? time
+          : null,
       attemptedDate:
           dates.isNotEmpty ||
           ds != null ||
@@ -428,6 +446,7 @@ class KeeperCalendar {
             r'(?:^|\s)(?:дат[ау]|на (?:этой|следующей) неделе|на выходных)(?:\s|:|$)',
           ).hasMatch(body),
       attemptedTime:
+          malformedClock ||
           times.isNotEmpty ||
           spoken.isNotEmpty ||
           ts != null ||

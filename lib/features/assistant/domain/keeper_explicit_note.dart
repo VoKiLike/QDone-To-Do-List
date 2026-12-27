@@ -8,7 +8,7 @@ final class KeeperExplicitNote {
     caseSensitive: false,
   );
   static final _boundary = RegExp(
-    r'[,;\r\n][ \t]*(?=(?:название|заголовок|дата|время|категория|место|приоритет|энергия|расход энергии|уровень энергии|повтор|напоминание|подзадач[аиу]|чек[- ]?лист)\s*:|(?:(?:первая|вторая|третья)\s+)?подзадач[аиу]\s+)',
+    r'(?:[,;\r\n]|[.!](?=\s))[ \t]*(?=(?:название|заголовок|дата|время|категория|место|приоритет|энергия|расход энергии|уровень энергии|повтор|напоминание|подзадач[аиу]|чек[- ]?лист)\s*:|(?:(?:первая|вторая|третья)\s+)?подзадач[аиу]\s+)',
     caseSensitive: false,
   );
   static Never _ambiguous() => throw const FormatException(
@@ -59,7 +59,9 @@ final class KeeperExplicitNote {
       r'^\s*(?:добавь|запиши|измени|уточни|замени)\s+$',
       caseSensitive: false,
     ).hasMatch(prefix);
-    final delimiter = RegExp(r'[,;\r\n][ \t]*$').firstMatch(prefix);
+    final delimiter = RegExp(
+      r'(?:[,;\r\n]|[.!](?=\s))[ \t]*$',
+    ).firstMatch(prefix);
     if (!first && !startCommand && delimiter == null) _ambiguous();
     final noteStart = first || startCommand ? 0 : delimiter!.start;
     final endField = _boundary.firstMatch(quoted.mask.substring(marker.end));

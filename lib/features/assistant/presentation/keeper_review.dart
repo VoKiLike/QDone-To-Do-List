@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
+import 'package:qdone/features/tasks/domain/services/recurrence_draft_validation.dart';
+import '../domain/keeper_reminder_spec.dart';
+import '../domain/keeper_repeat_spec.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
@@ -22,11 +26,22 @@ class KeeperReview {
        energy = fields.energy,
        priority = _priority(_clean(fields.values['PRIORITY'])),
        category = _category(fields.values['CATEGORY']),
-       repeat = _repeat(_clean(fields.values['REPEAT'])),
-       minutes = _minutes(_clean(fields.values['REMINDER'])) {
+       repeatRule = fields.repeatRule,
+       repeat =
+           fields.repeatRule?.type ?? _repeat(_clean(fields.values['REPEAT'])),
+       reminderSpec = fields.reminderSpec,
+       minutes = fields.reminderSpec == null
+           ? KeeperReminderSpec.legacyMinutes(fields.values['REMINDER'])
+           : fields.reminderSpec!.offsets.firstOrNull ?? -1 {
     void need(TaskFormField field, String tag) =>
         remaining[field] = fields.values[tag] ?? '';
     if (historical) return;
+    for (final entry in fields.pending.entries) {
+      final key = entry.key == 'REMINDER'
+          ? TaskFormField.reminder
+          : TaskFormField.repeat;
+      remaining[key] = entry.value;
+    }
     if (date == null) need(TaskFormField.date, 'DATE');
     if (time == null || (date != null && !validLocalClock(date!, time!))) {
       need(TaskFormField.time, 'TIME');
@@ -36,6 +51,10 @@ class KeeperReview {
     }
     if (fields.values.containsKey('REPEAT') && repeat == null) {
       need(TaskFormField.repeat, 'REPEAT');
+    }
+    if (repeatRule != null && due != null) {
+      final issue = recurrenceDraftError(repeatRule!, due!);
+      if (issue != null) remaining[TaskFormField.repeat] = issue;
     }
     if (fields.values.containsKey('REMINDER') && minutes == null) {
       need(TaskFormField.reminder, 'REMINDER');
@@ -57,6 +76,46 @@ class KeeperReview {
   final TaskCategory? category;
   final RecurrenceType? repeat;
   final int? minutes;
+  final RecurrenceRule? repeatRule;
+  final KeeperReminderSpec? reminderSpec;
+  String get repeatText => repeatRule == null
+      ? (repeat ?? RecurrenceType.none).label
+      : KeeperRepeatSpec.describe(repeatRule!);
+  RecurrenceRule get effectiveRule {
+    final t = repeat ?? RecurrenceType.none;
+    final r =
+        repeatRule ??
+        RecurrenceRule(type: t, isEnabled: t != RecurrenceType.none);
+    if (!r.isEnabled) return const RecurrenceRule();
+    final t0 = time;
+    return r.copyWith(
+      startDate: r.startDate ?? date,
+      timesOfDay:
+          r.timesOfDay.isEmpty && !r.intervalUnit.isElapsed && t0 != null
+          ? [t0]
+          : r.timesOfDay,
+    );
+  }
+
+  KeeperReminderSpec reminders(int fallback) {
+    final lead = minutes ?? fallback;
+    return reminderSpec ?? KeeperReminderSpec(lead < 0 ? [] : [lead]);
+  }
+
+  List<int> displayedOffsets(int fallback, DateTime now) {
+    final r = reminders(fallback);
+    final at = due;
+    if (historical || at == null) return r.offsets;
+    return [
+      for (final t in r.times(
+        due: at,
+        now: now,
+        recurring: (repeat ?? RecurrenceType.none) != RecurrenceType.none,
+      ))
+        at.difference(t).inMinutes,
+    ];
+  }
+
   final remaining = <TaskFormField, String>{};
   DateTime? get due =>
       date == null || time == null || !validLocalClock(date!, time!)
@@ -138,22 +197,4 @@ class KeeperReview {
     'ежегодно' || 'каждый год' || 'раз в год' => RecurrenceType.yearly,
     _ => null,
   };
-  static int? _minutes(String s) {
-    if (s == 'не напоминать' || s == 'без напоминания') return -1;
-    if (s == 'в срок' || s == 'в момент задачи') return 0;
-    final m = RegExp(
-      r'^(?:за\s+)?(\d{1,6})\s*(мин(?:ут(?:у|ы)?)?|ч(?:ас(?:а|ов)?)?|д(?:ень|ня|ней))\.?$',
-    ).firstMatch(s);
-    if (m == null) return null;
-    final n = int.parse(m[1]!);
-    final u = m[2]!;
-    final result =
-        n *
-        (u.startsWith('ч')
-            ? 60
-            : u.startsWith('д')
-            ? 1440
-            : 1);
-    return result <= 525600 ? result : null;
-  }
 }

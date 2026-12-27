@@ -1,4 +1,11 @@
 import 'package:flutter/services.dart';
+import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
+import '../domain/keeper_reminder_spec.dart';
+import '../domain/keeper_pending_clause.dart';
+import '../domain/keeper_repeat_spec.dart';
+import '../domain/keeper_repeat_anchor.dart';
+import '../domain/keeper_source_title.dart';
+import '../domain/keeper_source_category.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
 import '../domain/keeper_task_attributes.dart';
@@ -85,6 +92,21 @@ class KeeperLiteModel implements LocalConversationModel {
     required String input,
     required DateTime localNow,
     required ChatStopToken stop,
+  }) => _reply(
+    history: history,
+    input: input,
+    localNow: localNow,
+    stop: stop,
+    depth: 0,
+  );
+
+  Future<LocalReply> _reply({
+    required List<ChatTurn> history,
+    required String input,
+    required DateTime localNow,
+    required ChatStopToken stop,
+    required int depth,
+    bool requireGroundedCreate = false,
   }) async {
     // A stopped/failed inference produced no proposal: it must neither
     // shadow the last card nor revive an older saved/discarded task.
@@ -126,19 +148,198 @@ class KeeperLiteModel implements LocalConversationModel {
             'Требуется просмотр карточки.',
           ].join('. ');
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+    // A standalone expression of confusion is neither an instruction to save
+    // nor a refusal. A weak native CANCEL prediction may not freeze the old
+    // editable proposal in this one finite, whole-utterance case.
+    if (active != null && _confusion.hasMatch(input.trim())) {
+      final old = active.keeper!;
+      return LocalReply(
+        text: old.paused
+            ? 'Карточка остаётся на паузе.'
+            : 'Ничего не изменил. Можно уточнить или открыть прежнюю карточку.',
+        draft: _snapshot(
+          active,
+          old.next(locked: true, unappliedEdit: !old.paused),
+        ),
+      );
+    }
+    if (active != null &&
+        !active.keeper!.paused &&
+        active.keeper!.pending.isNotEmpty) {
+      final answered = _answerPending(active, input, localNow);
+      if (answered != null) return answered;
+    }
+    if (active != null &&
+        !active.keeper!.paused &&
+        _disableSignalsKeepTask.hasMatch(input.trim())) {
+      final k = active.keeper!;
+      // Explicitly remove only the signals, preserving even an unrelated
+      // earlier rejection/unknown. This is a draft edit, never a database write.
+      return LocalReply(
+        text: 'Напоминания выключены в черновике. Остальное не изменилось.',
+        draft: _snapshot(
+          active,
+          k.next(
+            source: input,
+            reminderSpec: KeeperReminderSpec(const []),
+            pending: Map.of(k.pending)..remove('REMINDER'),
+            locked: k.unappliedEdit && k.clarifyField != 'REMINDER',
+            unappliedEdit: k.unappliedEdit && k.clarifyField != 'REMINDER',
+          ),
+        ),
+      );
+    }
+    if (depth == 0 && active?.keeper != null && !active!.keeper!.paused) {
+      final guard = _keepScheduleField(input);
+      if (guard != null) {
+        final response = await _reply(
+          history: history,
+          input: guard.action,
+          localNow: localNow,
+          stop: stop,
+          depth: 1,
+        );
+        final current = response.draft?.keeper, old = active.keeper!;
+        if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+        if (current != null &&
+            current.id == old.id &&
+            !current.locked &&
+            (guard.field == 'TIME'
+                ? current.timeKey == old.timeKey
+                : current.dateKey == old.dateKey)) {
+          return LocalReply(
+            text: response.text,
+            draft: _snapshot(response.draft!, current.next(source: input)),
+          );
+        }
+        // Never apply half of an uncertain positive edit or a hidden change
+        // to the field the user explicitly asked us not to touch.
+        return LocalReply(
+          text: 'Поправка не применена; прежние дата и время сохранены.',
+          draft: _snapshot(active, old.next(locked: true, unappliedEdit: true)),
+        );
+      }
+    }
+    final clarification = _fillMissing(active, input, localNow);
+    if (clarification != null) return clarification;
     KeeperTaskAttributes attrs;
+    KeeperReminderEdit? reminders;
+    RecurrenceRule? repeat;
+    String? parsingField;
     try {
-      attrs = KeeperTaskAttributes.parse(input);
+      // Parse explicit clauses before the native model; UTF-16 spans below
+      // must always be against the exact string passed to predict().
+      parsingField = 'REMINDER';
+      reminders = KeeperReminderEdit.parse(input);
+      final parent = reminders == null
+          ? input
+          : _removeReminder(input, reminders);
+      parsingField = 'REPEAT';
+      final parsed = KeeperRepeatSpec.parse(parent, localNow: localNow);
+      if (parsed.error != null) throw FormatException(parsed.error!);
+      repeat = parsed.rule;
+      parsingField = null;
+      attrs = KeeperTaskAttributes.parse(parsed.input);
     } on FormatException catch (error) {
+      // Preserve source-proven fields on an explicit CREATE only. An error
+      // in an UPDATE never authorizes partially committing its other edits.
+      if (parsingField != null && depth < 2 && input.length <= 2000) {
+        final explicit = KeeperPendingClause.split(input, parsingField);
+        final natural = explicit == null && active == null && depth == 0;
+        final split =
+            explicit ??
+            (natural
+                ? KeeperPendingClause.split(
+                    input,
+                    parsingField,
+                    allowNatural: true,
+                  )
+                : null);
+        if (split != null &&
+            split.fragment.length <= 500 &&
+            split.parent.length < input.length) {
+          final partial = await _reply(
+            history: const [],
+            input: split.parent,
+            localNow: localNow,
+            stop: stop,
+            depth: depth + 1,
+            requireGroundedCreate: requireGroundedCreate || natural,
+          );
+          if (stop.isCancelled) {
+            throw const FormatException('Запрос остановлен.');
+          }
+          final d = partial.draft;
+          final k = d?.keeper;
+          if (d != null &&
+              k != null &&
+              !k.locked &&
+              !k.pending.containsKey(parsingField)) {
+            return LocalReply(
+              text: error.message,
+              draft: _snapshot(
+                d,
+                k.next(
+                  source: input,
+                  pending: {...k.pending, parsingField: split.fragment},
+                ),
+              ),
+            );
+          }
+        }
+      }
       return propose(
         input,
         const {},
         active,
         localNow: localNow,
         attributeError: error.message,
+        clarifyField: parsingField,
       );
     }
-    if (attrs.found && attrs.input.isEmpty) {
+    String? onlyCategory;
+    if (RegExp(
+      r'^\s*(?:категория|раздел)(?=\s|[:=—–-])',
+      caseSensitive: false,
+    ).hasMatch(attrs.input)) {
+      try {
+        final c = KeeperSourceCategory.parse(attrs.input);
+        if (c != null &&
+            _metadataOnly(attrs.input.replaceRange(c.start, c.end, ''))) {
+          onlyCategory = c.text;
+        }
+      } on FormatException catch (error) {
+        return propose(
+          input,
+          const {},
+          active,
+          localNow: localNow,
+          attributeError: error.message,
+        );
+      }
+    }
+    final exactMove = active?.keeper == null || active!.keeper!.paused
+        ? null
+        : _explicitScheduleEdit(attrs.input, active.keeper!, localNow);
+    final extra = repeat != null || reminders != null;
+    final isCompoundMove =
+        exactMove != null &&
+        (exactMove.day != null && exactMove.clock != null ||
+            extra ||
+            attrs.found ||
+            onlyCategory != null);
+    // Ordinary one-field moves belong to the existing contextual model
+    // path: it receives the latest visible draft, handles a prior generic
+    // rejected edit, and respects native cancellation. The finite direct
+    // path is for compound or explicitly unresolved source-owned fields.
+    final resolvingKnownField =
+        exactMove != null &&
+        active!.keeper!.unappliedEdit &&
+        active.keeper!.clarifyField != null;
+    if (isCompoundMove ||
+        resolvingKnownField ||
+        onlyCategory != null ||
+        (attrs.found || extra) && _metadataOnly(attrs.input)) {
       // Exactly specified UI fields on this conversation's current draft.
       // No model inference, task lookup, confirmation or database writes.
       if (active == null || active.keeper!.paused) {
@@ -151,6 +352,42 @@ class KeeperLiteModel implements LocalConversationModel {
               'Укажите задачу для этих параметров. Сохранённые задачи из чата не меняются.',
         );
       }
+      KeeperReminderSpec? finalReminders;
+      try {
+        finalReminders = _reminders(reminders, active.keeper);
+      } on FormatException catch (error) {
+        return propose(
+          input,
+          const {},
+          active,
+          localNow: localNow,
+          attributeError: error.message,
+        );
+      }
+      final unresolved =
+          active.keeper!.unappliedEdit &&
+          !(active.keeper!.clarifyField == 'REMINDER' && reminders != null ||
+              active.keeper!.clarifyField == 'REPEAT' && repeat != null ||
+              active.keeper!.clarifyField == 'DATE' && exactMove?.day != null ||
+              active.keeper!.clarifyField == 'TIME' &&
+                  exactMove?.clock != null);
+      final old = active.keeper!;
+      // Do not infer over an unresolved explicit date or time. An empty
+      // draft may use a uniquely specified first recurrence, same as CREATE.
+      final (dk, tk) = _fillFromRule(
+        repeat,
+        localNow,
+        exactMove?.day ?? old.dateKey,
+        exactMove?.clock ?? old.timeKey,
+        keepDate:
+            exactMove?.day != null ||
+            old.values.containsKey('DATE') ||
+            old.clarifyField == 'DATE',
+        keepTime:
+            exactMove?.clock != null ||
+            old.values.containsKey('TIME') ||
+            old.clarifyField == 'TIME',
+      );
       return LocalReply(
         text: 'Параметры черновика уточнены. Проверьте карточку.',
         draft: TaskSuggestion(
@@ -162,11 +399,25 @@ class KeeperLiteModel implements LocalConversationModel {
             source: input,
             // A metadata-only edit does not resolve a previous rejected
             // date/title correction. Keep its explicit save-without-edit cue.
-            locked: active.keeper!.unappliedEdit,
-            unappliedEdit: active.keeper!.unappliedEdit,
+            locked: unresolved,
+            unappliedEdit: unresolved,
             energy: attrs.energy,
+            reminderSpec: finalReminders,
+            repeatRule: repeat,
+            pending: {...old.pending}
+              ..removeWhere(
+                (key, _) =>
+                    key == 'REPEAT' && repeat != null ||
+                    key == 'REMINDER' && finalReminders != null,
+              ),
+            replaceSchedule: true,
+            dateKey: dk,
+            timeKey: tk,
             values: {
               ...active.keeper!.values,
+              if (exactMove?.rawDay case final raw?) 'DATE': raw,
+              if (exactMove?.rawClock case final raw?) 'TIME': raw,
+              if (onlyCategory != null) 'CATEGORY': onlyCategory,
               if (attrs.priority case final p?)
                 'PRIORITY': p.label.toLowerCase(),
             },
@@ -174,13 +425,72 @@ class KeeperLiteModel implements LocalConversationModel {
         ),
       );
     }
-    Map<Object?, Object?> result;
+    late Map<Object?, Object?> result;
+    final bridgeInput = attrs.input;
     try {
-      result = await bridge.predict(attrs.input, context);
+      final minimal = active == null
+          ? ''
+          : 'Черновик задачи: открыт. Требуется просмотр карточки.';
+      var ran = false;
+      for (final c in {context, minimal}) {
+        if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+        try {
+          result = await bridge.predict(bridgeInput, c);
+          ran = true;
+          break;
+        } on PlatformException catch (first) {
+          if (first.code != 'input') rethrow;
+        }
+      }
+      if (!ran) {
+        // Only a proven new task and separate, validated literal list may be
+        // projected. Free text is never truncated. Rebuild steps from original
+        // source only after the native CREATE decision on the parent request.
+        final projected = KeeperExplicitSteps.inferenceInput(bridgeInput);
+        if (projected == null) throw PlatformException(code: 'input');
+        if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+        result = await bridge.predict(projected, minimal);
+        if (result['intent'] != 'CREATE' ||
+            result['decision'] != 'CREATE' ||
+            result['authorization'] != 'NONE') {
+          return propose(
+            input,
+            const {},
+            active,
+            localNow: localNow,
+            attributeError:
+                'Не смог однозначно определить новую задачу. Разделите название и подзадачи.',
+          );
+        }
+        final spans = result['spans'];
+        if (spans is! List) {
+          throw const FormatException('Не удалось прочитать поля модели.');
+        }
+        for (final item in spans) {
+          if (item is! Map || item['start'] is! int || item['end'] is! int) {
+            throw const FormatException('Некорректное поле модели.');
+          }
+          final a = item['start'] as int, b = item['end'] as int;
+          if (a < 0 ||
+              b <= a ||
+              b > projected.length ||
+              projected.substring(a, b) != item['text'] ||
+              bridgeInput.substring(a, b) != item['text']) {
+            throw const FormatException(
+              'Границы распознанного текста не совпали.',
+            );
+          }
+        }
+      }
     } on PlatformException catch (e) {
       if (e.code == 'input') {
-        throw const FormatException(
-          'Разбейте длинную запись на части или упростите текст.',
+        return propose(
+          input,
+          const {},
+          active,
+          localNow: localNow,
+          attributeError:
+              'Запись не поместилась в модель. Отправьте название и срок, затем подзадачи отдельно.',
         );
       }
       throw const FormatException(
@@ -188,14 +498,57 @@ class KeeperLiteModel implements LocalConversationModel {
       );
     }
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
-    return propose(
+    if (requireGroundedCreate &&
+        (result['intent'] != 'CREATE' ||
+            result['decision'] != 'CREATE' ||
+            result['authorization'] != 'NONE')) {
+      return LocalReply(
+        text: 'Не смог подтвердить новую задачу. Укажите её название отдельно.',
+      );
+    }
+    if (active?.keeper?.pending.isNotEmpty == true &&
+        result['intent'] == 'CREATE' &&
+        !RegExp(
+          r'^\s*(?:(?:пожалуйста|давай)[ ,]+)?(?:поставь|создай|добавь|запиши|запланируй)(?:те)?\s+(?:мне\s+)?(?:новую\s+)?задачу(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(input) &&
+        result['authorization'] != 'CANCEL' &&
+        result['decision'] != 'CANCEL' &&
+        !_hold.hasMatch(keeperQuotedStructure(input) ?? input)) {
+      final old = active!.keeper!;
+      return LocalReply(
+        text: 'Не разобрал уточнение. Оставил текущую карточку без изменений.',
+        draft: _snapshot(
+          active,
+          old.next(locked: old.locked, unappliedEdit: old.unappliedEdit),
+        ),
+      );
+    }
+    final reply = propose(
       attrs.input,
       result,
       active,
       localNow: localNow,
       sourceInput: input,
       parsedAttributes: attrs,
+      parsedRepeat: repeat,
+      parsedReminders: reminders,
     );
+    if (requireGroundedCreate) {
+      final d = reply.draft;
+      if (d == null ||
+          d.keeper == null ||
+          d.keeper!.locked ||
+          d.keeper!.needsTitle ||
+          (d.keeper!.dateKey == null && d.keeper!.timeKey == null) ||
+          !_groundedParentTitle(bridgeInput, d.title, result['spans'])) {
+        return LocalReply(
+          text:
+              'Не смог выделить название и срок новой задачи. Укажите название отдельно.',
+        );
+      }
+    }
+    return reply;
   }
 
   static LocalReply propose(
@@ -204,14 +557,21 @@ class KeeperLiteModel implements LocalConversationModel {
     TaskSuggestion? active, {
     DateTime? localNow,
     String? attributeError,
+    String? clarifyField,
     String? sourceInput,
     KeeperTaskAttributes? parsedAttributes,
+    RecurrenceRule? parsedRepeat,
+    KeeperReminderEdit? parsedReminders,
   }) {
     final intent = result['intent'];
     // Rejected corrections create a current revision of the *unchanged*
     // proposal, never a partial save. An explicit hold/cancel is different:
     // neither another unknown utterance nor typed «да» releases that hold.
-    TaskSuggestion? revisited({bool rejected = false, bool pause = false}) {
+    TaskSuggestion? revisited({
+      bool rejected = false,
+      bool pause = false,
+      String? field,
+    }) {
       if (active == null) return null;
       final prior = active.keeper!;
       return TaskSuggestion(
@@ -221,14 +581,17 @@ class KeeperLiteModel implements LocalConversationModel {
         checklist: active.checklist,
         keeper: prior.next(
           locked: pause || rejected || prior.locked,
+          clarifyField: field,
           unappliedEdit:
               !pause && !prior.paused && (rejected || prior.unappliedEdit),
         ),
       );
     }
 
-    LocalReply lockedReply(String message) =>
-        LocalReply(text: message, draft: revisited(rejected: true));
+    LocalReply lockedReply(String message, {String? field}) => LocalReply(
+      text: message,
+      draft: revisited(rejected: true, field: field),
+    );
     // A native cancellation wins even if a trailing note cannot be parsed.
     if (intent == 'CANCEL' ||
         result['authorization'] == 'CANCEL' ||
@@ -247,25 +610,32 @@ class KeeperLiteModel implements LocalConversationModel {
       return lockedReply(e.message);
     }
     final noteMasked = note?.mask(input) ?? input;
-    if (RegExp(
-      r'(?<![а-яё])(?:не сохраняй(?:те)?|не надо сохранять|не подтверждаю|не (?:трогай(?:те)?|меняй(?:те)?|изменяй(?:те)?|добавляй(?:те)?|удаляй(?:те)?|убирай(?:те)?|заменяй(?:те)?|записывай(?:те)?)|ничего не (?:делай|меняй|добавляй|удаляй|записывай)|оставь(?:те)? (?:вс[её] )?как есть|не (?:надо|нужно) (?:менять|добавлять|удалять|убирать|заменять|записывать|сохранять))(?![а-яё])',
-      caseSensitive: false,
-    ).hasMatch(noteMasked)) {
+    ({String text, int start, int end})? quotedTitle;
+    try {
+      quotedTitle = KeeperSourceTitle.quotedLabel(noteMasked);
+    } on FormatException catch (error) {
+      return lockedReply(error.message);
+    }
+    final structuralInput = keeperQuotedStructure(noteMasked) ?? noteMasked;
+    if (_hold.hasMatch(structuralInput)) {
       return LocalReply(
         text: 'Сохранение на паузе. Ничего не добавлено в план.',
         draft: revisited(pause: true),
       );
     }
-    if (attributeError != null) return lockedReply(attributeError);
+    if (attributeError != null) {
+      return lockedReply(attributeError, field: clarifyField);
+    }
     // «Пока не знаю» is uncertainty, not a cancellation or a task title.
     // If the user also gives a concrete instruction, don't apply half of it.
     if (active != null &&
         RegExp(
           r'^\s*(?:я\s+)?пока\s+не\s+(?:знаю|решил[аи]?|определил(?:ся|ась|ись)|понял[аи]?|уверен[аы]?)(?![а-яё])',
           caseSensitive: false,
-        ).hasMatch(noteMasked)) {
+        ).hasMatch(structuralInput)) {
       return lockedReply('Хорошо, оставил прежние значения.');
     }
+    final explicitScheduling = parsedRepeat != null || parsedReminders != null;
     if (active != null &&
         active.keeper?.needsTitle == true &&
         !active.keeper!.paused &&
@@ -273,6 +643,12 @@ class KeeperLiteModel implements LocalConversationModel {
         note == null) {
       final supplied = _titleResponse(input, intent);
       if (supplied != null) {
+        KeeperReminderSpec? nextReminders;
+        try {
+          nextReminders = _reminders(parsedReminders, active.keeper);
+        } on FormatException catch (error) {
+          return lockedReply(error.message);
+        }
         return LocalReply(
           text: 'Название уточнено. Проверьте карточку.',
           draft: TaskSuggestion(
@@ -282,6 +658,8 @@ class KeeperLiteModel implements LocalConversationModel {
             checklist: active.checklist,
             keeper: active.keeper!.next(
               needsTitle: false,
+              repeatRule: parsedRepeat,
+              reminderSpec: nextReminders,
               energy: parsedAttributes?.energy,
               values: {
                 ...active.keeper!.values,
@@ -329,6 +707,10 @@ class KeeperLiteModel implements LocalConversationModel {
       return lockedReply('Не понял, какое изменение внести. План не изменён.');
     }
     final fields = <String, List<String>>{};
+    bool inTitle(int start, int end) =>
+        quotedTitle != null &&
+        start >= quotedTitle.start &&
+        end <= quotedTitle.end;
     final update = intent == 'UPDATE';
     KeeperExplicitSteps? explicit;
     final spans = result['spans'];
@@ -353,6 +735,16 @@ class KeeperLiteModel implements LocalConversationModel {
           input.substring(a, b) != v) {
         throw const FormatException('Границы распознанного текста не совпали.');
       }
+      if (inTitle(a, b)) continue;
+      if (quotedTitle != null && a < quotedTitle.end && b > quotedTitle.start) {
+        return lockedReply('Уточните границу названия и остальных полей.');
+      }
+      if (key == 'REMINDER' && KeeperReminderEdit.protectedSpan(input, a, b)) {
+        continue;
+      }
+      if (key == 'REPEAT' && KeeperRepeatSpec.protectedSpan(input, a, b)) {
+        continue;
+      }
       if (key == 'PRIORITY' &&
           KeeperTaskAttributes.protectedSpan(input, a, b)) {
         continue;
@@ -362,7 +754,9 @@ class KeeperLiteModel implements LocalConversationModel {
     // A whole, explicit checklist command may revise only the current unsaved
     // draft after the model's UPDATE/CORRECT gate and validated source spans.
     if (KeeperExplicitStepEdit.looksLike(input)) {
-      if (note != null || parsedAttributes?.found == true) {
+      if (note != null ||
+          parsedAttributes?.found == true ||
+          explicitScheduling) {
         return lockedReply(
           'Укажите одно изменение подзадачи отдельно от остальных полей.',
         );
@@ -423,6 +817,15 @@ class KeeperLiteModel implements LocalConversationModel {
     }
     for (final item in spans) {
       final a = item['start'] as int, b = item['end'] as int;
+      if (inTitle(a, b)) continue;
+      if (item['label'] == 'REMINDER' &&
+          KeeperReminderEdit.protectedSpan(input, a, b)) {
+        continue;
+      }
+      if (item['label'] == 'REPEAT' &&
+          KeeperRepeatSpec.protectedSpan(input, a, b)) {
+        continue;
+      }
       if (item['label'] == 'PRIORITY' &&
           KeeperTaskAttributes.protectedSpan(input, a, b)) {
         continue;
@@ -466,7 +869,92 @@ class KeeperLiteModel implements LocalConversationModel {
         (fields['SUBTASK'] ??= []).addAll(explicit.items);
       }
     }
-    final parentInput = explicit?.parentText(noteMasked) ?? noteMasked;
+    final withLocation = explicit == null
+        ? noteMasked
+        : noteMasked.replaceRange(
+            explicit.start,
+            explicit.end,
+            ' ' * (explicit.end - explicit.start),
+          );
+    KeeperSourceLocation? place;
+    try {
+      place = KeeperSourceLocation.parse(withLocation);
+    } on FormatException catch (error) {
+      return lockedReply(error.message);
+    }
+    final withoutPlace = place?.mask(withLocation) ?? withLocation;
+    final withoutTitle = quotedTitle == null
+        ? withoutPlace
+        : withoutPlace.replaceRange(
+            quotedTitle.start,
+            quotedTitle.end,
+            ' ' * (quotedTitle.end - quotedTitle.start),
+          );
+    ({String text, int start, int end})? category;
+    try {
+      category = KeeperSourceCategory.parse(withoutTitle);
+    } on FormatException catch (err) {
+      return lockedReply(err.message);
+    }
+    final parentInput = category == null
+        ? withoutTitle
+        : withoutTitle.replaceRange(
+            category.start,
+            category.end,
+            ' ' * (category.end - category.start),
+          );
+    // Meta payloads are literal, even if they contain clocks/category names.
+    for (final (start, end) in [
+      if (place != null) (place.start, place.end),
+      if (category != null) (category.start, category.end),
+    ]) {
+      for (final item in effectiveSpans) {
+        final a = item['start'] as int, b = item['end'] as int;
+        final name = item['label'] as String;
+        if (a >= start && b <= end) {
+          fields[name]?.remove(item['text']);
+          if (fields[name]?.isEmpty == true) fields.remove(name);
+        } else if (a < end && b > start) {
+          return lockedReply(
+            'Уточните границу места, категории и других полей.',
+          );
+        }
+      }
+    }
+    if (category != null) {
+      fields['CATEGORY'] = [category.text];
+    } else if (fields.containsKey('CATEGORY')) {
+      // A word in the request is not by itself a request to classify the
+      // task (e.g. «рассчитать бюджет»). Legacy native evidence is accepted
+      // only with a literal field marker immediately preceding that span.
+      final licensed = <String>[];
+      for (final item in effectiveSpans.where(
+        (e) => e['label'] == 'CATEGORY',
+      )) {
+        final a = item['start'] as int, b = item['end'] as int;
+        final name = item['text'] as String;
+        if (parentInput.substring(a, b) != name) continue;
+        final heading = parentInput.substring(0, a);
+        if (!RegExp(
+          r'(?:^|[\s,;])(?:категория|в категорию|в категории|раздел)\s*[:=—–-]?\s*$',
+          caseSensitive: false,
+        ).hasMatch(heading)) {
+          continue;
+        }
+        if (!RegExp(
+          r'^(?:работа|рабочая|рабочее|рабочий|уч[её]ба|учебная|учебное|личное|личная|личный)$',
+          caseSensitive: false,
+        ).hasMatch(name.trim())) {
+          continue;
+        }
+        licensed.add(name);
+      }
+      if (licensed.isEmpty) {
+        fields.remove('CATEGORY');
+      } else {
+        fields['CATEGORY'] = licensed;
+      }
+    }
     // Two fragments of a single source-proven week+weekday may be repaired;
     // all other multiple DATE fields still hit the ambiguity gate below.
     final now = localNow ?? DateTime.now();
@@ -508,16 +996,21 @@ class KeeperLiteModel implements LocalConversationModel {
     if (RegExp(
           r'(?:^|\s)(или|либо)(?:\s|$)',
           caseSensitive: false,
-        ).hasMatch(noteMasked) ||
+        ).hasMatch(structuralInput) ||
         fields.containsKey('REMOVE_SUBTASK') ||
         fields.entries.any((e) => e.key != 'SUBTASK' && e.value.length != 1) ||
         (update &&
             !relativeEdit &&
             note == null &&
+            place == null &&
+            quotedTitle == null &&
             fields.keys.every((k) => k.startsWith('OLD_')))) {
       return lockedReply(
         'Поправка неоднозначна. Укажите одно итоговое значение.',
       );
+    }
+    if (update && quotedTitle != null) {
+      fields['TITLE'] = [quotedTitle.text];
     }
     if (update && active!.keeper!.paused) {
       return lockedReply(
@@ -532,13 +1025,14 @@ class KeeperLiteModel implements LocalConversationModel {
             caseSensitive: false,
           ).firstMatch(parentInput)?.group(1)?.trim()
         : null;
-    final explicitTitle = !update ? _explicitParentTitle(parentInput) : null;
+    final explicitTitle = !update
+        ? quotedTitle?.text ?? _explicitParentTitle(parentInput)
+        : null;
     var title =
         explicitTitle ??
         fields['TITLE']?.single ??
         (update ? active!.title : labeledTitle) ??
         '';
-    final needsTitle = title.trim().isEmpty;
     final schedule = KeeperCalendar.phrases(
       parentInput,
       dateSpan: fields['DATE']?.single,
@@ -547,7 +1041,24 @@ class KeeperLiteModel implements LocalConversationModel {
       anchor: now,
       update: update,
     );
+    if (!update && explicitTitle == null) {
+      title =
+          KeeperSourceTitle.recover(
+            parentInput,
+            modelTitle: fields['TITLE']?.single,
+            date: schedule.date,
+            time: schedule.time,
+          ) ??
+          title;
+    }
+    final needsTitle = title.trim().isEmpty;
     final old = update ? active!.keeper : null;
+    KeeperReminderSpec? finalReminders;
+    try {
+      finalReminders = _reminders(parsedReminders, old);
+    } on FormatException catch (error) {
+      return lockedReply(error.message);
+    }
     final dateEdit = update
         ? KeeperCalendar.dateCorrection(parentInput, now)
         : null;
@@ -593,23 +1104,37 @@ class KeeperLiteModel implements LocalConversationModel {
         'Указанное прежнее время отличается от времени черновика. Какое время оставить?',
       );
     }
-    final dk = schedule.attemptedDate
+    var dk = schedule.attemptedDate
         ? KeeperCalendar.dateKey(
             schedule.date,
             now,
             previous: old?.resolvedDate,
           )
         : old?.dateKey;
-    final tk = schedule.attemptedTime
+    var tk = schedule.attemptedTime
         ? KeeperCalendar.timeKey(schedule.time)
         : old?.timeKey;
+    (dk, tk) = _fillFromRule(
+      parsedRepeat,
+      now,
+      dk,
+      tk,
+      keepDate: schedule.attemptedDate,
+      keepTime: schedule.attemptedTime,
+    );
     // A proposed schedule edit is atomic at draft level. If any attempted
     // temporal value is unresolved, do not clear a prior absolute key, replace
     // its source fields, or partially apply another proposed change.
     if (update &&
         ((schedule.attemptedDate && dk == null) ||
             (schedule.attemptedTime && tk == null))) {
-      return lockedReply('Не удалось однозначно определить дату или время.');
+      final dateUnknown = schedule.attemptedDate && dk == null;
+      return lockedReply(
+        dateUnknown
+            ? 'Какую точную дату поставить?'
+            : 'На какое точное время поставить задачу?',
+        field: dateUnknown ? 'DATE' : 'TIME',
+      );
     }
     if (!update &&
         schedule.date != null &&
@@ -620,10 +1145,7 @@ class KeeperLiteModel implements LocalConversationModel {
           .trimRight();
       if (shorter.isNotEmpty) title = shorter;
     }
-    final location = RegExp(
-      r'(?:^|[,;]\s*)место\s*[:\-]?\s+([^,;]+?)(?=\s+(?:(?:вторая|первая)\s+)?подзадача|[,;]|$)',
-      caseSensitive: false,
-    ).firstMatch(parentInput)?.group(1)?.trim();
+    final location = place?.text;
     final priorNotes = update ? active!.notes : '';
     final legacyLocation =
         old?.descriptionText == null && old?.locationText == null
@@ -683,7 +1205,8 @@ class KeeperLiteModel implements LocalConversationModel {
       if (schedule.date != null) 'DATE': schedule.date!,
       if (schedule.time != null) 'TIME': schedule.time!,
     };
-    if (location != null &&
+    if (category == null &&
+        location != null &&
         values['CATEGORY']?.toLowerCase() == location.toLowerCase() &&
         !RegExp(
           r'(?:^|[,;]\s*)категория(?:\s|:)',
@@ -695,7 +1218,8 @@ class KeeperLiteModel implements LocalConversationModel {
         values.remove('CATEGORY');
       }
     }
-    if (explicitTitle != null &&
+    if (category == null &&
+        explicitTitle != null &&
         values['CATEGORY']?.toLowerCase() == explicitTitle.toLowerCase() &&
         !RegExp(
           r'(?:^|[;,\s])категория\s*:',
@@ -710,6 +1234,13 @@ class KeeperLiteModel implements LocalConversationModel {
             step.trim().toLowerCase() != 'место ${location.toLowerCase()}')
           step,
     ];
+    if (checklist.length > 24 ||
+        checklist.any((step) => step.trim().isEmpty || step.length > 200) ||
+        title.length > 200) {
+      return lockedReply(
+        'Сократите название до 200 символов и список до 24 подзадач.',
+      );
+    }
     String noteKey(String s) => s
         .trim()
         .toLowerCase()
@@ -731,11 +1262,15 @@ class KeeperLiteModel implements LocalConversationModel {
     final d = TaskSuggestion(
       title: title,
       notes: notes,
-      checklist: explicit == null ? checklist.toSet() : checklist,
+      checklist: checklist,
       keeper: update
           ? active!.keeper!.next(
               source: sourceInput ?? input,
               energy: parsedAttributes?.energy,
+              repeatRule: parsedRepeat,
+              reminderSpec: finalReminders,
+              replaceRepeat: fields.containsKey('REPEAT'),
+              replaceReminders: fields.containsKey('REMINDER'),
               values: values,
               replaceSchedule: true,
               needsTitle: needsTitle,
@@ -751,6 +1286,8 @@ class KeeperLiteModel implements LocalConversationModel {
           : KeeperFields(
               source: sourceInput ?? input,
               energy: parsedAttributes?.energy,
+              repeatRule: parsedRepeat,
+              reminderSpec: finalReminders,
               values: values,
               needsTitle: needsTitle,
               descriptionText: note != null || locationChanged
@@ -766,10 +1303,353 @@ class KeeperLiteModel implements LocalConversationModel {
     return LocalReply(
       text: needsTitle
           ? 'Как назвать задачу? Остальные распознанные поля сохранены в черновике.'
+          : dk == null
+          ? 'На какую дату поставить задачу? Остальное уже в карточке.'
+          : tk == null
+          ? 'На какое время поставить задачу?'
           : update
           ? 'Предлагаю новую редакцию черновика. Проверьте изменения.'
           : 'Проверьте, правильно ли я разобрал вашу запись.',
       draft: d,
+    );
+  }
+
+  static bool _metadataOnly(String text) =>
+      RegExp(r'^\s*[,;.!\s]*$').hasMatch(text);
+
+  static String _removeReminder(String input, KeeperReminderEdit reminders) {
+    final ranges = [...reminders.ranges]
+      ..sort((a, b) => a.start.compareTo(b.start));
+    // Keep literal content on either side byte-for-byte, consuming only a
+    // redundant neighbouring separator introduced by removing this clause.
+    var result = input;
+    for (final r in ranges.reversed) {
+      var start = r.start, end = r.end;
+      final left = result.substring(0, start);
+      final right = result.substring(end);
+      final l = RegExp(r'[,;][ 	]*$').firstMatch(left);
+      final next = RegExp(r'^[ 	]*[,;]').firstMatch(right);
+      if (l != null && (right.trim().isEmpty || next != null)) start = l.start;
+      if (left.trim().isEmpty && next != null) end += next.end;
+      result = '${result.substring(0, start)} ${result.substring(end)}';
+    }
+    return result.trim();
+  }
+
+  static KeeperReminderSpec? _reminders(
+    KeeperReminderEdit? edit,
+    KeeperFields? previous,
+  ) {
+    if (edit == null) return null;
+    var prior = previous?.reminderSpec;
+    final raw = previous?.values['REMINDER'];
+    if (prior == null && raw != null) {
+      final old = KeeperReminderSpec.legacyMinutes(raw);
+      if (old != null) prior = KeeperReminderSpec(old < 0 ? [] : [old]);
+    }
+    return edit.apply(prior);
+  }
+
+  // A finite two-field form, not a free-text parser: consume the whole
+  // utterance, accept exactly one split into two valid operands, and never
+  // infer a new item, date, time or authorization from an arbitrary noun.
+  static ({String? day, String? clock, String? rawDay, String? rawClock})?
+  _explicitScheduleEdit(String raw, KeeperFields old, DateTime now) {
+    var s = raw.trim().replaceFirst(RegExp(r'[.!]$'), '').trim();
+    if (s.isEmpty ||
+        s.length > 150 ||
+        RegExp(
+          r'[?«»"“”]|(?:^|\s)(?:не|нет|или|либо|примерно|около)(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(s)) {
+      return null;
+    }
+    final verb = RegExp(
+      r'^(?:перенеси(?:те)?(?:\s+(?:задачу|срок))?|измени(?:те)?\s+срок|поменяй(?:те)?\s+срок)\s+',
+      caseSensitive: false,
+    ).firstMatch(s);
+    final labelled = RegExp(
+      r'^(?:дат[ау]|время)\s*[:=]',
+      caseSensitive: false,
+    ).hasMatch(s);
+    if (verb != null) s = s.substring(verb.end);
+    if (verb == null &&
+        !labelled &&
+        old.resolvedDate != null &&
+        old.resolvedTime != null &&
+        old.clarifyField != 'DATE' &&
+        old.clarifyField != 'TIME') {
+      return null;
+    }
+    String? day(String t) => KeeperCalendar.dateKey(
+      t.replaceFirst(RegExp(r'^дат[ау]\s*[:=]\s*', caseSensitive: false), ''),
+      now,
+      previous: old.resolvedDate,
+    );
+    String? clock(String t) => KeeperCalendar.timeKey(
+      t.replaceFirst(RegExp(r'^время\s*[:=]\s*', caseSensitive: false), ''),
+    );
+    final found =
+        <({String? day, String? clock, String? rawDay, String? rawClock})>[];
+    for (final sep in RegExp(r'\s*[,;]\s*|\s+(?:и\s+)?').allMatches(s)) {
+      final left = s.substring(0, sep.start).trim(),
+          right = s.substring(sep.end).trim();
+      if (left.isEmpty || right.isEmpty) continue;
+      final d = day(left), t = clock(right);
+      if (d != null && t != null) {
+        found.add((day: d, clock: t, rawDay: left, rawClock: right));
+      }
+      final reverseDay = day(right), reverseTime = clock(left);
+      if (reverseDay != null && reverseTime != null) {
+        found.add((
+          day: reverseDay,
+          clock: reverseTime,
+          rawDay: right,
+          rawClock: left,
+        ));
+      }
+    }
+    if (found.length == 1) return found.single;
+    if (found.isNotEmpty || (verb == null && !labelled)) return null;
+    final d = day(s), t = clock(s);
+    if ((d == null) == (t == null)) return null;
+    return (
+      day: d,
+      clock: t,
+      rawDay: d == null ? null : s,
+      rawClock: t == null ? null : s,
+    );
+  }
+
+  static bool _groundedParentTitle(String source, String title, Object? spans) {
+    final t = title.trim();
+    if (t.length < 3 ||
+        t.length > 200 ||
+        !RegExp(r'[а-яё]{2}', caseSensitive: false).hasMatch(t) ||
+        !RegExp(
+          '(?<![а-яёa-z0-9])${RegExp.escape(t)}(?![а-яёa-z0-9])',
+          caseSensitive: false,
+        ).hasMatch(source)) {
+      return false;
+    }
+    // Explicit, meaningful action or exact native TITLE already provenance-
+    // checked in propose(). Never accept an absent/guessed fallback name.
+    return RegExp(
+          r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?:\s|$)',
+          caseSensitive: false,
+        ).hasMatch(t) ||
+        (spans is List &&
+            spans.any(
+              (x) =>
+                  x is Map &&
+                  x['label'] == 'TITLE' &&
+                  x['text'] is String &&
+                  (x['text'] as String).trim().toLowerCase() == t.toLowerCase(),
+            ));
+  }
+
+  static final _disableSignalsKeepTask = RegExp(
+    r'^(?:(?:убери|отключи|выключи|удали|сними|отмени)\s+(?:(?:все|оба)\s+)?(?:напоминани[ея]|сигналы|уведомления)|без напоминаний|не напоминай)\s*[,;]\s*(?:(?:а|но)\s+)?(?:(?:оставь\s+(?:саму\s+)?задачу|(?:саму\s+)?задачу\s+оставь)(?:\s+(?:без изменений|как есть))?|(?:саму\s+)?задачу\s+не (?:меняй|трогай|удаляй)|не (?:меняй|трогай|удаляй)\s+(?:саму\s+)?задачу)[.!]?$',
+    caseSensitive: false,
+  );
+
+  static final _confusion = RegExp(
+    r'^(?:(?:ну|эм|хм)[, ]+)?(?:(?:я|что-то)\s+){0,2}(?:пока\s+)?(?:не\s+(?:понял[аи]?|понимаю|знаю|уверен[аы]?|разобрал(?:ся|ась|ись)|разобрал[аи]?|решил[аи]?))(?:\s+(?:пока|пока что))?(?:\s*[,]?\s+(?:что|как)\s+(?:(?:здесь|тут|это)\s+)?(?:уточнить|изменить|менять|исправить|делать|выбрать|поправить))?[.!?…]*$',
+    caseSensitive: false,
+  );
+
+  static final _hold = RegExp(
+    r'(?<![а-яё])(?:не сохраняй(?:те)?|не надо сохранять|не подтверждаю|не (?:трогай(?:те)?|меняй(?:те)?|изменяй(?:те)?|добавляй(?:те)?|удаляй(?:те)?|убирай(?:те)?|заменяй(?:те)?|записывай(?:те)?)|ничего не (?:делай|меняй|добавляй|удаляй|записывай)|оставь(?:те)? (?:вс[её] )?как есть|не (?:надо|нужно) (?:менять|добавлять|удалять|убирать|заменять|записывать|сохранять))(?![а-яё])',
+    caseSensitive: false,
+  );
+  // Only an explicitly bounded local negative + one recognized draft field
+  // operation is a field guard. Never turn a global hold into permission.
+  static ({String field, String action})? _keepScheduleField(String input) {
+    final m = RegExp(
+      r'^\s*(?:(?:не трогай|не меняй|не изменяй)\s+(время|дату)|(время|дату)\s+(?:не трогай|не меняй|не изменяй))\s*[,;]\s*(?:а\s+)?(.+)\s*$',
+      caseSensitive: false,
+    ).firstMatch(input);
+    if (m == null) return null;
+    final rest = m[3]!.trim();
+    if (_hold.hasMatch(rest) ||
+        RegExp(
+          r'[?!]|(?:^|\s)(?:не|или|либо|кроме|если|отмени|отмена|удали|сохрани)(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(rest)) {
+      return null;
+    }
+    if (!RegExp(
+      r'^(?:(?:добавь|поставь|поменяй|измени|включи|установи)\s+(?:(?:второе|первое|два)\s+)?(?:напоминани[ея]|приоритет|уровень энергии|расход энергии|повтор)|напомни\s+за|приоритет\s*[:=]|(?:энергия|расход энергии)\s*[:=]|(?:второе|первое)\s+напоминание|без повтор(?:ов|а)|добавь подзадачу)(?![а-яё])',
+      caseSensitive: false,
+    ).hasMatch(rest)) {
+      return null;
+    }
+    return (
+      field: (m[1] ?? m[2])!.toLowerCase() == 'время' ? 'TIME' : 'DATE',
+      action: rest,
+    );
+  }
+
+  static TaskSuggestion _snapshot(TaskSuggestion d, KeeperFields k) =>
+      TaskSuggestion(
+        title: d.title,
+        notes: d.notes,
+        localDue: d.localDue,
+        checklist: d.checklist,
+        keeper: k,
+      );
+
+  static LocalReply? _answerPending(
+    TaskSuggestion d,
+    String input,
+    DateTime now,
+  ) {
+    final old = d.keeper!;
+    // If more than one field is open, a bare number/unit cannot choose one.
+    final tag = old.pending.keys.first;
+    if (old.pending.length != 1) return null;
+    final literal = KeeperPendingClause.answer(tag, old.pending[tag]!, input);
+    if (literal == null) return null;
+    try {
+      RecurrenceRule? rule;
+      KeeperReminderSpec? signals;
+      if (tag == 'REPEAT') {
+        final parsed = KeeperRepeatSpec.parse(literal, localNow: now);
+        if (parsed.error != null ||
+            parsed.rule == null ||
+            !_metadataOnly(parsed.input)) {
+          return null;
+        }
+        rule = parsed.rule;
+      } else {
+        final edit = KeeperReminderEdit.parse(literal);
+        if (edit == null || !_metadataOnly(edit.mask(literal))) return null;
+        signals = _reminders(edit, old);
+      }
+      final (dk, tk) = _fillFromRule(
+        rule,
+        now,
+        old.dateKey,
+        old.timeKey,
+        keepDate: old.values.containsKey('DATE') || old.clarifyField == 'DATE',
+        keepTime: old.values.containsKey('TIME') || old.clarifyField == 'TIME',
+      );
+      final next = old.next(
+        source: input,
+        pending: Map.of(old.pending)..remove(tag),
+        repeatRule: rule,
+        reminderSpec: signals,
+        replaceSchedule: true,
+        dateKey: dk,
+        timeKey: tk,
+        locked: old.unappliedEdit && old.clarifyField != tag,
+        unappliedEdit: old.unappliedEdit && old.clarifyField != tag,
+      );
+      return LocalReply(
+        text: 'Уточнение принято. Проверьте карточку.',
+        draft: _snapshot(d, next),
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static (String?, String?) _fillFromRule(
+    RecurrenceRule? rule,
+    DateTime now,
+    String? dk,
+    String? tk, {
+    required bool keepDate,
+    required bool keepTime,
+  }) {
+    if (!keepDate && dk == null && rule != null) {
+      final seed = keeperFirstSlot(
+        rule,
+        now,
+        knownTime: tk == null ? null : KeeperCalendar.time(tk),
+      );
+      if (seed != null) {
+        dk = KeeperCalendar.dayKey(seed);
+        if (!keepTime && tk == null) {
+          tk =
+              '${seed.hour.toString().padLeft(2, '0')}:${seed.minute.toString().padLeft(2, '0')}';
+        }
+      } else if (rule.startDate != null) {
+        dk = KeeperCalendar.dayKey(rule.startDate!);
+      }
+    }
+    if (!keepTime && tk == null && rule?.timesOfDay.isNotEmpty == true) {
+      final slots = [...rule!.timesOfDay]
+        ..sort((a, b) => a.format24.compareTo(b.format24));
+      // If the date is explicit, never substitute a different date. Pick the
+      // earliest stated wall time still available on that date, if any.
+      final day = dk == null ? null : DateTime.tryParse(dk);
+      final suitable = day == null
+          ? slots.firstOrNull
+          : slots.where((slot) {
+              final wall = DateTime(
+                day.year,
+                day.month,
+                day.day,
+                slot.hour,
+                slot.minute,
+              );
+              return wall.hour == slot.hour &&
+                  wall.minute == slot.minute &&
+                  wall.isAfter(now);
+            }).firstOrNull;
+      if (suitable != null) tk = KeeperCalendar.clockKey(suitable);
+    }
+    return (dk, tk);
+  }
+
+  // A contextual answer is accepted only for an unresolved field in the
+  // latest current draft, never as a standalone action or a save command.
+  static LocalReply? _fillMissing(
+    TaskSuggestion? active,
+    String input,
+    DateTime now,
+  ) {
+    final old = active?.keeper;
+    if (old == null || old.paused || old.needsTitle) return null;
+    final text = input.trim();
+    if (text.isEmpty || text.length > 80) return null;
+    final day = old.resolvedDate == null || old.clarifyField == 'DATE'
+        ? KeeperCalendar.dateKey(text, now, previous: null)
+        : null;
+    final clock =
+        day == null && (old.resolvedTime == null || old.clarifyField == 'TIME')
+        ? KeeperCalendar.timeKey(text)
+        : null;
+    if (day == null && clock == null) return null;
+    // In particular bare digits before the date question are ambiguous.
+    if (day == null && old.resolvedDate == null) return null;
+    final answered =
+        day != null && old.clarifyField == 'DATE' ||
+        clock != null && old.clarifyField == 'TIME';
+    final next = old.next(
+      source: input,
+      replaceSchedule: true,
+      dateKey: day ?? old.dateKey,
+      timeKey: clock ?? old.timeKey,
+      values: {
+        ...old.values,
+        if (day != null) 'DATE': text,
+        if (clock != null) 'TIME': text,
+      },
+      locked: old.unappliedEdit && !answered,
+      unappliedEdit: old.unappliedEdit && !answered,
+    );
+    return LocalReply(
+      text: next.resolvedTime == null
+          ? 'На какое время поставить задачу?'
+          : 'Срок уточнён. Проверьте карточку.',
+      draft: TaskSuggestion(
+        title: active!.title,
+        notes: active.notes,
+        checklist: active.checklist,
+        keeper: next,
+      ),
     );
   }
 

@@ -17,6 +17,7 @@ import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/services/reminder_time_factory.dart';
+import 'package:qdone/features/tasks/domain/services/recurrence_draft_validation.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_checklist.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_controls.dart';
@@ -31,6 +32,8 @@ class TaskFormSheet extends StatefulWidget {
     this.initialEnergy,
     this.initialCategory,
     this.initialRepeat,
+    this.initialRecurrenceRule,
+    this.initialReminderOffsets,
     this.initialReminderMinutes,
     this.initialDescription,
     this.initialSubtasks = const [],
@@ -51,6 +54,9 @@ class TaskFormSheet extends StatefulWidget {
   final EnergyLevel? initialEnergy;
   final TaskCategory? initialCategory;
   final RecurrenceType? initialRepeat;
+  final RecurrenceRule? initialRecurrenceRule;
+  // null: existing defaults; []: explicitly disabled; 0: at deadline.
+  final List<int>? initialReminderOffsets;
   // null: normal defaults; -1: explicitly disabled; >=0: selected lead time.
   final int? initialReminderMinutes;
   final String? initialDescription;
@@ -95,6 +101,16 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   late int _recurrenceInterval;
   late RecurrenceIntervalUnit _recurrenceIntervalUnit;
   late final List<TimeOfDay> _timesOfDay;
+  late final Set<int> _selectedWeekdays;
+  late final Set<int> _selectedMonthDays;
+  late final DateTime _initialDueDate;
+  late final DateTime? _initialStartDate;
+  DateTime? _repeatEndDate;
+  bool _explicitTimes = false;
+  bool _recurrenceTouched = false;
+  bool _recurrenceFiltersTouched = false;
+  bool _editWeekdays = false;
+  bool _editMonthDays = false;
   late List<TaskSubtask> _subtasks;
   final _checklistPanel = GlobalKey();
   final _deadlinePanel = GlobalKey();
@@ -134,13 +150,16 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     _customCategoryController = TextEditingController(
       text: _customCategoryEnabled ? _category.name : '',
     );
+    final explicitOffsets = widget.initialReminderOffsets;
     _reminderEnabled =
         task?.reminders.any((r) => r.isEnabled) ??
-        (widget.initialReminderMinutes == null
-            ? widget.notificationsEnabled
-            : widget.initialReminderMinutes! >= 0);
+        (explicitOffsets != null
+            ? explicitOffsets.isNotEmpty
+            : (widget.initialReminderMinutes == null
+                  ? widget.notificationsEnabled
+                  : widget.initialReminderMinutes! >= 0));
     final offsets = task == null
-        ? <int>[]
+        ? (explicitOffsets ?? const <int>[])
         : [
             for (final r in task.reminders)
               task.dueDateTime.difference(r.dateTime).inMinutes,
@@ -153,15 +172,30 @@ class _TaskFormSheetState extends State<TaskFormSheet>
         : offsets.first;
     _secondMinutes = offsets.length > 1 ? offsets[1] : null;
     if (_reminderEnabled) unawaited(_checkPermissions());
-    final recurrenceRule = task?.recurrenceRule;
-    _recurrenceType =
-        recurrenceRule?.type ?? widget.initialRepeat ?? RecurrenceType.none;
-    _recurrenceInterval = (recurrenceRule?.interval ?? 1).clamp(1, 999).toInt();
+    final recurrenceRule = task?.recurrenceRule ?? widget.initialRecurrenceRule;
+    _recurrenceType = recurrenceRule == null
+        ? widget.initialRepeat ?? RecurrenceType.none
+        : recurrenceRule.isEnabled
+        ? recurrenceRule.type
+        : RecurrenceType.none;
+    _initialDueDate = _date;
+    _initialStartDate = recurrenceRule?.startDate;
+    _repeatEndDate = recurrenceRule?.endDate;
+    _selectedWeekdays = {...?recurrenceRule?.selectedWeekdays};
+    _selectedMonthDays = {...?recurrenceRule?.selectedMonthDays};
+    _editWeekdays = _selectedWeekdays.isNotEmpty;
+    _editMonthDays = _selectedMonthDays.isNotEmpty;
+    _recurrenceInterval = recurrenceRule?.interval ?? 1;
     _recurrenceIntervalUnit =
         recurrenceRule?.intervalUnit ?? RecurrenceIntervalUnit.days;
+    // A proposed fixed schedule is distinct from the task deadline. Never
+    // silently include the deadline as another slot when explicit times exist.
+    _explicitTimes =
+        (recurrenceRule?.timesOfDay.isNotEmpty ?? false) &&
+        (task == null || !recurrenceRule!.timesOfDay.contains(_time));
     _timesOfDay = <TimeOfDay>{
       ...?recurrenceRule?.timesOfDay,
-    }.where((t) => t != _time).toList();
+    }.where((t) => _explicitTimes || t != _time).toList();
   }
 
   @override
@@ -353,47 +387,52 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                     ),
                     Divider(height: 1, color: t.line),
                     Flexible(
-                      child: SingleChildScrollView(
-                        controller: _formScroll,
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            TextField(
-                              key: widget.guideTitle
-                                  ? TourTarget.name.key
-                                  : null,
-                              controller: _titleController,
-                              focusNode: _titleFocus,
-                              textCapitalization: TextCapitalization.sentences,
-                              textInputAction: TextInputAction.next,
-                              style: text.titleLarge,
-                              maxLines: 2,
-                              minLines: 1,
-                              decoration: const InputDecoration(
-                                labelText: 'Название',
-                                hintText: 'Что нужно сделать?',
+                      child: AbsorbPointer(
+                        absorbing: _saving,
+                        child: SingleChildScrollView(
+                          controller: _formScroll,
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              TextField(
+                                key: widget.guideTitle
+                                    ? TourTarget.name.key
+                                    : null,
+                                controller: _titleController,
+                                focusNode: _titleFocus,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                textInputAction: TextInputAction.next,
+                                style: text.titleLarge,
+                                maxLines: 2,
+                                minLines: 1,
+                                decoration: const InputDecoration(
+                                  labelText: 'Название',
+                                  hintText: 'Что нужно сделать?',
+                                ),
                               ),
-                            ),
-                            TextField(
-                              controller: _descriptionController,
-                              minLines: 1,
-                              maxLines: 6,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
-                                labelText: 'Описание',
-                                hintText: 'Необязательно',
+                              TextField(
+                                controller: _descriptionController,
+                                minLines: 1,
+                                maxLines: 6,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                decoration: const InputDecoration(
+                                  labelText: 'Описание',
+                                  hintText: 'Необязательно',
+                                ),
                               ),
-                            ),
-                            _deadline(context),
-                            _checklist(context),
-                            _parameters(context),
-                            _schedule(context),
-                            _notifications(context),
-                            if (inline) ...[const SizedBox(height: 10), save],
-                          ],
+                              _deadline(context),
+                              _checklist(context),
+                              _parameters(context),
+                              _schedule(context),
+                              _notifications(context),
+                              if (inline) ...[const SizedBox(height: 10), save],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -536,6 +575,16 @@ class _TaskFormSheetState extends State<TaskFormSheet>
             options: RecurrenceType.values,
             label: (v) => v.label,
             onChanged: (v) => setState(() {
+              if (_recurrenceType != v) {
+                _recurrenceTouched = true;
+                _selectedWeekdays.clear();
+                _selectedMonthDays.clear();
+                if (v == RecurrenceType.none) {
+                  _repeatEndDate = null;
+                  _explicitTimes = false;
+                  _timesOfDay.clear();
+                }
+              }
               _recurrenceType = v;
               _attention.remove(TaskFormField.repeat);
             }),
@@ -544,14 +593,135 @@ class _TaskFormSheetState extends State<TaskFormSheet>
             TaskFormIntervalEditor(
               value: _recurrenceInterval,
               unit: _recurrenceIntervalUnit,
-              onValueChanged: (v) => setState(() => _recurrenceInterval = v),
-              onUnitChanged: (v) => setState(() => _recurrenceIntervalUnit = v),
+              onValueChanged: (v) => setState(() {
+                if (v != _recurrenceInterval) _recurrenceTouched = true;
+                _recurrenceInterval = v;
+                _attention.remove(TaskFormField.repeat);
+              }),
+              onUnitChanged: (v) => setState(() {
+                if (v != _recurrenceIntervalUnit) {
+                  _recurrenceTouched = true;
+                  _selectedWeekdays.clear();
+                  _selectedMonthDays.clear();
+                }
+                _recurrenceIntervalUnit = v;
+                _attention.remove(TaskFormField.repeat);
+              }),
+            ),
+          if (_recurrenceType != RecurrenceType.none) ...[
+            if (_canSelectWeekdays || _selectedWeekdays.isNotEmpty) ...[
+              TextButton.icon(
+                onPressed: () => setState(() => _editWeekdays = !_editWeekdays),
+                icon: Icon(
+                  _editWeekdays ? Icons.expand_less : Icons.expand_more,
+                ),
+                label: Text(
+                  _selectedWeekdays.isEmpty
+                      ? 'Выбрать дни недели'
+                      : 'Дни недели: ${_selectedWeekdays.length}',
+                ),
+              ),
+              if (_editWeekdays)
+                _repeatDaySelector(
+                  context,
+                  'Дни недели',
+                  const ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'],
+                  _selectedWeekdays,
+                  'week',
+                ),
+            ],
+            if (_recurrenceType == RecurrenceType.monthly)
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  // Explicit civil month-day selection is a monthly cadence,
+                  // not a different daily interval shown to the user.
+                  _recurrenceType = RecurrenceType.custom;
+                  _recurrenceInterval = 1;
+                  _recurrenceIntervalUnit = RecurrenceIntervalUnit.months;
+                  _recurrenceTouched = true;
+                  _selectedMonthDays.add(_date.day);
+                  _editMonthDays = true;
+                  _attention.remove(TaskFormField.repeat);
+                }),
+                icon: const Icon(Icons.calendar_month_rounded),
+                label: const Text('Выбрать числа месяца'),
+              ),
+            if (_canSelectMonthDays || _selectedMonthDays.isNotEmpty) ...[
+              TextButton.icon(
+                onPressed: () =>
+                    setState(() => _editMonthDays = !_editMonthDays),
+                icon: Icon(
+                  _editMonthDays ? Icons.expand_less : Icons.expand_more,
+                ),
+                label: Text(
+                  _selectedMonthDays.isEmpty
+                      ? 'Выбрать дни месяца'
+                      : 'Дни месяца: ${_selectedMonthDays.length}',
+                ),
+              ),
+              if (_editMonthDays)
+                _repeatDaySelector(
+                  context,
+                  'Дни месяца',
+                  List.generate(31, (i) => '${i + 1}'),
+                  _selectedMonthDays,
+                  'month',
+                ),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: TaskFormPickerButton(
+                    icon: Icons.event_busy_rounded,
+                    label: _repeatEndDate == null
+                        ? 'Без даты окончания'
+                        : 'До ${fmtDate(_repeatEndDate!)} включительно',
+                    hint: 'Выбрать дату окончания повтора',
+                    onTap: _pickRepeatEndDate,
+                  ),
+                ),
+                if (_repeatEndDate != null)
+                  QDoneCloseButton(
+                    tooltip: 'Убрать дату окончания повтора',
+                    onPressed: () => setState(() {
+                      _repeatEndDate = null;
+                      _attention.remove(TaskFormField.repeat);
+                    }),
+                  ),
+              ],
+            ),
+          ],
+          if (_usesFixedTimes && _explicitTimes)
+            TextButton(
+              onPressed: () => setState(() {
+                _explicitTimes = false;
+                _timesOfDay.remove(_time);
+                _attention.remove(TaskFormField.repeat);
+              }),
+              child: const Text('Включать время срока в повторы'),
             ),
           if (_usesFixedTimes)
             TaskFormMultipleTimesEditor(
               times: _timesOfDay,
               onAdd: _addRepeatTime,
-              onRemove: (time) => setState(() => _timesOfDay.remove(time)),
+              onRemove: (time) => setState(() {
+                _timesOfDay.remove(time);
+                _attention.remove(TaskFormField.repeat);
+              }),
+            ),
+          if (_recurrenceType == RecurrenceType.custom &&
+              _recurrenceIntervalUnit == RecurrenceIntervalUnit.days &&
+              _recurrenceInterval == 1 &&
+              _selectedMonthDays.isNotEmpty)
+            Text(
+              'Повтор в выбранные числа каждого месяца.',
+              style: text.bodySmall?.copyWith(color: t.subdued),
+            ),
+          if (_recurrenceType != RecurrenceType.none &&
+              !DateUtils.isSameDay(_effectiveRule.startDate, _date))
+            Text(
+              'Начало цикла: ${fmtDate(_effectiveRule.startDate!)}',
+              style: text.bodySmall?.copyWith(color: t.subdued),
             ),
           if (_recurrenceType != RecurrenceType.none)
             Padding(
@@ -566,6 +736,92 @@ class _TaskFormSheetState extends State<TaskFormSheet>
         ],
       ),
     );
+  }
+
+  bool get _canSelectWeekdays =>
+      _recurrenceType == RecurrenceType.weekly ||
+      _recurrenceType == RecurrenceType.daily ||
+      (_recurrenceType == RecurrenceType.custom &&
+          _recurrenceIntervalUnit != RecurrenceIntervalUnit.months);
+
+  bool get _canSelectMonthDays =>
+      _recurrenceType == RecurrenceType.daily ||
+      _recurrenceType == RecurrenceType.custom;
+
+  Widget _repeatDaySelector(
+    BuildContext context,
+    String label,
+    List<String> labels,
+    Set<int> selected,
+    String keyPrefix,
+  ) {
+    final t = AppColors.tokens(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < labels.length; i++)
+                FilterChip(
+                  key: ValueKey('repeat-$keyPrefix-${i + 1}'),
+                  label: Text(labels[i]),
+                  selected: selected.contains(i + 1),
+                  onSelected: (checked) => setState(() {
+                    if (checked) {
+                      selected.add(i + 1);
+                    } else {
+                      selected.remove(i + 1);
+                    }
+                    _attention.remove(TaskFormField.repeat);
+                    _recurrenceFiltersTouched = true;
+                  }),
+                  showCheckmark: false,
+                  selectedColor: t.primary,
+                  backgroundColor: t.elevatedSurface,
+                  side: BorderSide(color: t.line),
+                  labelStyle: TextStyle(
+                    color: selected.contains(i + 1)
+                        ? (t.isLight ? t.accentForeground : t.canvas)
+                        : t.foreground,
+                  ),
+                  shape: QDoneShape.adapt(
+                    context,
+                    monochrome: taskControlShape,
+                    radius: 11,
+                    cut: 13,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickRepeatEndDate() async {
+    final initial = _repeatEndDate ?? _date;
+    final picked = await showDatePicker(
+      context: context,
+      useRootNavigator: false,
+      initialDate: initial,
+      firstDate: initial.isBefore(DateTime(2000)) ? initial : DateTime(2000),
+      lastDate: initial.isAfter(DateTime(2200)) ? initial : DateTime(2200),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _repeatEndDate = DateTime(
+          picked.year,
+          picked.month,
+          picked.day + 1,
+        ).subtract(const Duration(microseconds: 1));
+        _attention.remove(TaskFormField.repeat);
+      });
+    }
   }
 
   Widget _notifications(BuildContext context) {
@@ -660,6 +916,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                   minutes: _secondMinutes!,
                   onChanged: (v) => setState(() {
                     _secondMinutes = v;
+                    _attention.remove(TaskFormField.reminder);
                     _remindersTouched = true;
                   }),
                 ),
@@ -669,6 +926,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
                   child: TaskFormAddAction(
                     onPressed: () => setState(() {
                       _secondMinutes = _leadMinutes == 0 ? 15 : 0;
+                      _attention.remove(TaskFormField.reminder);
                       _remindersTouched = true;
                     }),
                     icon: Icons.add_alarm_rounded,
@@ -766,6 +1024,40 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     }.toList();
   }
 
+  /// A repeat warning can refer solely to the conflict between an already
+  /// parsed typed rule and the deadline. A deliberate deadline correction is
+  /// sufficient in that case, but never resolves an unknown raw repeat.
+  void _resolveTypedRepeatAttention() {
+    final typed = widget.initialRecurrenceRule;
+    if (typed == null ||
+        !_attention.containsKey(TaskFormField.repeat) ||
+        _attention.containsKey(TaskFormField.date) ||
+        _attention.containsKey(TaskFormField.time)) {
+      return;
+    }
+    final due = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      _time.hour,
+      _time.minute,
+    );
+    if (due.year != _date.year ||
+        due.month != _date.month ||
+        due.day != _date.day ||
+        due.hour != _time.hour ||
+        due.minute != _time.minute) {
+      return;
+    }
+    // Check both the original typed rule and exactly what the form submits.
+    // In particular, changing the deadline cannot silently repair malformed
+    // recurrence metadata by clamping, deduplication or changing its anchor.
+    if (recurrenceDraftError(typed, due) == null &&
+        recurrenceDraftError(_effectiveRule, due) == null) {
+      _attention.remove(TaskFormField.repeat);
+    }
+  }
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -778,6 +1070,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       setState(() {
         _date = picked;
         _attention.remove(TaskFormField.date);
+        _resolveTypedRepeatAttention();
       });
     }
   }
@@ -788,7 +1081,8 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       setState(() {
         _time = picked;
         _attention.remove(TaskFormField.time);
-        _timesOfDay.remove(picked);
+        if (!_explicitTimes) _timesOfDay.remove(picked);
+        _resolveTypedRepeatAttention();
       });
     }
   }
@@ -796,8 +1090,14 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   Future<void> _addRepeatTime() async {
     final picked = await showTaskTimePicker(context, TimeOfDay.now());
     if (picked != null && mounted) {
-      if (picked == _time || _timesOfDay.contains(picked)) return;
-      setState(() => _timesOfDay.add(picked));
+      if ((!_explicitTimes && picked == _time) ||
+          _timesOfDay.contains(picked)) {
+        return;
+      }
+      setState(() {
+        _timesOfDay.add(picked);
+        _attention.remove(TaskFormField.repeat);
+      });
     }
   }
 
@@ -815,17 +1115,17 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       if (_formScroll.hasClients) _formScroll.jumpTo(0);
       return;
     }
-    if (_recurrenceType == RecurrenceType.custom && _recurrenceInterval < 1) {
+    if (_recurrenceType == RecurrenceType.custom &&
+        (_recurrenceInterval < 1 || _recurrenceInterval > 999)) {
       setState(() => _saveError = 'Укажите интервал повтора от 1 до 999.');
       return;
     }
-    if (_reminderEnabled &&
-        !_hasComplexReminders &&
-        _secondMinutes == _leadMinutes) {
-      setState(
-        () => _saveError = 'Выберите разное время для двух напоминаний.',
-      );
-      return;
+    if (_reminderEnabled && !_hasComplexReminders) {
+      final error = reminderDraftError([_leadMinutes, ?_secondMinutes]);
+      if (error != null) {
+        setState(() => _saveError = error);
+        return;
+      }
     }
     if (_subtasks.any((step) => step.title.trim().isEmpty)) {
       setState(() => _showMissingSubtask = true);
@@ -851,6 +1151,27 @@ class _TaskFormSheetState extends State<TaskFormSheet>
         () =>
             _saveError = 'Такого местного времени нет. Выберите другое время.',
       );
+      return;
+    }
+    if (_usesFixedTimes && _explicitTimes && _timesOfDay.isEmpty) {
+      setState(
+        () => _saveError = 'Выберите время повтора или включите время срока.',
+      );
+      return;
+    }
+    final ruleError = recurrenceDraftError(
+      _effectiveRule,
+      dueDateTime,
+      strict:
+          widget.initialTask == null ||
+          _recurrenceTouched ||
+          _recurrenceFiltersTouched ||
+          !DateUtils.isSameDay(_initialDueDate, _date),
+    );
+    if (ruleError != null) {
+      // A malformed historical rule must not be silently rewritten. Ordinary
+      // editor fields still let the user repair it before saving.
+      setState(() => _saveError = ruleError);
       return;
     }
     if (_reminderEnabled &&
@@ -901,6 +1222,26 @@ class _TaskFormSheetState extends State<TaskFormSheet>
       _saveError = null;
     });
     try {
+      final submittedRule = _effectiveRule;
+      final submittedDate = _date;
+      final submittedTime = _effectiveDueTime;
+      final submittedTitle = _titleController.text.trim();
+      final submittedDescription = _descriptionController.text.trim();
+      final submittedPriority = _priority;
+      final submittedEnergy = _energy;
+      final submittedCategory = _customCategoryEnabled
+          ? _customCategory()
+          : _category;
+      final submittedSubtasks = List<TaskSubtask>.unmodifiable(
+        _subtasks
+            .where((s) => s.title.trim().isNotEmpty)
+            .map((s) => s.copyWith(title: s.title.trim())),
+      );
+      final preserveOffsets =
+          widget.initialTask != null &&
+          (!_remindersTouched || (_reminderEnabled && _hasComplexReminders));
+      final offsets = [_leadMinutes, ?_secondMinutes];
+      final enabled = _reminderEnabled;
       final times = _reminderTimes(dueDateTime);
       final preserved =
           widget.initialTask?.reminders.any(
@@ -916,29 +1257,42 @@ class _TaskFormSheetState extends State<TaskFormSheet>
         access = await gate.check();
         if (!mounted) return;
       }
+      if (wantsReminder &&
+          submittedRule.type == RecurrenceType.none &&
+          widget.initialTask == null &&
+          !dueDateTime.isAfter(DateTime.now())) {
+        setState(() {
+          _saving = false;
+          _saveError =
+              'Срок прошёл, пока проверялись уведомления. Проверьте дату и время.';
+        });
+        return;
+      }
       final messenger = ScaffoldMessenger.maybeOf(context);
       final service = widget.notificationService;
       await widget.onSubmit(
         TaskFormValue(
-          title: _titleController.text.trim(),
-          description: _descriptionController.text.trim(),
-          dueDate: _date,
-          dueTime: _effectiveDueTime,
-          priority: _priority,
-          category: _customCategoryEnabled ? _customCategory() : _category,
-          energyLevel: _energy,
-          recurrenceRule: _effectiveRule,
-          subtasks: List.unmodifiable(
-            _subtasks
-                .where((s) => s.title.trim().isNotEmpty)
-                .map((s) => s.copyWith(title: s.title.trim())),
-          ),
-          preserveReminderOffsets:
-              widget.initialTask != null &&
-              (_remindersTouched == false ||
-                  (_reminderEnabled && _hasComplexReminders)),
+          title: submittedTitle,
+          description: submittedDescription,
+          dueDate: submittedDate,
+          dueTime: submittedTime,
+          priority: submittedPriority,
+          category: submittedCategory,
+          energyLevel: submittedEnergy,
+          recurrenceRule: submittedRule,
+          subtasks: submittedSubtasks,
+          preserveReminderOffsets: preserveOffsets,
           keepSecondaryReminders: false,
-          reminderTimes: times,
+          reminderTimes: !enabled || submittedRule.type != RecurrenceType.none
+              ? times
+              : {
+                  for (final offset in offsets)
+                    ...buildDefaultReminderTimes(
+                      dueDateTime: dueDateTime,
+                      enabled: true,
+                      defaultReminderMinutes: offset,
+                    ),
+                }.toList(),
         ),
       );
       if (mounted) {
@@ -1001,39 +1355,47 @@ class _TaskFormSheetState extends State<TaskFormSheet>
   }
 
   RecurrenceRule get _effectiveRule {
-    final initial = widget.initialTask;
-    final old = initial?.recurrenceRule;
-    final kept =
-        old != null &&
-            old.type == _recurrenceType &&
-            old.interval == _effectiveRecurrenceInterval &&
-            old.intervalUnit == _effectiveRecurrenceIntervalUnit
-        ? old
-        : null;
-    final sameDate = DateUtils.isSameDay(initial?.dueDate, _date);
+    if (_recurrenceType == RecurrenceType.none) return const RecurrenceRule();
+    final preserveAnchor =
+        !_recurrenceTouched &&
+        (DateUtils.isSameDay(_initialDueDate, _date) ||
+            (widget.initialTask == null &&
+                widget.initialRecurrenceRule != null &&
+                _initialStartDate != null));
     return RecurrenceRule(
       type: _recurrenceType,
       interval: _effectiveRecurrenceInterval,
       intervalUnit: _effectiveRecurrenceIntervalUnit,
       timesOfDay: _effectiveRecurrenceTimes,
       // Editing only a title in February must not turn a 31st rule into a 28th.
-      startDate: sameDate ? kept?.startDate ?? _date : _date,
-      selectedWeekdays: kept?.selectedWeekdays ?? const [],
-      selectedMonthDays: kept?.selectedMonthDays ?? const [],
-      endDate: kept?.endDate,
-      isEnabled: _recurrenceType != RecurrenceType.none,
+      startDate: preserveAnchor ? _initialStartDate ?? _date : _date,
+      selectedWeekdays: _selectedWeekdays.toList()..sort(),
+      selectedMonthDays: _selectedMonthDays.toList()..sort(),
+      endDate: _repeatEndDate,
+      isEnabled: true,
     );
   }
+
+  RecurrenceRule? get _initialRule =>
+      widget.initialTask?.recurrenceRule ?? widget.initialRecurrenceRule;
+  bool get _keepsNonCustomCadence =>
+      !_recurrenceTouched &&
+      _initialRule?.type == _recurrenceType &&
+      _initialRule?.isEnabled == true;
 
   int get _effectiveRecurrenceInterval {
     return _recurrenceType == RecurrenceType.custom
         ? _recurrenceInterval.clamp(1, 999).toInt()
+        : _keepsNonCustomCadence
+        ? _initialRule!.interval
         : 1;
   }
 
   RecurrenceIntervalUnit get _effectiveRecurrenceIntervalUnit {
     return _recurrenceType == RecurrenceType.custom
         ? _recurrenceIntervalUnit
+        : _keepsNonCustomCadence
+        ? _initialRule!.intervalUnit
         : RecurrenceIntervalUnit.days;
   }
 
@@ -1048,7 +1410,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
     if (!_usesFixedTimes) {
       return const <TimeOfDay>[];
     }
-    final source = <TimeOfDay>[_time, ..._timesOfDay];
+    final source = <TimeOfDay>[if (!_explicitTimes) _time, ..._timesOfDay];
     final unique = <String, TimeOfDay>{};
     for (final time in source) {
       unique['${time.hour}:${time.minute}'] = time;

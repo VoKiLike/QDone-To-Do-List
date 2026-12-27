@@ -279,6 +279,76 @@ void main() {
   });
 
   test(
+    'custom month stride enumerates only real selected dates, never clamps a filter',
+    () {
+      final t = taskWithRule(
+        RecurrenceRule(
+          type: RecurrenceType.custom,
+          interval: 2,
+          intervalUnit: RecurrenceIntervalUnit.months,
+          selectedMonthDays: const [15, 31, 15],
+          isEnabled: true,
+          startDate: DateTime(2026, 12, 1),
+          timesOfDay: const [
+            TimeOfDay(hour: 20, minute: 0),
+            TimeOfDay(hour: 8, minute: 0),
+          ],
+          endDate: DateTime(2027, 6, 15, 20),
+        ),
+      ).copyWith(dueDate: DateTime(2026, 12, 15));
+      final entries = service.occurrencesForRange(
+        task: t,
+        from: DateTime(2026, 12),
+        to: DateTime(2027, 7),
+      );
+      expect(entries, [
+        for (final d in [
+          DateTime(2026, 12, 15),
+          DateTime(2026, 12, 31),
+          DateTime(2027, 2, 15),
+          DateTime(2027, 4, 15),
+          DateTime(2027, 6, 15),
+        ])
+          for (final h in [8, 20]) DateTime(d.year, d.month, d.day, h),
+      ]);
+      final resumed = t.copyWith(dueDate: DateTime(2027, 2, 15));
+      expect(
+        service.nextOccurrenceAfter(
+          task: resumed,
+          after: DateTime(2027, 2, 15, 20),
+        ),
+        DateTime(2027, 4, 15, 8),
+      );
+    },
+  );
+
+  test(
+    'custom month stride keeps anchor clamp without explicit monthday filter',
+    () {
+      final t = taskWithRule(
+        const RecurrenceRule(
+          type: RecurrenceType.custom,
+          interval: 2,
+          intervalUnit: RecurrenceIntervalUnit.months,
+          isEnabled: true,
+        ),
+      ).copyWith(dueDate: DateTime(2026, 12, 31));
+      expect(
+        service.occurrencesForRange(
+          task: t,
+          from: DateTime(2026, 12),
+          to: DateTime(2027, 5),
+        ),
+        [
+          DateTime(2026, 12, 31, 8),
+          DateTime(2027, 2, 28, 8),
+          DateTime(2027, 4, 30, 8),
+        ],
+      );
+    },
+  );
+
+  test(
     'a short month clamps without permanently changing the original day',
     () {
       final task = taskWithRule(

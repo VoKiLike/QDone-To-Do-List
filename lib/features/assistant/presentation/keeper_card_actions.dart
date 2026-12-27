@@ -4,10 +4,8 @@ import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/keeper_review.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
-import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
-import 'package:qdone/features/tasks/domain/services/reminder_time_factory.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 import 'package:uuid/uuid.dart';
@@ -34,6 +32,8 @@ class KeeperCardActions {
       initialEnergy: p?.energy,
       initialCategory: p?.category,
       initialRepeat: p?.repeat,
+      initialRecurrenceRule: p?.repeatRule,
+      initialReminderOffsets: p?.reminderSpec?.offsets,
       initialReminderMinutes: p?.minutes,
       initialDate: p == null ? d.localDue : p.date,
       initialTime: p == null
@@ -62,19 +62,13 @@ class KeeperCardActions {
     if (!p.canQuickSave(DateTime.now())) {
       return edit(context, ref, d, isCurrent: isCurrent);
     }
-    final due = p.due!, repeat = p.repeat ?? RecurrenceType.none;
-    final minutes =
-        p.minutes ??
-        (prefs.notificationsEnabled ? prefs.defaultReminderMinutes : -1);
-    final reminders = minutes < 0
-        ? const <DateTime>[]
-        : repeat == RecurrenceType.none
-        ? buildDefaultReminderTimes(
-            dueDateTime: due,
-            enabled: true,
-            defaultReminderMinutes: minutes,
-          )
-        : [due.subtract(Duration(minutes: minutes))];
+    final due = p.due!, rule = p.effectiveRule;
+    final spec = p.reminders(
+      prefs.notificationsEnabled ? prefs.defaultReminderMinutes : -1,
+    );
+    List<DateTime> at(DateTime now) =>
+        spec.times(due: due, now: now, recurring: rule.isEnabled);
+    final reminders = at(DateTime.now());
     final warning = reminders.isNotEmpty && prefs.notificationsEnabled
         ? await ref.read(reminderPermissionGateProvider).check()
         : null;
@@ -93,13 +87,8 @@ class KeeperCardActions {
           energyLevel: p.energy ?? EnergyLevel.medium,
           category: p.category,
           subtasks: _steps(d),
-          recurrenceRule: RecurrenceRule(
-            type: repeat,
-            isEnabled: repeat != RecurrenceType.none,
-            startDate: p.date,
-            timesOfDay: repeat == RecurrenceType.none ? const [] : [p.time!],
-          ),
-          reminderTimes: reminders,
+          recurrenceRule: rule,
+          reminderTimes: at(DateTime.now()),
         );
     if (context.mounted) {
       final msg = !prefs.notificationsEnabled && reminders.isNotEmpty

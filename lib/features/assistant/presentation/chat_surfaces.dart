@@ -149,6 +149,10 @@ class ChatTurnTile extends StatelessWidget {
   final KeeperMotionStyle motionStyle;
   final int defaultReminderMinutes;
   final DateTime? now;
+  static String _offsetLabel(List<int> offsets) => offsets.isEmpty
+      ? 'Без напоминания'
+      : offsets.map(TaskFormOffset.label).join(' и ');
+
   @override
   Widget build(BuildContext context) {
     final t = AppColors.tokens(context);
@@ -188,12 +192,19 @@ class ChatTurnTile extends StatelessWidget {
     final repeatText =
         proposal?.remaining.containsKey(TaskFormField.repeat) == true
         ? 'Повтор не определён'
-        : (proposal?.repeat ?? RecurrenceType.none).label;
+        : proposal?.repeatText ?? RecurrenceType.none.label;
     final reminderText =
         historical && proposal != null && proposal.minutes == null
         ? 'Напоминание не указано в записи'
         : proposal?.remaining.containsKey(TaskFormField.reminder) == true
         ? 'Напоминание не определено'
+        : proposal?.reminderSpec != null
+        ? _offsetLabel(
+            proposal!.displayedOffsets(
+              defaultReminderMinutes,
+              now ?? DateTime.now(),
+            ),
+          )
         : minutes < 0
         ? 'Без напоминания'
         : TaskFormOffset.label(minutes);
