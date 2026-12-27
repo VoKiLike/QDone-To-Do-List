@@ -131,7 +131,7 @@ void main() {
 
       await open();
       await send(
-        'Создай две задачи:\n1. встреча, дата $date, время 18:00\n2. звонок, дата $date, время 18:00',
+        'Запиши две отдельные задачи: 1. встреча, дата $date, время 18:00; 2. звонок, дата $date, время 18:00',
       );
       final batch = thread().latestBatchId!;
       final first = thread().batchMember(batch, 1)!;

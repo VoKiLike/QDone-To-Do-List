@@ -14,18 +14,23 @@ final class KeeperBatch {
       'после соответствующей задачи.';
 
   static final _header = RegExp(
-    r'^(?:поставь(?:те)?|создай(?:те)?|добавь(?:те)?)\s+(?:(?:две|три|четыре|пять|[2-5]|несколько)\s+)?(?:задачи|задач)\s*[:：]',
+    r'^(?:поставь(?:те)?|создай(?:те)?|добавь(?:те)?|запиши(?:те)?|запланируй(?:те)?|составь(?:те)?)\s+(?:список\s+(?:(?:отдельных|независимых)\s+)?задач|(?:(?:две|два|три|четыре|пять|[2-5]|несколько)\s+)?(?:(?:отдельные|отдельных|независимые|независимых|новые|новых)\s+)?(?:задачи|задач))\s*[:：]',
     caseSensitive: false,
   );
   static final _batchLead = RegExp(
-    r'^(?:поставь(?:те)?|создай(?:те)?|добавь(?:те)?)\s+(?:(?:две|три|четыре|пять|шесть|семь|восемь|девять|десять|несколько|много|[0-9]{1,3})\s+)?(?:задачи|задач)(?=\s|[:：]|$)',
+    r'^(?:поставь(?:те)?|создай(?:те)?|добавь(?:те)?|запиши(?:те)?|запланируй(?:те)?|составь(?:те)?)\s+(?:список\s+(?:(?:отдельных|независимых)\s+)?задач|(?:(?:две|два|три|четыре|пять|шесть|семь|восемь|девять|десять|несколько|много|[0-9]+)\s+)?(?:(?:отдельные|отдельных|независимые|независимых|новые|новых)\s+)?(?:задачи|задач))(?=\s|[:：]|$)',
     caseSensitive: false,
   );
   static final _singleLead = RegExp(
-    r'^(?:поставь(?:те)?|создай(?:те)?|добавь(?:те)?)\s+(?:(?:еще|ещё)\s+одну\s+|новую\s+)?задачу(?=\s|[:：]|$)',
+    r'^(?:поставь(?:те)?|создай(?:те)?|добавь(?:те)?|запиши(?:те)?|запланируй(?:те)?)\s+(?:(?:еще|ещё)\s+одну\s+|новую\s+)?задачу(?=\s|[:：]|$)',
     caseSensitive: false,
   );
-  static final _numbered = RegExp(r'^([1-9][0-9]*)[.)]\s+(.+)$');
+  static final _numbered = RegExp(r'^([1-9][0-9]*)[.)]\s+(.+)$', dotAll: true);
+  static final _numberStart = RegExp(r'^[1-9][0-9]*[.)]\s+');
+  static final _unclosedChecklist = RegExp(
+    r'(?:подзадач[аи]?|пункты)\s*[:：]\s*$',
+    caseSensitive: false,
+  );
   static final _continuation = RegExp(r'^[-•]\s+\S');
   static final _target = RegExp(
     r'^задача\s*№\s*([1-9][0-9]*)\s*[:：]\s*(.+)$',
@@ -57,12 +62,13 @@ final class KeeperBatch {
     if (heading != null) {
       final body = text.substring(heading.end).trim();
       final items = <String>[];
-      for (final raw in body.split(RegExp(r'\r?\n'))) {
+      for (final raw in _numberedLines(body)) {
         final line = raw.trim();
         if (line.isEmpty) continue;
         final marker = _numbered.firstMatch(line);
         if (marker != null) {
-          if (int.tryParse(marker[1]!) != items.length + 1) {
+          if (int.tryParse(marker[1]!) != items.length + 1 ||
+              (items.isNotEmpty && _unclosedChecklist.hasMatch(items.last))) {
             throw const FormatException(formatHelp);
           }
           items.add(marker[2]!);
@@ -76,7 +82,7 @@ final class KeeperBatch {
       final expected = RegExp(r'\b([2-5])\b').firstMatch(words)?.group(1);
       final statedCount =
           int.tryParse(expected ?? '') ??
-          (words.contains('две ')
+          (words.contains('две ') || words.contains('два ')
               ? 2
               : words.contains('три ')
               ? 3
@@ -92,8 +98,10 @@ final class KeeperBatch {
     }
     if (_batchLead.hasMatch(text)) throw const FormatException(formatHelp);
     if (!_singleLead.hasMatch(text)) {
-      if (_numbered.hasMatch(text.split('\n').first.trim()) &&
-          text.split('\n').where((l) => _numbered.hasMatch(l.trim())).length >
+      if (_numberStart.hasMatch(text) &&
+          _numberedLines(
+                text,
+              ).where((l) => _numbered.hasMatch(l.trim())).length >
               1) {
         throw const FormatException(formatHelp);
       }
@@ -118,6 +126,38 @@ final class KeeperBatch {
       throw const FormatException(formatHelp);
     }
     return KeeperBatch._(items);
+  }
+
+  // Inside an explicitly numbered group, allow compact dictation such as
+  // "1. ...; 2. ...". Only a semicolon introducing an actual ordinal can
+  // delimit a new member; preserved punctuation inside fields or quotes is
+  // never treated as another task. A newline may also introduce a bullet.
+  static List<String> _numberedLines(String input) {
+    final pieces = <String>[];
+    String? quote;
+    var start = 0;
+    for (var i = 0; i < input.length; i++) {
+      final c = input[i];
+      if (quote != null) {
+        if (c == quote) quote = null;
+        continue;
+      }
+      if (c == '«' || c == '"' || c == '“') {
+        quote = c == '«'
+            ? '»'
+            : c == '“'
+            ? '”'
+            : '"';
+      } else if (c == '\n' ||
+          (c == ';' &&
+              _numberStart.hasMatch(input.substring(i + 1).trimLeft()))) {
+        pieces.add(input.substring(start, i).trim());
+        start = i + 1;
+      }
+    }
+    if (quote != null) throw const FormatException(formatHelp);
+    pieces.add(input.substring(start).trim());
+    return pieces;
   }
 
   static List<String> _unquotedSegments(String input) {

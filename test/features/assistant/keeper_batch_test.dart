@@ -32,6 +32,23 @@ final class _Model implements LocalConversationModel {
   }
 }
 
+final class _StopModel implements LocalConversationModel {
+  int called = 0;
+  @override
+  String get displayName => 'Тест отмены';
+  @override
+  Future<LocalReply> reply({
+    required List<ChatTurn> history,
+    required String input,
+    required DateTime localNow,
+    required ChatStopToken stop,
+  }) async {
+    called++;
+    stop.cancel();
+    return LocalReply(text: 'Остановлено');
+  }
+}
+
 void main() {
   test('explicit numbered group and nested checklist stay distinct', () {
     final parsed = KeeperBatch.parse(
@@ -74,6 +91,7 @@ void main() {
         'Создай задачи:\n1. A\n2. A',
         'Создай задачи:\n1. A\n2. B\n3. C\n4. D\n5. E\n6. F',
         '1. Купить хлеб\n2. Купить молоко',
+        '1. Купить хлеб; 2. Купить молоко',
         'Создай задачи:\n1. A\nB\n2. C',
         'Поставь задачу A; добавь задачу B; ещё что-то',
       ]) {
@@ -81,6 +99,51 @@ void main() {
       }
     },
   );
+  test(
+    'compact dictation uses explicit headings and sequential numbered semicolon boundaries',
+    () {
+      expect(
+        KeeperBatch.parse(
+          'Запиши две отдельные задачи: 1. Завтра купить хлеб; 2) Завтра позвонить маме',
+        )!.items,
+        ['Завтра купить хлеб', 'Завтра позвонить маме'],
+      );
+      expect(
+        KeeperBatch.parse(
+          'Составь список независимых задач: 1. название «Проверить; 2. не новая задача»; описание: сохранить; 2. отправить отчёт',
+        )!.items,
+        [
+          'название «Проверить; 2. не новая задача»; описание: сохранить',
+          'отправить отчёт',
+        ],
+      );
+      expect(
+        KeeperBatch.parse(
+          'Запланируй три задачи: 1. магазин\n- хлеб\n- молоко; 2. звонок; 3. урок',
+        )!.items,
+        ['магазин\n- хлеб\n- молоко', 'звонок', 'урок'],
+      );
+      for (final source in [
+        'Запиши задачи: 1. А; 3. Б',
+        'Запиши 3 отдельные задачи: 1. А; 2. Б',
+        'Составь список задач: купить хлеб и молоко',
+        'Запиши шесть отдельных задач: 1. А; 2. Б',
+        'Создай задачи: 1. Купить; подзадачи:; 2. Хлеб',
+        'Создай задачи: 1. «Незакрытая кавычка; 2. Б',
+      ]) {
+        expect(
+          () => KeeperBatch.parse(source),
+          throwsFormatException,
+          reason: source,
+        );
+      }
+      expect(
+        KeeperBatch.parse('Запиши задачу купить продукты и молоко'),
+        isNull,
+      );
+    },
+  );
+
   test('only explicit target is valid, exact minute not duration', () {
     expect(KeeperBatch.target('Задача №2: перенеси на 15:45')!.index, 2);
     expect(
@@ -136,6 +199,16 @@ void main() {
         throwsFormatException,
       );
       expect(model.calls.length, 3);
+      final cancelling = _StopModel();
+      await expectLater(
+        batch.propose(
+          model: cancelling,
+          localNow: DateTime(2030),
+          stop: ChatStopToken(),
+        ),
+        throwsFormatException,
+      );
+      expect(cancelling.called, 1);
     },
   );
   test(
