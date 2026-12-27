@@ -1,8 +1,9 @@
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:timezone/data/latest.dart' as timezone_data;
+import 'package:path_provider/path_provider.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 class NotificationService {
@@ -47,9 +48,7 @@ class NotificationService {
   }
 
   Future<void> _initialize() async {
-    timezone_data.initializeTimeZones();
-    await _configureLocalTimeZone();
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('ic_stat_qdone');
     const darwin = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -101,12 +100,54 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
+    final posting = await androidPlugin?.areNotificationsEnabled() ?? true;
+    final channels = await androidPlugin?.getNotificationChannels();
+    final channelEnabled = !(channels ?? const <AndroidNotificationChannel>[])
+        .any((c) => c.id == taskChannelId && c.importance == Importance.none);
     return NotificationCapabilityStatus(
-      notificationsEnabled:
-          await androidPlugin?.areNotificationsEnabled() ?? true,
+      notificationsEnabled: posting && channelEnabled,
+      postPermissionEnabled: posting,
+      channelEnabled: channelEnabled,
+      smallIcon: await _readSmallIcon(),
       exactAlarmsEnabled:
           await androidPlugin?.canScheduleExactNotifications() ?? true,
     );
+  }
+
+  static const _settingsChannel = MethodChannel('qdone/notification_settings');
+
+  /// OS-version and per-install prompt history. Read only in the foreground,
+  /// never by the headless scheduler.
+  Future<NotificationPromptInfo> notificationPromptInfo() async {
+    final info = await _settingsChannel.invokeMapMethod<String, bool>(
+      'promptInfo',
+    );
+    if (info == null) {
+      throw StateError('Notification prompt information unavailable');
+    }
+    return NotificationPromptInfo(
+      runtime: info['runtime'] == true,
+      attempted: info['attempted'] == true,
+      rationale: info['rationale'] == true,
+      granted: info['granted'] == true,
+    );
+  }
+
+  Future<bool> markNotificationPromptAttempt() async =>
+      await _settingsChannel.invokeMethod<bool>('markPromptAttempt') ?? false;
+
+  /// Contextual action only. Never open Settings at startup or from a worker.
+  Future<bool> openAndroidNotificationSettings() async {
+    try {
+      return await const MethodChannel(
+            'qdone/notification_settings',
+          ).invokeMethod<bool>('open', {'channelId': taskChannelId}) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
   }
 
   Future<List<PendingNotificationRequest>> pendingRequests() async {
@@ -114,13 +155,39 @@ class NotificationService {
     return _plugin.pendingNotificationRequests();
   }
 
+  // Written atomically by the launcher selector, read once per reconciliation.
+  // This also works inside the headless WorkManager engine, without an Activity.
+  Future<String> _readSmallIcon() async {
+    if (!Platform.isAndroid) return 'ic_stat_qdone';
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final key = await File(
+        '${dir.path}/qdone-launcher-v2.key',
+      ).readAsString();
+      return smallIconForChoice(key);
+    } catch (_) {
+      return 'ic_stat_qdone';
+    }
+  }
+
+  static String smallIconForChoice(String? key) => switch (key) {
+    'winter' => 'ic_stat_qdone_winter',
+    'cube_white' => 'ic_stat_qdone_cube',
+    'cube_black' => 'ic_stat_qdone_cube_inverse',
+    'inverse' => 'ic_stat_qdone_inverse',
+    _ => 'ic_stat_qdone',
+  };
+
   Future<void> schedule(NotificationDelivery delivery) async {
     await ensureInitialized();
     await _plugin.zonedSchedule(
       delivery.id,
       delivery.title,
       delivery.body,
-      tz.TZDateTime.from(delivery.scheduledAt, tz.local),
+      // We schedule individual instants, not plugin-generated repetitions.
+      // UTC avoids Java choosing the earlier instant of a repeated local
+      // hour and avoids loading the entire tz database for every worker.
+      tz.TZDateTime.from(delivery.scheduledAt, tz.UTC),
       NotificationDetails(
         android: AndroidNotificationDetails(
           taskChannelId,
@@ -130,6 +197,7 @@ class NotificationService {
           importance: Importance.high,
           priority: Priority.high,
           category: AndroidNotificationCategory.reminder,
+          icon: delivery.smallIcon,
           enableVibration: true,
           vibrationPattern: _taskVibrationPattern,
           visibility: NotificationVisibility.public,
@@ -150,15 +218,6 @@ class NotificationService {
     await ensureInitialized();
     await _plugin.cancelAllPendingNotifications();
   }
-
-  Future<void> _configureLocalTimeZone() async {
-    try {
-      final timeZone = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(timeZone.identifier));
-    } catch (_) {
-      tz.setLocalLocation(tz.UTC);
-    }
-  }
 }
 
 class NotificationDelivery {
@@ -168,6 +227,7 @@ class NotificationDelivery {
     required this.body,
     required this.scheduledAt,
     required this.payload,
+    this.smallIcon = 'ic_stat_qdone',
     required this.androidScheduleMode,
   });
 
@@ -176,6 +236,17 @@ class NotificationDelivery {
   final String body;
   final DateTime scheduledAt;
   final String payload;
+  final String smallIcon;
+
+  NotificationDelivery withIcon(String next) => NotificationDelivery(
+    id: id,
+    title: title,
+    body: body,
+    scheduledAt: scheduledAt,
+    payload: payload,
+    androidScheduleMode: androidScheduleMode,
+    smallIcon: next,
+  );
   final AndroidScheduleMode androidScheduleMode;
 }
 
@@ -183,8 +254,24 @@ class NotificationCapabilityStatus {
   const NotificationCapabilityStatus({
     required this.notificationsEnabled,
     required this.exactAlarmsEnabled,
-  });
+    bool? postPermissionEnabled,
+    this.channelEnabled = true,
+    this.smallIcon = 'ic_stat_qdone',
+  }) : postPermissionEnabled = postPermissionEnabled ?? notificationsEnabled;
 
+  final String smallIcon;
   final bool notificationsEnabled;
   final bool exactAlarmsEnabled;
+  final bool postPermissionEnabled;
+  final bool channelEnabled;
+}
+
+class NotificationPromptInfo {
+  const NotificationPromptInfo({
+    required this.runtime,
+    required this.attempted,
+    required this.rationale,
+    required this.granted,
+  });
+  final bool runtime, attempted, rationale, granted;
 }

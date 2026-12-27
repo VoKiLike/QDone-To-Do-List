@@ -1,9 +1,15 @@
 package com.volkoweb.qdone
 
 import android.app.Activity
+import android.app.ActivityManager.TaskDescription
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import android.os.Build
+import android.util.Log
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -12,11 +18,87 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var launcherIdentity: QDoneLauncherIcon? = null
+    private val recents = RecentsIdentity<TaskDescription>(
+        copy = { TaskDescription(it) },
+        decorate = { key, source ->
+            runCatching { launcherIdentity?.recentsDescription(key, source) }
+                .onFailure { Log.w("QDoneIdentity", "Task icon unavailable on this launcher", it) }
+                .getOrNull()
+        },
+        publish = { description ->
+            // A finishing activity or an OEM task manager can reject a card update. It should
+            // never interrupt the launcher selection, widget redraw, or Flutter navigation.
+            runCatching { super.setTaskDescription(description) }
+                .onFailure { Log.w("QDoneIdentity", "Recents refresh deferred", it) }
+        }
+    )
+    private fun reflectChoice(key: String) {
+        val switched = recents.select(key)
+        if (switched) runCatching {
+            // Let the provider rebuild from its existing local snapshot. No Flutter/SQLite sync.
+            val component = ComponentName(this, QDoneWidgetProvider::class.java)
+            val manager = AppWidgetManager.getInstance(this)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isNotEmpty()) sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                .setComponent(component).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
+        }.onFailure { Log.w("QDoneIdentity", "Widget art refresh deferred", it) }
+    }
+
+    /** Flutter's Title widget writes an iconless TaskDescription after route and theme changes.
+     * Decorate every such write, not just resume/pause. A delayed framework message must use the
+     * currently enabled alias, never the icon that was current when that message was enqueued.
+     */
+    override fun setTaskDescription(taskDescription: TaskDescription) {
+        recents.platformUpdate(taskDescription)
+    }
+
+    // flutter_local_notifications 19.5 supplies the task payload in an
+    // immutable PendingIntent, but not a route. Flutter's embedding consumes
+    // Intent.data on both cold launch and onNewIntent. Do not replay a task
+    // when an old card is selected from Recents, or overwrite a widget URI.
+    private fun routeNotification(source: Intent?) {
+        if (source == null || source.data != null ||
+            source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 ||
+            source.action != "SELECT_NOTIFICATION") return
+        val id = ReminderTap.taskId(source.getStringExtra("payload")) ?: return
+        source.data = Uri.Builder().scheme("qdone").authority("task").appendPath(id).build()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) routeNotification(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        routeNotification(intent)
+        super.onNewIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val controller = launcherIdentity ?: return
+        controller.restore { key ->
+            if (!isFinishing && !isDestroyed) reflectChoice(key)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        recents.refresh()
+    }
+
     private var pendingFileResult: MethodChannel.Result? = null
     private var pendingExportContent: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        QDoneAbout.bind(this, flutterEngine.dartExecutor.binaryMessenger)
+        launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
+        configureWidgetHost(flutterEngine)
+        QDoneNotificationSettings.bind(this, flutterEngine.dartExecutor.binaryMessenger)
+        registerKeeperPreview(flutterEngine)
+        AssistantProfileHost.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             HAPTICS_CHANNEL
@@ -43,6 +125,31 @@ class MainActivity : FlutterActivity() {
                         startBackupExport(fileName, content, result)
                     }
                 }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun configureWidgetHost(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "qdone/widget_host"
+        ).setMethodCallHandler { call, result ->
+            val manager = AppWidgetManager.getInstance(this)
+            val provider = ComponentName(this, QDoneWidgetProvider::class.java)
+            val canPin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
+            when (call.method) {
+                "status" -> result.success(mapOf(
+                    "installed" to manager.getAppWidgetIds(provider).size,
+                    "canPin" to canPin,
+                    "appLabel" to applicationInfo.loadLabel(packageManager).toString()
+                ))
+                "requestPin" -> result.success(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && canPin) {
+                        runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+                    } else false
+                )
                 else -> result.notImplemented()
             }
         }

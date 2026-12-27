@@ -1,113 +1,593 @@
-import 'dart:io';
-
+import 'package:qdone/features/onboarding/presentation/tour_targets.dart';
+import 'package:qdone/features/onboarding/presentation/tour_invitation.dart';
+import 'package:qdone/core/widgets/liquid_background.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
+import 'package:qdone/core/widgets/qdone_route_masthead.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:go_router/go_router.dart';
+import 'package:qdone/core/widgets/palette_ripple.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/app/app_providers.dart';
-import 'package:qdone/core/constants/app_constants.dart';
+import 'package:qdone/features/settings/presentation/widgets/developer_details.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
+import 'package:qdone/core/notifications/reminder_permission_gate.dart';
 import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
-import 'package:qdone/core/widgets/liquid_background.dart';
 import 'package:qdone/core/widgets/modal_glass_surface.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_brand_text.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/core/widgets/qdone_tap_feedback.dart';
+import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
+import 'package:qdone/features/home_widget/presentation/widget_settings.dart';
 import 'package:qdone/features/settings/data/backup_file_service.dart';
 import 'package:qdone/features/settings/domain/qdone_backup.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
-import 'package:qdone/features/startup/presentation/qdone_startup_visual.dart';
+import 'package:qdone/features/startup/presentation/startup_artwork.dart';
+import 'package:qdone/features/startup/presentation/startup_editor.dart';
+import 'package:qdone/features/startup/domain/startup_composition.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
-import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 
-class MenuPage extends ConsumerStatefulWidget {
+class MenuPage extends ConsumerWidget {
   const MenuPage({super.key});
 
   @override
-  ConsumerState<MenuPage> createState() => _MenuPageState();
-}
-
-class _MenuPageState extends ConsumerState<MenuPage> {
-  final ScrollController _scrollController = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    QDoneScrollCoordinator.instance.attach(2, _scrollController);
-  }
-
-  @override
-  void dispose() {
-    QDoneScrollCoordinator.instance.detach(2, _scrollController);
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (context.isClassicQDone) return const _ClassicMenu();
     final strings = QDoneLocalizations.of(context);
-    final settings =
-        ref.watch(settingsControllerProvider).valueOrNull ??
-        const UserSettings();
-    final feed = ref.watch(tasksControllerProvider).valueOrNull;
-    final completed =
-        ref.watch(completedTasksPageProvider).valueOrNull ?? const <Task>[];
-    final completedCount = feed?.counts.completed ?? completed.length;
-
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ListView(
-        controller: _scrollController,
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 140),
-        children: <Widget>[
-          Text(
-            strings.text('menu'),
-            style: Theme.of(
-              context,
-            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
+      body: QDoneRouteMasthead(
+        header: QDoneRouteHeading(strings.text('menu'), large: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            top + 8,
+            18,
+            MediaQuery.paddingOf(context).bottom + 16,
           ),
-          const SizedBox(height: 16),
-          _SettingsSection(
-            children: <Widget>[
-              _ThemeSelector(settings: settings),
-              const Divider(height: 28),
-              const _LanguageInfo(),
-            ],
-          ),
-          const SizedBox(height: 14),
-          _StartupScreenSettings(settings: settings),
-          const SizedBox(height: 14),
-          _NotificationSettings(settings: settings),
-          const SizedBox(height: 14),
-          _CalendarSettings(settings: settings),
-          const SizedBox(height: 14),
-          _WidgetSettings(settings: settings),
-          const SizedBox(height: 14),
-          const _KnowledgeBaseSettings(),
-          const SizedBox(height: 14),
-          _HistorySettings(
-            completed: completed,
-            completedCount: completedCount,
-          ),
-          const SizedBox(height: 14),
-          const _DataManagementSettings(),
-          const SizedBox(height: 14),
-          const _AboutPanel(),
-        ],
+          children: [
+            KeyedSubtree(
+              key: TourTarget.settingsLink.key,
+              child: _MenuLink(
+                Icons.tune_rounded,
+                'Кастомизация',
+                'Интерфейс, фон, иконка и навигация',
+                () => context.push('/menu/customization'),
+              ),
+            ),
+            _MenuLink(
+              Icons.chat_bubble_outline_rounded,
+              'Локальный помощник',
+              'Установка Кипера, профиль и диалоги',
+              () => context.push('/menu/keeper-settings'),
+            ),
+            _MenuLink(
+              Icons.explore_outlined,
+              'Экскурсия по QDone',
+              'Задачи, уведомления и оформление',
+              () => openQDoneTour(context, ref),
+            ),
+            for (final section in _MenuArea.values)
+              _MenuLink(section.icon, section.title, section.subtitle, () {
+                if (section == _MenuArea.widget) {
+                  context.push('/menu/widget');
+                  return;
+                }
+                _pushMenuSection(context, _AreaPage(section));
+              }),
+          ],
+        ),
       ),
     );
   }
 }
 
+// Classic keeps 0.5.12's scrolling stack of round, translucent setting
+// panels. Unlike the original, every expensive section is lazy; platform
+// diagnostics and completion history aren't subscribed to on menu entry.
+class _ClassicMenu extends ConsumerWidget {
+  const _ClassicMenu();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings =
+        ref.watch(settingsControllerProvider).valueOrNull ??
+        const UserSettings();
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final panels = <WidgetBuilder>[
+      (c) => _SettingsSection(
+        children: [
+          _ThemeSelector(settings: settings),
+          const Divider(height: 24),
+          QDoneSettingsEntry(
+            key: TourTarget.settingsLink.key,
+            padding: EdgeInsets.zero,
+            leading: const Icon(Icons.tune_rounded),
+            title: 'Кастомизация',
+            subtitle: 'Интерфейс, фон, иконка и навигация',
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => c.push('/menu/customization'),
+          ),
+        ],
+      ),
+      (c) => GlassPanel(
+        onTap: () => c.push('/menu/keeper-settings'),
+        child: const _SectionTitle(
+          icon: Icons.chat_bubble_outline_rounded,
+          title: 'Локальный помощник',
+        ),
+      ),
+      (c) => GlassPanel(
+        child: QDoneSettingsEntry(
+          leading: const Icon(Icons.explore_outlined),
+          title: 'Экскурсия по QDone',
+          subtitle: 'Пройти ещё раз',
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => openQDoneTour(c, ref),
+        ),
+      ),
+      (c) => _StartupScreenSettings(settings: settings),
+      (c) => _NotificationSettings(settings: settings),
+      (c) => _CalendarSettings(settings: settings),
+      (c) => WidgetSettings(settings: settings),
+      (c) => GlassPanel(
+        onTap: () => _pushMenuSection(c, const _KnowledgeBasePage()),
+        child: const _SectionTitle(
+          icon: Icons.auto_stories_outlined,
+          title: 'Библиотека знаний',
+        ),
+      ),
+      (c) => Consumer(
+        builder: (_, sectionRef, _) => _HistorySettings(
+          completed:
+              sectionRef.watch(completedTasksPageProvider).valueOrNull ??
+              const <Task>[],
+          completedCount: sectionRef.watch(
+            tasksControllerProvider.select(
+              (v) => v.valueOrNull?.counts.completed ?? 0,
+            ),
+          ),
+        ),
+      ),
+      (c) => const _DataManagementSettings(),
+      (c) => const _AboutPanel(),
+      (c) => const _LanguageInfo(),
+    ];
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: QDoneRouteMasthead(
+        header: QDoneRouteHeading(
+          QDoneLocalizations.of(context).text('menu'),
+          large: true,
+        ),
+        body: (context, top) => ListView.separated(
+          key: const PageStorageKey('menu-classic'),
+          cacheExtent: 0,
+          padding: EdgeInsets.fromLTRB(18, top + 8, 18, bottom + 16),
+          itemCount: panels.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 14),
+          itemBuilder: (c, i) => panels[i](c),
+        ),
+      ),
+    );
+  }
+}
+
+class _AppearanceSelector extends ConsumerWidget {
+  const _AppearanceSelector({required this.settings});
+  final UserSettings settings;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controls = ref.read(settingsControllerProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionTitle(
+          icon: Icons.dashboard_customize_outlined,
+          title: 'Интерфейс',
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Меняется только оформление. Задачи и напоминания остаются на месте.',
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: AppColors.subdued(context)),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final style in InterfaceStyle.values)
+              ChoiceChip(
+                color: qDoneChoiceInk(context),
+                label: Text(style.label),
+                selected: style == settings.interfaceStyle,
+                onSelected: (on) {
+                  if (on) controls.setInterfaceStyle(style);
+                },
+              ),
+          ],
+        ),
+        const Divider(height: 32),
+        const _SectionTitle(
+          icon: Icons.waves_rounded,
+          title: 'Анимированный фон',
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final style in AmbientBackgroundStyle.values)
+              ChoiceChip(
+                color: qDoneChoiceInk(context),
+                label: Text(style.label),
+                selected: style == settings.ambientBackgroundStyle,
+                onSelected: (on) {
+                  if (on) controls.setAmbientBackgroundStyle(style);
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _MenuLink extends StatelessWidget {
+  const _MenuLink(this.icon, this.title, this.subtitle, this.open);
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback open;
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      QDoneSettingsEntry(
+        leading: QDoneShape.isAngular(context)
+            ? Icon(icon)
+            : DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: AppColors.primaryFor(context).withValues(alpha: .10),
+                  shape: const QDoneShape(radius: 12, cut: 15),
+                ),
+                child: SizedBox.square(
+                  dimension: 40,
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: AppColors.primaryFor(context),
+                  ),
+                ),
+              ),
+        title: title,
+        subtitle: subtitle,
+        trailing: const Icon(Icons.arrow_forward_rounded, size: 19),
+        onTap: open,
+      ),
+      Divider(height: 1, color: AppColors.line(context).withValues(alpha: .52)),
+    ],
+  );
+}
+
+enum _MenuArea {
+  alarms(
+    'Напоминания',
+    'Разрешения и время по умолчанию',
+    Icons.notifications_outlined,
+  ),
+  calendar(
+    'Календарь',
+    'Какие задачи показывать',
+    Icons.calendar_today_outlined,
+  ),
+  widget(
+    'Виджет Android',
+    'Вид и состав на рабочем столе',
+    Icons.widgets_outlined,
+  ),
+  knowledge(
+    'Библиотека знаний',
+    'Как устроен QDone',
+    Icons.auto_stories_outlined,
+  ),
+  history(
+    'История выполненных',
+    'Посмотреть и восстановить задачи',
+    Icons.history_rounded,
+  ),
+  data('Данные', 'Резервная копия и перенос', Icons.save_outlined),
+  about('О приложении', 'Версия и язык', Icons.info_outline);
+
+  const _MenuArea(this.title, this.subtitle, this.icon);
+  final String title, subtitle;
+  final IconData icon;
+}
+
+// Keep the original full-screen subpages in dock mode. With sidebar routing,
+// keep its navigation gesture/scope and page-level back button available.
+void _pushMenuSection(BuildContext context, Widget page) {
+  final fullscreen = !QDoneSidebarButton.isVisible(context);
+  Navigator.of(context, rootNavigator: fullscreen).push(
+    MaterialPageRoute<void>(
+      builder: (_) => fullscreen
+          ? LiquidBackground(
+              child: SafeArea(top: false, bottom: false, child: page),
+            )
+          : page,
+    ),
+  );
+}
+
+class ReminderPreferencesPage extends StatelessWidget {
+  const ReminderPreferencesPage({super.key});
+  @override
+  Widget build(BuildContext context) => const _AreaPage(_MenuArea.alarms);
+}
+
+class AndroidWidgetPreferencesPage extends StatelessWidget {
+  const AndroidWidgetPreferencesPage({super.key});
+  @override
+  Widget build(BuildContext context) => const _AreaPage(_MenuArea.widget);
+}
+
+class _AreaPage extends ConsumerWidget {
+  const _AreaPage(this.area);
+  final _MenuArea area;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings =
+        ref.watch(settingsControllerProvider).valueOrNull ??
+        const UserSettings();
+    if (area == _MenuArea.knowledge) return const _KnowledgeBasePage();
+    final body = switch (area) {
+      _MenuArea.alarms => _NotificationSettings(
+        settings: settings,
+        guide: true,
+      ),
+      _MenuArea.calendar => _CalendarSettings(settings: settings),
+      _MenuArea.widget => WidgetSettings(settings: settings, guide: true),
+      _MenuArea.history => _HistorySettings(
+        completed:
+            ref.watch(completedTasksPageProvider).valueOrNull ?? const <Task>[],
+        completedCount: ref.watch(
+          tasksControllerProvider.select(
+            (x) => x.valueOrNull?.counts.completed ?? 0,
+          ),
+        ),
+      ),
+      _MenuArea.data => const _DataManagementSettings(),
+      _MenuArea.about => const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [_AboutPanel(), SizedBox(height: 16), _LanguageInfo()],
+      ),
+      _MenuArea.knowledge => const SizedBox.shrink(),
+    };
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: QDoneRouteMasthead(
+        header: QDoneRouteHeading(area.title, back: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            top + 8,
+            18,
+            MediaQuery.paddingOf(context).bottom + 18,
+          ),
+          children: [body],
+        ),
+      ),
+    );
+  }
+}
+
+class CustomizationPage extends ConsumerWidget {
+  const CustomizationPage({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings =
+        ref.watch(settingsControllerProvider).valueOrNull ??
+        const UserSettings();
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: QDoneRouteMasthead(
+        header: const QDoneRouteHeading('Кастомизация', back: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            top + 8,
+            18,
+            MediaQuery.paddingOf(context).bottom + 24,
+          ),
+          children: [
+            _ThemeSelector(settings: settings, guide: true),
+            const Divider(height: 36),
+            const _SectionTitle(
+              icon: Icons.view_week_outlined,
+              title: 'Навигация',
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              key: TourTarget.navStyle.key,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final s in DockStyle.values)
+                  ChoiceChip(
+                    color: qDoneChoiceInk(context),
+                    label: Text(s.label),
+                    selected: s == settings.dockStyle,
+                    onSelected: (_) => ref
+                        .read(settingsControllerProvider.notifier)
+                        .update(settings.copyWith(dockStyle: s)),
+                  ),
+              ],
+            ),
+            const Divider(height: 36),
+            const _SectionTitle(
+              icon: Icons.launch_rounded,
+              title: 'Стартовая страница',
+            ),
+            const SizedBox(height: 4),
+            const Text('Что открыть при запуске с иконки приложения.'),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final page in StartupPage.values)
+                  ChoiceChip(
+                    key: ValueKey('startup-page-${page.name}'),
+                    color: qDoneChoiceInk(context),
+                    label: Text(page.label),
+                    selected: page == settings.startupPage,
+                    onSelected: (selected) {
+                      if (selected) {
+                        ref
+                            .read(settingsControllerProvider.notifier)
+                            .update(settings.copyWith(startupPage: page));
+                      }
+                    },
+                  ),
+              ],
+            ),
+            const Divider(height: 36),
+            _AppearanceSelector(settings: settings),
+            const Divider(height: 36),
+            const _LauncherOptions(),
+            const Divider(height: 36),
+            _StartupScreenSettings(settings: settings),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LauncherOptions extends ConsumerStatefulWidget {
+  const _LauncherOptions();
+  @override
+  ConsumerState<_LauncherOptions> createState() => _LauncherOptionsState();
+}
+
+class _LauncherOptionsState extends ConsumerState<_LauncherOptions> {
+  static const channel = MethodChannel('qdone/launcher_icon');
+  static const choices = {
+    'original': 'Оригинал',
+    'inverse': 'Инверсия',
+    'winter': 'Зимняя',
+    'accent': 'Акцент',
+    'cube_black': 'Чёрный куб',
+    'cube_white': 'Белый куб',
+  };
+  String? active;
+  bool waiting = true, available = true;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await channel.invokeMethod<String>('get');
+      if (mounted) {
+        setState(() {
+          active = result;
+          waiting = false;
+          available = choices.containsKey(result);
+        });
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        setState(() {
+          waiting = false;
+          available = false;
+        });
+      }
+    } on PlatformException {
+      if (mounted) {
+        setState(() {
+          waiting = false;
+          available = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _pick(String id) async {
+    if (waiting || !available || active == id) return;
+    setState(() => waiting = true);
+    try {
+      final actual = await channel.invokeMethod<String>('set', id);
+      if (mounted) {
+        setState(() => active = actual);
+        // Reinstall future alarms with the new status glyph, never clear them.
+        ref.read(tasksControllerProvider.notifier).scheduleNotificationRefresh();
+      }
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Не удалось сменить иконку. Текущая иконка сохранена.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => waiting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const _SectionTitle(
+        icon: Icons.apps_outlined,
+        title: 'Иконка приложения',
+      ),
+      if (!available)
+        const Text('Смена иконки доступна в Android-приложении.')
+      else
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final e in choices.entries)
+              ChoiceChip(
+                color: qDoneChoiceInk(context),
+                label: Text(e.value),
+                avatar: Image.asset(
+                  'assets/images/launcher/${e.key}.png',
+                  width: 23,
+                  height: 23,
+                  errorBuilder: (_, _, _) =>
+                      const Icon(Icons.apps_rounded, size: 19),
+                ),
+                selected: e.key == active,
+                onSelected: waiting ? null : (_) => _pick(e.key),
+              ),
+          ],
+        ),
+    ],
+  );
+}
+
 class _ThemeSelector extends ConsumerWidget {
-  const _ThemeSelector({required this.settings});
+  const _ThemeSelector({required this.settings, this.guide = false});
+  final bool guide;
 
   final UserSettings settings;
 
@@ -132,26 +612,55 @@ class _ThemeSelector extends ConsumerWidget {
           ).textTheme.bodySmall?.copyWith(color: AppColors.subdued(context)),
         ),
         const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            for (var index = 0; index < paletteModes.length; index++) ...[
-              if (index > 0) const SizedBox(width: 8),
-              Expanded(
-                child: _ThemePaletteCard(
-                  mode: paletteModes[index],
-                  tokens: _tokensForThemeMode(paletteModes[index]),
-                  selected: settings.themeMode == paletteModes[index],
-                  onTap: () => controller.setThemeMode(paletteModes[index]),
-                ),
-              ),
-            ],
-          ],
+        LayoutBuilder(
+          key: guide ? TourTarget.palette.key : null,
+          builder: (context, constraints) {
+            final scaledLabel = MediaQuery.textScalerOf(context).scale(14);
+            final twoColumns = constraints.maxWidth < 336 || scaledLabel > 18;
+            final columns = twoColumns ? 2 : 4;
+            final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 12,
+              children: [
+                for (final mode in paletteModes)
+                  SizedBox(
+                    width: width,
+                    child: Builder(
+                      builder: (tileContext) => _ThemePaletteCard(
+                        mode: mode,
+                        tokens: _tokensForThemeMode(
+                          mode,
+                          settings.interfaceStyle,
+                        ),
+                        selected: settings.themeMode == mode,
+                        onTap: () {
+                          if (settings.themeMode != mode) {
+                            PaletteRipple.select(
+                              tileContext,
+                              _tokensForThemeMode(
+                                mode,
+                                settings.interfaceStyle,
+                              ).canvas,
+                              () => controller.setThemeMode(mode),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 10),
         _SystemThemeCard(
           selected: settings.themeMode == AppThemeMode.system,
-          onTap: () => controller.setThemeMode(AppThemeMode.system),
+          onTap: () => PaletteRipple.select(
+            context,
+            AppColors.surface(context),
+            () => controller.setThemeMode(AppThemeMode.system),
+          ),
         ),
       ],
     );
@@ -197,22 +706,27 @@ class _ThemePaletteCard extends StatelessWidget {
                   height: 76,
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    gradient: tokens.backgroundGradient,
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: border,
-                      width: selected ? 2 : 1.1,
+                  decoration: QDoneShape.surface(
+                    context,
+                    BoxDecoration(
+                      gradient: tokens.backgroundGradient,
+                      borderRadius: radius,
+                      border: Border.all(
+                        color: border,
+                        width: selected ? 2 : 1.1,
+                      ),
+                      boxShadow: selected
+                          ? <BoxShadow>[
+                              BoxShadow(
+                                color: tokens.primary.withValues(alpha: 0.24),
+                                blurRadius: 14,
+                                offset: const Offset(0, 7),
+                              ),
+                            ]
+                          : const <BoxShadow>[],
                     ),
-                    boxShadow: selected
-                        ? <BoxShadow>[
-                            BoxShadow(
-                              color: tokens.primary.withValues(alpha: 0.24),
-                              blurRadius: 14,
-                              offset: const Offset(0, 7),
-                            ),
-                          ]
-                        : const <BoxShadow>[],
+                    radius: 18,
+                    cut: 22,
                   ),
                   child: Stack(
                     children: <Widget>[
@@ -234,12 +748,17 @@ class _ThemePaletteCard extends StatelessWidget {
                         top: 28,
                         child: Container(
                           height: 22,
-                          decoration: BoxDecoration(
-                            color: tokens.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: tokens.line.withValues(alpha: 0.82),
+                          decoration: QDoneShape.surface(
+                            context,
+                            BoxDecoration(
+                              color: tokens.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: tokens.line.withValues(alpha: 0.82),
+                              ),
                             ),
+                            radius: 8,
+                            cut: 12,
                           ),
                         ),
                       ),
@@ -274,8 +793,7 @@ class _ThemePaletteCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   mode.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: selected
                         ? AppColors.foreground(context)
@@ -311,30 +829,40 @@ class _SystemThemeCard extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: AppColors.elevatedSurface(context),
-            borderRadius: radius,
-            border: Border.all(color: border, width: selected ? 1.8 : 1.1),
+          decoration: QDoneShape.surface(
+            context,
+            BoxDecoration(
+              color: AppColors.elevatedSurface(context),
+              borderRadius: radius,
+              border: Border.all(color: border, width: selected ? 1.8 : 1.1),
+            ),
+            radius: 18,
+            cut: 22,
           ),
           child: Row(
             children: <Widget>[
               Container(
                 width: 52,
                 height: 52,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: <Color>[
-                      Color(0xFFE7EDF2),
-                      Color(0xFFE7EDF2),
-                      Color(0xFF10182B),
-                      Color(0xFF10182B),
-                    ],
-                    stops: <double>[0, 0.49, 0.51, 1],
+                decoration: QDoneShape.surface(
+                  context,
+                  BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[
+                        Color(0xFFF4F3EF),
+                        Color(0xFFF4F3EF),
+                        Color(0xFF10182B),
+                        Color(0xFF10182B),
+                      ],
+                      stops: <double>[0, 0.49, 0.51, 1],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.line(context)),
                   ),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.line(context)),
+                  radius: 14,
+                  cut: 18,
                 ),
                 child: Icon(
                   Icons.brightness_auto_rounded,
@@ -387,9 +915,12 @@ class _SystemThemeCard extends StatelessWidget {
   }
 }
 
-QDoneThemeTokens _tokensForThemeMode(AppThemeMode mode) {
+QDoneThemeTokens _tokensForThemeMode(AppThemeMode mode, InterfaceStyle style) {
   return switch (mode) {
-    AppThemeMode.light => QDoneThemeTokens.light,
+    AppThemeMode.light =>
+      style == InterfaceStyle.classic
+          ? QDoneThemeTokens.classicLight
+          : QDoneThemeTokens.light,
     AppThemeMode.indigo => QDoneThemeTokens.indigo,
     AppThemeMode.turquoise => QDoneThemeTokens.turquoise,
     AppThemeMode.dark || AppThemeMode.system => QDoneThemeTokens.graphite,
@@ -421,98 +952,105 @@ class _StartupScreenSettings extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedPath = settings.selectedStartupBackgroundPath;
     final hasCustom =
-        settings.startupUseCustomBackground &&
-        selectedPath != null &&
-        File(selectedPath).existsSync();
+        settings.startupUseCustomBackground && selectedPath != null;
     return _SettingsSection(
       children: <Widget>[
         const _SectionTitle(
-          icon: Icons.auto_awesome_motion_rounded,
+          icon: Icons.wallpaper_outlined,
           title: 'Экран запуска',
         ),
         const SizedBox(height: 8),
-        QDoneBrandRichText(
-          'Атмосферная подготовка QDONE: цитаты, факты и спокойный вход в задачи без полос загрузки.',
+        Text(
+          'Обычно сразу открываются задачи. Если выбрать фото, оно появится при запуске на 4 секунды. Его можно пропустить.',
           style: Theme.of(
             context,
           ).textTheme.bodyMedium?.copyWith(color: AppColors.subdued(context)),
         ),
         const SizedBox(height: 12),
-        _StartupPreview(path: hasCustom ? selectedPath : null),
-        const SizedBox(height: 10),
-        Row(
-          children: <Widget>[
-            Icon(
-              hasCustom ? Icons.photo_rounded : Icons.wallpaper_rounded,
-              size: 18,
-              color: AppColors.primaryFor(context),
+        ClipPath(
+          clipper: ShapeBorderClipper(
+            shape: QDoneShape.adapt(
+              context,
+              monochrome: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              radius: 19,
+              cut: 24,
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                hasCustom
-                    ? 'Сейчас используется выбранное фото'
-                    : 'Сейчас используется стандартный фон темы',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.subdued(context),
-                  fontWeight: FontWeight.w700,
+          ),
+          child: Center(
+            child: SizedBox(
+              height: 154,
+              width: (154 * MediaQuery.sizeOf(context).aspectRatio)
+                  .clamp(72.0, 320.0)
+                  .toDouble(),
+              child: Semantics(
+                image: true,
+                label: hasCustom
+                    ? 'Предпросмотр выбранного фото'
+                    : 'Предпросмотр знака QBiX',
+                child: StartupArtwork(
+                  photo: startupPhoto(context, hasCustom ? selectedPath : null),
+                  composition: settings.framingFor(selectedPath),
+                  markWidth: 48,
                 ),
               ),
             ),
-          ],
+          ),
         ),
         const SizedBox(height: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: <Widget>[
             NeonActionButton(
               onPressed: () => _pickBackground(context, ref),
               icon: const Icon(Icons.add_photo_alternate_rounded),
-              fullWidth: true,
-              label: const Text('Выбрать своё фото'),
+              label: const Text('Выбрать фон'),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: NeonActionButton(
-                    onPressed: () => _setStandardBackground(context, ref),
-                    icon: Icon(
-                      hasCustom
-                          ? Icons.wallpaper_rounded
-                          : Icons.check_circle_rounded,
-                    ),
-                    fullWidth: true,
-                    style: NeonControlStyle.quiet,
-                    label: const Text('Стандартный'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: NeonActionButton(
-                    onPressed: hasCustom
-                        ? () => _removeBackground(context, ref, selectedPath)
-                        : null,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    fullWidth: true,
-                    style: NeonControlStyle.danger,
-                    label: const Text('Удалить фото'),
-                  ),
-                ),
-              ],
+            if (hasCustom)
+              NeonActionButton(
+                icon: const Icon(Icons.crop_free_rounded),
+                label: const Text('Кадр и надпись'),
+                onPressed: () async {
+                  final controller = ref.read(
+                    settingsControllerProvider.notifier,
+                  );
+                  final edit = await editStartupPhoto(
+                    context,
+                    selectedPath,
+                    settings.framingFor(selectedPath),
+                  );
+                  if (edit != null) {
+                    await controller.applyStartupComposition(
+                      selectedPath,
+                      edit,
+                    );
+                  }
+                },
+              ),
+            NeonActionButton(
+              onPressed: hasCustom
+                  ? () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .resetStartupBackground()
+                  : null,
+              icon: const Icon(Icons.wallpaper_rounded),
+              style: NeonControlStyle.quiet,
+              label: const Text('Стандартный фон'),
+            ),
+            NeonActionButton(
+              onPressed: hasCustom
+                  ? () => _removeBackground(context, ref, selectedPath)
+                  : null,
+              icon: const Icon(Icons.delete_outline_rounded),
+              style: NeonControlStyle.danger,
+              label: const Text('Удалить фон'),
             ),
           ],
         ),
         if (settings.startupBackgroundPaths.isNotEmpty) ...<Widget>[
           const SizedBox(height: 12),
-          Text(
-            'Сохранённые фото',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: AppColors.foreground(context),
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -539,28 +1077,20 @@ class _StartupScreenSettings extends ConsumerWidget {
 
   Future<void> _pickBackground(BuildContext context, WidgetRef ref) async {
     try {
-      final selected = await ref
+      final added = await ref
           .read(settingsControllerProvider.notifier)
-          .addStartupBackground();
-      if (context.mounted && selected) {
+          .addStartupBackground(
+            edit: (path) async => context.mounted
+                ? editStartupPhoto(context, path, const StartupComposition())
+                : null,
+          );
+      if (added && context.mounted) {
         _showSnack(context, 'Фон экрана запуска обновлён');
       }
     } catch (_) {
       if (context.mounted) {
         _showSnack(context, 'Не удалось выбрать изображение');
       }
-    }
-  }
-
-  Future<void> _setStandardBackground(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    await ref
-        .read(settingsControllerProvider.notifier)
-        .resetStartupBackground();
-    if (context.mounted) {
-      _showSnack(context, 'Установлен стандартный фон выбранной темы');
     }
   }
 
@@ -578,26 +1108,12 @@ class _StartupScreenSettings extends ConsumerWidget {
   }
 }
 
-class _StartupPreview extends StatelessWidget {
-  const _StartupPreview({required this.path});
-
-  final String? path;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 168,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: QDoneStartupVisual(customBackgroundPath: path, isPreview: true),
-      ),
-    );
-  }
-}
+// A permission dialog can resolve without a pause/resume on vendor devices.
+final _notificationChecksRevision = StateProvider.autoDispose<int>((ref) => 0);
 
 class _NotificationSettings extends ConsumerWidget {
-  const _NotificationSettings({required this.settings});
+  const _NotificationSettings({required this.settings, this.guide = false});
+  final bool guide;
 
   final UserSettings settings;
 
@@ -614,19 +1130,44 @@ class _NotificationSettings extends ConsumerWidget {
           icon: Icons.notifications_rounded,
           title: 'Локальные уведомления',
           subtitle: settings.notificationsEnabled
-              ? 'Время напоминаний задаётся отдельно в каждой задаче'
-              : 'Системные уведомления отключены',
+              ? 'Добавлять напоминание при создании задачи. Доступ Android указан ниже.'
+              : 'Не добавлять напоминание по умолчанию',
           value: settings.notificationsEnabled,
           onChanged: (value) => _setNotifications(context, ref, value),
         ),
+        const SizedBox(height: 8),
+        Text(
+          'Напоминание по умолчанию',
+          style: Theme.of(
+            context,
+          ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <int>[0, 15, 30, 60].map((minutes) {
+            return _QDoneOptionChip(
+              selected: settings.defaultReminderMinutes == minutes,
+              label: Text(minutes == 0 ? 'В срок' : 'За $minutes мин'),
+              onSelected: (_) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .setDefaultReminderMinutes(minutes),
+            );
+          }).toList(),
+        ),
         const SizedBox(height: 10),
         NeonActionButton(
+          key: guide ? TourTarget.permission.key : null,
           onPressed: () => _requestPermission(context, ref),
           icon: const Icon(Icons.verified_user_rounded),
           label: const Text('Запросить разрешение'),
         ),
         const SizedBox(height: 10),
-        const _NotificationDiagnostics(),
+        _NotificationDiagnostics(
+          key: ValueKey(ref.watch(_notificationChecksRevision)),
+          enabled: settings.notificationsEnabled,
+        ),
       ],
     );
   }
@@ -637,67 +1178,94 @@ class _NotificationSettings extends ConsumerWidget {
     bool value,
   ) async {
     if (value) {
-      final allowed = await ref
-          .read(notificationServiceProvider)
-          .requestPermissions();
-      if (!context.mounted) {
-        return;
-      }
+      // App preference and Android delivery permission are separate. A denied
+      // OS prompt must not erase the user's explicit choice in QDone.
       await ref
           .read(settingsControllerProvider.notifier)
-          .setNotificationsEnabled(allowed);
-      await ref
-          .read(notificationBackgroundWorkerProvider)
-          .configure(enabled: allowed);
-      if (allowed) {
-        await ref.read(notificationSchedulerProvider).reconcile();
-      }
-      if (!context.mounted) {
-        return;
-      }
-      _showSnack(
-        context,
-        allowed ? 'Уведомления включены' : 'Разрешение не выдано',
-      );
+          .setNotificationsEnabled(true);
+      if (!context.mounted) return;
+      await _requestPermission(context, ref);
       return;
     }
+    // A refresh already queued by the task list must see the disabled
+    // preference after the explicit clear, not reinstall the same alarms.
+    await ref
+        .read(settingsControllerProvider.notifier)
+        .setNotificationsEnabled(false);
     await ref.read(tasksControllerProvider.notifier).cancelAllNotifications();
     await ref
         .read(notificationBackgroundWorkerProvider)
         .configure(enabled: false);
-    await ref
-        .read(settingsControllerProvider.notifier)
-        .setNotificationsEnabled(false);
   }
 
   Future<void> _requestPermission(BuildContext context, WidgetRef ref) async {
-    final allowed = await ref
-        .read(notificationServiceProvider)
-        .requestPermissions();
-    if (!context.mounted) {
-      return;
+    final gate = ref.read(reminderPermissionGateProvider);
+    final service = ref.read(notificationServiceProvider);
+    final result = await gate.check(explicit: true);
+    if (!context.mounted) return;
+    if (result.status == ReminderAccessStatus.ready) {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .setNotificationsEnabled(true);
+      if (!context.mounted) return;
     }
-    await ref
-        .read(settingsControllerProvider.notifier)
-        .setNotificationsEnabled(allowed);
-    await ref
-        .read(notificationBackgroundWorkerProvider)
-        .configure(enabled: allowed);
-    if (allowed) {
-      await ref.read(notificationSchedulerProvider).reconcile();
+    final enabled =
+        ref
+            .read(settingsControllerProvider)
+            .valueOrNull
+            ?.notificationsEnabled ??
+        false;
+    var refreshFailed = false;
+    final worker = ref.read(notificationBackgroundWorkerProvider);
+    final scheduler = ref.read(notificationSchedulerProvider);
+    try {
+      await worker.configure(enabled: enabled);
+    } catch (_) {
+      refreshFailed = true;
     }
-    if (!context.mounted) {
-      return;
+    try {
+      final status = await scheduler.reconcile();
+      refreshFailed |= status.failedCount != 0;
+    } catch (_) {
+      refreshFailed = true;
     }
-    _showSnack(
-      context,
-      allowed ? 'Разрешение на уведомления получено' : 'Разрешение не выдано',
-    );
+    if (!context.mounted) return;
+    ref.read(_notificationChecksRevision.notifier).state++;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            refreshFailed && result.status == ReminderAccessStatus.ready
+                ? '${result.message} Не удалось обновить всё расписание. Нажмите «Восстановить расписание».'
+                : result.message,
+          ),
+          action: result.canOpenSettings
+              ? SnackBarAction(
+                  label: 'Настройки',
+                  onPressed: () async {
+                    if (!await service.openAndroidNotificationSettings() &&
+                        messenger.mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Android → Настройки → Приложения → QDone → Уведомления.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                )
+              : null,
+        ),
+      );
   }
 }
 
 class _NotificationDiagnostics extends ConsumerStatefulWidget {
-  const _NotificationDiagnostics();
+  const _NotificationDiagnostics({super.key, required this.enabled});
+  final bool enabled;
 
   @override
   ConsumerState<_NotificationDiagnostics> createState() =>
@@ -705,22 +1273,56 @@ class _NotificationDiagnostics extends ConsumerStatefulWidget {
 }
 
 class _NotificationDiagnosticsState
-    extends ConsumerState<_NotificationDiagnostics> {
+    extends ConsumerState<_NotificationDiagnostics>
+    with WidgetsBindingObserver {
+  late Future<_NotificationDiagnosticsData> _diagnostics;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _diagnostics = _load(ref);
+  }
+
+  @override
+  void didUpdateWidget(_NotificationDiagnostics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) _diagnostics = _load(ref);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) _reload();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _reload() => setState(() {
+    _diagnostics = _load(ref);
+  });
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<_NotificationDiagnosticsData>(
-      future: _load(ref),
+      future: _diagnostics,
       builder: (context, snapshot) {
         final data = snapshot.data;
         final capability = data?.capability;
         final scheduler = data?.scheduler;
         return DecoratedBox(
-          decoration: BoxDecoration(
-            color: AppColors.primaryFor(context).withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: AppColors.primaryFor(context).withValues(alpha: 0.28),
+          decoration: QDoneShape.surface(
+            context,
+            BoxDecoration(
+              color: AppColors.primaryFor(context).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: AppColors.primaryFor(context).withValues(alpha: 0.28),
+              ),
             ),
+            radius: 18,
+            cut: 22,
           ),
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -730,8 +1332,14 @@ class _NotificationDiagnosticsState
                 _DiagnosticLine(
                   icon: Icons.notifications_rounded,
                   label: 'Системные уведомления',
-                  value: _permissionLabel(capability?.notificationsEnabled),
+                  value: _permissionLabel(capability?.postPermissionEnabled),
                 ),
+                if (capability?.channelEnabled == false)
+                  const _DiagnosticLine(
+                    icon: Icons.notifications_off_outlined,
+                    label: 'Канал «Задачи QDONE»',
+                    value: 'выключен в Android',
+                  ),
                 const SizedBox(height: 6),
                 _DiagnosticLine(
                   icon: Icons.alarm_on_rounded,
@@ -747,10 +1355,18 @@ class _NotificationDiagnosticsState
                       : '${scheduler.scheduledCount}/'
                             '${scheduler.maxScheduledCount}',
                 ),
+                if (scheduler != null && scheduler.failedCount > 0) ...[
+                  const SizedBox(height: 6),
+                  _DiagnosticLine(
+                    icon: Icons.warning_amber_rounded,
+                    label: 'Не удалось запланировать',
+                    value: '${scheduler.failedCount}',
+                  ),
+                ],
                 const SizedBox(height: 6),
                 _DiagnosticLine(
                   icon: Icons.sync_rounded,
-                  label: 'Последняя синхронизация',
+                  label: 'Последняя полная синхронизация',
                   value: _formatSyncTime(scheduler?.lastSyncedAt),
                 ),
                 const SizedBox(height: 10),
@@ -763,6 +1379,22 @@ class _NotificationDiagnosticsState
                       icon: const Icon(Icons.settings_backup_restore_rounded),
                       label: const Text('Восстановить расписание'),
                     ),
+                    if (capability?.notificationsEnabled == false)
+                      NeonActionButton(
+                        onPressed: () async {
+                          final opened = await ref
+                              .read(notificationServiceProvider)
+                              .openAndroidNotificationSettings();
+                          if (!opened && context.mounted) {
+                            _showSnack(
+                              context,
+                              'Android → Настройки → QDone → Уведомления.',
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.settings_outlined),
+                        label: const Text('Настройки Android'),
+                      ),
                     if (capability?.exactAlarmsEnabled == false)
                       NeonActionButton(
                         onPressed: () => _requestExact(context, ref),
@@ -790,18 +1422,29 @@ class _NotificationDiagnosticsState
   }
 
   Future<void> _repair(BuildContext context, WidgetRef ref) async {
-    final status = await ref
-        .read(notificationSchedulerProvider)
-        .reconcile(forceReset: true);
-    if (mounted) {
-      setState(() {});
-    }
-    if (context.mounted) {
-      _showSnack(
-        context,
-        'Расписание восстановлено: ${status.scheduledCount}/'
-        '${status.maxScheduledCount}',
-      );
+    final enabled =
+        ref
+            .read(settingsControllerProvider)
+            .valueOrNull
+            ?.notificationsEnabled ??
+        true;
+    try {
+      final status = await ref
+          .read(notificationSchedulerProvider)
+          .reconcile(forceReset: true);
+      if (mounted) {
+        _reload();
+      }
+      if (context.mounted) {
+        _showSnack(context, _scheduleOutcome(status, enabled: enabled));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        _showSnack(
+          context,
+          'Не удалось обновить расписание. Попробуйте ещё раз.',
+        );
+      }
     }
   }
 
@@ -813,7 +1456,7 @@ class _NotificationDiagnosticsState
       await ref.read(notificationSchedulerProvider).reconcile();
     }
     if (mounted) {
-      setState(() {});
+      _reload();
     }
     if (context.mounted) {
       _showSnack(
@@ -844,6 +1487,21 @@ class _NotificationDiagnosticsState
   }
 }
 
+String _scheduleOutcome(
+  NotificationSchedulerStatus status, {
+  required bool enabled,
+}) {
+  if (!enabled) return 'Напоминания выключены в QDone.';
+  if (status.permissionDenied) {
+    return 'Уведомления заблокированы в настройках устройства.';
+  }
+  if (status.failedCount > 0) {
+    return 'Запланировано: ${status.scheduledCount}. '
+        'Не удалось запланировать: ${status.failedCount}.';
+  }
+  return 'Расписание обновлено. Ближайших напоминаний: ${status.scheduledCount}.';
+}
+
 class _NotificationDiagnosticsData {
   const _NotificationDiagnosticsData({
     required this.capability,
@@ -867,21 +1525,39 @@ class _DiagnosticLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Icon(icon, size: 18, color: AppColors.primaryFor(context)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
-        ),
-        Text(
-          value,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: AppColors.subdued(context),
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ],
+    final caption = Text(label, style: Theme.of(context).textTheme.labelLarge);
+    final reading = Text(
+      value,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: AppColors.subdued(context),
+        fontWeight: FontWeight.w800,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final stacked =
+            bounds.maxWidth < 270 ||
+            MediaQuery.textScalerOf(context).scale(14) > 20;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: AppColors.primaryFor(context)),
+            const SizedBox(width: 8),
+            if (stacked)
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [caption, reading],
+                ),
+              )
+            else ...[
+              Expanded(child: caption),
+              const SizedBox(width: 6),
+              Flexible(child: reading),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -924,101 +1600,6 @@ class _CalendarSettings extends ConsumerWidget {
         ),
       ],
     );
-  }
-}
-
-class _WidgetSettings extends ConsumerWidget {
-  const _WidgetSettings({required this.settings});
-
-  final UserSettings settings;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(settingsControllerProvider.notifier);
-    return _SettingsSection(
-      children: <Widget>[
-        const _SectionTitle(
-          icon: Icons.widgets_rounded,
-          title: 'Android-виджет',
-        ),
-        const SizedBox(height: 10),
-        _NumberStepper(
-          title: 'Количество задач',
-          value: settings.widgetTaskLimit,
-          min: 1,
-          max: 10,
-          onChanged: (value) => _updateWidgetSetting(context, ref, () async {
-            await controller.setWidgetTaskLimit(value);
-          }),
-        ),
-        const SizedBox(height: 14),
-        _SwitchRow(
-          icon: Icons.inventory_2_rounded,
-          title: 'Показывать выполненные',
-          subtitle: 'Добавлять архивные задачи в список виджета',
-          value: settings.widgetShowsCompleted,
-          onChanged: (value) => _updateWidgetSetting(context, ref, () async {
-            await controller.setWidgetShowsCompleted(value);
-          }),
-        ),
-        _SwitchRow(
-          icon: Icons.compress_rounded,
-          title: 'Компактный режим',
-          subtitle: 'Меньше воздуха, больше задач на экране',
-          value: settings.compactWidget,
-          onChanged: (value) => _updateWidgetSetting(context, ref, () async {
-            await controller.setCompactWidget(value);
-          }),
-        ),
-        const SizedBox(height: 8),
-        NeonActionButton(
-          onPressed: () => _syncWidget(context, ref),
-          icon: const Icon(Icons.sync_rounded),
-          label: const Text('Обновить виджет'),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _syncWidget(BuildContext context, WidgetRef ref) async {
-    try {
-      final tasks = await ref
-          .read(taskRepositoryProvider)
-          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
-      await ref
-          .read(homeWidgetSyncServiceProvider)
-          .sync(tasks: tasks, settings: settings);
-      if (context.mounted) {
-        _showSnack(context, 'Виджет обновлен');
-      }
-    } catch (error) {
-      if (context.mounted) {
-        _showSnack(context, 'Виджет недоступен на этой платформе');
-      }
-    }
-  }
-
-  Future<void> _updateWidgetSetting(
-    BuildContext context,
-    WidgetRef ref,
-    Future<void> Function() update,
-  ) async {
-    await update();
-    final settings =
-        ref.read(settingsControllerProvider).valueOrNull ??
-        const UserSettings();
-    try {
-      final tasks = await ref
-          .read(taskRepositoryProvider)
-          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
-      await ref
-          .read(homeWidgetSyncServiceProvider)
-          .sync(tasks: tasks, settings: settings);
-    } catch (_) {
-      if (context.mounted) {
-        _showSnack(context, 'Виджет недоступен на этой платформе');
-      }
-    }
   }
 }
 
@@ -1093,41 +1674,6 @@ class _HistorySettings extends ConsumerWidget {
   }
 }
 
-class _KnowledgeBaseSettings extends StatelessWidget {
-  const _KnowledgeBaseSettings();
-
-  @override
-  Widget build(BuildContext context) {
-    return _SettingsSection(
-      children: <Widget>[
-        const _SectionTitle(
-          icon: Icons.menu_book_rounded,
-          title: 'Библиотека знаний',
-        ),
-        const SizedBox(height: 8),
-        const QDoneBrandRichText(
-          'Краткие объяснения значков и состояний QDONE, чтобы быстрее разобраться в интерфейсе.',
-        ),
-        const SizedBox(height: 10),
-        NeonActionButton(
-          onPressed: () => _openKnowledgeBase(context),
-          icon: const Icon(Icons.auto_stories_rounded),
-          label: const Text('Открыть справочник'),
-        ),
-      ],
-    );
-  }
-
-  void _openKnowledgeBase(BuildContext context) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (context) => const _KnowledgeBasePage(),
-      ),
-    );
-  }
-}
-
 class _KnowledgeBasePage extends StatelessWidget {
   const _KnowledgeBasePage();
 
@@ -1158,7 +1704,7 @@ class _KnowledgeBasePage extends StatelessWidget {
         _KnowledgeItem(
           Icons.warning_rounded,
           'Просрочено',
-          'Задача уже должна была быть выполнена. В календаре отмечается предупреждающей точкой.',
+          'День задачи закончился, а она не выполнена. Задача на сегодня остаётся текущей до полуночи, даже если напоминание уже сработало.',
         ),
         _KnowledgeItem(
           Icons.done_rounded,
@@ -1191,9 +1737,14 @@ class _KnowledgeBasePage extends StatelessWidget {
           'Открывает форму редактирования названия, даты, повтора и напоминаний.',
         ),
         _KnowledgeItem(
-          Icons.archive_outlined,
-          'В архив',
-          'Перемещает задачу в архив, откуда её можно восстановить.',
+          Icons.snooze_rounded,
+          'Отложить',
+          'Переносит задачу на ближайшее удобное время, например на 15 минут или 1 час.',
+        ),
+        _KnowledgeItem(
+          Icons.delete_outline_rounded,
+          'Удалить',
+          'Удаляет задачу из локального хранилища.',
         ),
         _KnowledgeItem(
           Icons.restore_rounded,
@@ -1218,7 +1769,7 @@ class _KnowledgeBasePage extends StatelessWidget {
         _KnowledgeItem(
           Icons.bolt_rounded,
           'Текущие',
-          'Задачи на сегодня и ближайшее время, которые еще не просрочены.',
+          'Все незавершённые задачи на сегодня, в том числе те, у которых уже наступило время напоминания.',
         ),
         _KnowledgeItem(
           Icons.next_plan_rounded,
@@ -1238,7 +1789,7 @@ class _KnowledgeBasePage extends StatelessWidget {
         _KnowledgeItem(
           Icons.widgets_rounded,
           'Android-виджет',
-          'Настраивает прозрачность, количество задач и компактность домашнего виджета.',
+          'Позволяет добавить виджет, выбрать план или фокус и настроить видимость выполненных задач.',
         ),
         _KnowledgeItem(
           Icons.import_export_rounded,
@@ -1267,48 +1818,19 @@ class _KnowledgeBasePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.paddingOf(context).bottom + 24;
-    return LiquidBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(18, 18, 18, bottomPadding),
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.menu_book_rounded,
-                    color: AppColors.primaryFor(context),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Библиотека знаний',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  QDoneMaterialTapFeedback(
-                    onTap: () => Navigator.pop(context),
-                    semanticLabel: 'Закрыть',
-                    borderRadius: BorderRadius.circular(24),
-                    child: IconButton(
-                      tooltip: 'Закрыть',
-                      onPressed: () {},
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Значки сгруппированы по смыслу. Цвет и контекст могут меняться, но действие остается тем же.',
-              ),
-              const SizedBox(height: 16),
-              ..._groups.map((group) => _KnowledgeGroupView(group: group)),
-            ],
-          ),
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: QDoneRouteMasthead(
+        header: const QDoneRouteHeading('Библиотека знаний', back: true),
+        body: (context, top) => ListView(
+          padding: EdgeInsets.fromLTRB(18, top + 8, 18, bottomPadding),
+          children: <Widget>[
+            const Text(
+              'Значки сгруппированы по смыслу. Цвет и контекст могут меняться, но действие остается тем же.',
+            ),
+            const SizedBox(height: 16),
+            ..._groups.map((group) => _KnowledgeGroupView(group: group)),
+          ],
         ),
       ),
     );
@@ -1351,12 +1873,17 @@ class _KnowledgeTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppColors.secondaryFor(context).withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: AppColors.secondaryFor(context).withValues(alpha: 0.24),
+        decoration: QDoneShape.surface(
+          context,
+          BoxDecoration(
+            color: AppColors.secondaryFor(context).withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: AppColors.secondaryFor(context).withValues(alpha: 0.24),
+            ),
           ),
+          radius: 18,
+          cut: 22,
         ),
         child: ListTile(
           leading: Icon(item.icon, color: AppColors.secondaryFor(context)),
@@ -1399,8 +1926,8 @@ class _DataManagementSettings extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         const QDoneBrandRichText(
-          'Экспортируйте локальные задачи и настройки или восстановите их '
-          'из JSON QDONE. Поддерживаются backup v1, v2 и старый массив задач.',
+          'Импорт: резервные копии QDone 0.5.12, Preview и старые списки задач. '
+          'Экспорт: формат v4.',
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -1425,11 +1952,21 @@ class _DataManagementSettings extends ConsumerWidget {
   }
 
   Future<String> _buildBackup(WidgetRef ref) async {
-    final tasks = await ref.read(taskRepositoryProvider).readAll();
+    final repository = ref.read(taskRepositoryProvider);
+    final backup = await repository.completionTransaction(
+      () async => (
+        tasks: await repository.readAll(),
+        history: await repository.readCompletionHistory(),
+      ),
+    );
     final settings =
         ref.read(settingsControllerProvider).valueOrNull ??
         const UserSettings();
-    return QDoneBackup.encode(tasks: tasks, settings: settings);
+    return QDoneBackup.encode(
+      tasks: backup.tasks,
+      settings: settings,
+      completions: backup.history,
+    );
   }
 
   Future<void> _exportData(BuildContext context, WidgetRef ref) async {
@@ -1498,52 +2035,86 @@ class _DataManagementSettings extends ConsumerWidget {
     final confirmed = await _confirm(
       context,
       title: 'Импортировать данные?',
-      message: 'Текущие задачи и настройки будут заменены данными из $source.',
+      message:
+          'Задач в файле: ${payload.tasks.length}. Список в этом приложении будет заменён, не объединён. '
+          'Сначала сохраним локальную копию текущих данных. '
+          'Старая версия 0.5.12 не включает журнал выполнений и файлы заставок в обычный JSON.',
     );
     if (!confirmed) {
       return;
     }
     final repository = ref.read(taskRepositoryProvider);
     final settingsController = ref.read(settingsControllerProvider.notifier);
-    final previousTasks = await repository.readAll();
+    final before = await repository.completionTransaction(
+      () async => (
+        tasks: await repository.readAll(),
+        history: await repository.readCompletionHistory(),
+      ),
+    );
     final previousSettings =
         ref.read(settingsControllerProvider).valueOrNull ??
         const UserSettings();
-    final importedSettings = payload.includesSettings
-        ? payload.settings
-        : previousSettings;
+    final importedSettings = payload.settingsFor(previousSettings);
     final importedTasks = payload.tasks;
+    try {
+      await ref
+          .read(backupFileServiceProvider)
+          .saveBackupJson(
+            QDoneBackup.encode(
+              tasks: before.tasks,
+              settings: previousSettings,
+              completions: before.history,
+            ),
+            fileName:
+                'qdone-before-import-${DateTime.now().microsecondsSinceEpoch}.json',
+          );
+    } catch (error) {
+      if (context.mounted) {
+        _showSnack(context, 'Не удалось сохранить копию. Данные не изменены.');
+      }
+      return;
+    }
 
     try {
       await ref.read(tasksControllerProvider.notifier).cancelAllNotifications();
-      await repository.saveAll(importedTasks);
-      final verifiedTasks = await repository.readAll();
-      final expectedIds = importedTasks.map((task) => task.id).toSet();
-      final actualIds = verifiedTasks.map((task) => task.id).toSet();
-      if (verifiedTasks.length != importedTasks.length ||
-          expectedIds.length != actualIds.length ||
-          !actualIds.containsAll(expectedIds)) {
-        throw StateError(
-          'Проверка импорта не пройдена: '
-          '${verifiedTasks.length}/${importedTasks.length}.',
-        );
-      }
+      await repository.completionTransaction(() async {
+        await repository.restoreBackup(importedTasks, payload.completions);
+        final actual = await repository.readAll();
+        final history = await repository.readCompletionHistory();
+        final byId = {for (final t in actual) t.id: jsonEncode(t.toJson())};
+        final marks = {for (final c in history) c.key: c};
+        if (actual.length != importedTasks.length ||
+            importedTasks.any((t) => byId[t.id] != jsonEncode(t.toJson())) ||
+            history.length != payload.completions.length ||
+            payload.completions.any((c) {
+              final m = marks[c.key];
+              return m == null ||
+                  m.id != c.id ||
+                  m.completedDay != c.completedDay ||
+                  m.completedAt.millisecondsSinceEpoch ~/ 1000 !=
+                      c.completedAt.millisecondsSinceEpoch ~/ 1000;
+            })) {
+          throw StateError('Проверка содержимого резервной копии не пройдена.');
+        }
+      });
       await settingsController.update(importedSettings);
       await ref
           .read(notificationBackgroundWorkerProvider)
           .configure(enabled: importedSettings.notificationsEnabled);
-      await ref.read(notificationSchedulerProvider).reconcile(forceReset: true);
+      final schedule = await ref
+          .read(notificationSchedulerProvider)
+          .reconcile(forceReset: true);
       await ref.read(tasksControllerProvider.notifier).load();
       await _syncWidgetAfterImport(ref, importedSettings);
       if (context.mounted) {
         _showSnack(
           context,
           'Импортировано задач: ${importedTasks.length}. '
-          'Расписание уведомлений восстановлено.',
+          '${_scheduleOutcome(schedule, enabled: importedSettings.notificationsEnabled)}',
         );
       }
     } catch (error) {
-      await repository.saveAll(previousTasks);
+      await repository.restoreBackup(before.tasks, before.history);
       await settingsController.update(previousSettings);
       await ref
           .read(notificationBackgroundWorkerProvider)
@@ -1561,12 +2132,14 @@ class _DataManagementSettings extends ConsumerWidget {
     UserSettings settings,
   ) async {
     try {
-      final tasks = await ref
-          .read(taskRepositoryProvider)
-          .readForWidget(DateTime.now(), limit: settings.widgetTaskLimit * 2);
-      await ref
-          .read(homeWidgetSyncServiceProvider)
-          .sync(tasks: tasks, settings: settings);
+      final service = ref.read(homeWidgetSyncServiceProvider);
+      await service.publishSnapshot(
+        await service.buildRollingSnapshot(
+          taskRepository: ref.read(taskRepositoryProvider),
+          settings: settings,
+          asOf: DateTime.now(),
+        ),
+      );
     } catch (_) {
       // Import is valid even on platforms without an Android home widget.
     }
@@ -1589,17 +2162,7 @@ class _AboutPanel extends StatelessWidget {
           'QDONE - умный планировщик с календарем, повторяющимися задачами, напоминаниями, локальной историей и поддержкой Android-виджета.',
         ),
         const SizedBox(height: 14),
-        Text(
-          'Версия ${AppConstants.appVersion}',
-          style: Theme.of(context).textTheme.labelLarge,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Создано ${AppConstants.studioName}',
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: AppColors.primaryFor(context),
-          ),
-        ),
+        const DeveloperDetails(),
       ],
     );
   }
@@ -1977,11 +2540,13 @@ class _SectionTitle extends StatelessWidget {
       children: <Widget>[
         Icon(icon, color: AppColors.primaryFor(context)),
         const SizedBox(width: 8),
-        Text(
-          title,
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
         ),
       ],
     );
@@ -2015,47 +2580,6 @@ class _SwitchRow extends StatelessWidget {
   }
 }
 
-class _NumberStepper extends StatelessWidget {
-  const _NumberStepper({
-    required this.title,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.onChanged,
-  });
-
-  final String title;
-  final int value;
-  final int min;
-  final int max;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            '$title: $value',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-        ),
-        NeonIconButton(
-          tooltip: 'Уменьшить',
-          onPressed: value <= min ? null : () => onChanged(value - 1),
-          icon: const Icon(Icons.remove_rounded),
-        ),
-        const SizedBox(width: 8),
-        NeonIconButton(
-          tooltip: 'Увеличить',
-          onPressed: value >= max ? null : () => onChanged(value + 1),
-          icon: const Icon(Icons.add_rounded),
-        ),
-      ],
-    );
-  }
-}
-
 class _ReadonlyChip extends StatelessWidget {
   const _ReadonlyChip({required this.icon, required this.label});
 
@@ -2084,6 +2608,7 @@ class _QDoneOptionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onSelected != null;
+    final still = MediaQuery.disableAnimationsOf(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final primary = AppColors.primaryFor(context);
     final secondary = AppColors.secondaryFor(context);
@@ -2115,35 +2640,40 @@ class _QDoneOptionChip extends StatelessWidget {
             : baseFill;
         final border = tapped ? primary : baseBorder;
         return AnimatedScale(
-          scale: tapped && enabled ? 0.98 : 1,
-          duration: const Duration(milliseconds: 130),
+          scale: tapped && enabled && !still ? 0.98 : 1,
+          duration: still ? Duration.zero : const Duration(milliseconds: 130),
           curve: Curves.easeOutCubic,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
+            duration: still ? Duration.zero : const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 42),
+            constraints: BoxConstraints(minHeight: enabled ? 48 : 42),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: radius,
-              border: Border.all(color: border, width: 1.05),
-              boxShadow: selected || tapped
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: (tapped ? primary : secondary).withValues(
-                          alpha: tapped
-                              ? isLight
-                                    ? 0.20
-                                    : 0.28
-                              : isLight
-                              ? 0.18
-                              : 0.22,
+            decoration: QDoneShape.surface(
+              context,
+              BoxDecoration(
+                color: fill,
+                borderRadius: radius,
+                border: Border.all(color: border, width: 1.05),
+                boxShadow: selected || tapped
+                    ? <BoxShadow>[
+                        BoxShadow(
+                          color: (tapped ? primary : secondary).withValues(
+                            alpha: tapped
+                                ? isLight
+                                      ? 0.20
+                                      : 0.28
+                                : isLight
+                                ? 0.18
+                                : 0.22,
+                          ),
+                          blurRadius: tapped ? 22 : 18,
+                          offset: const Offset(0, 8),
                         ),
-                        blurRadius: tapped ? 22 : 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ]
-                  : const <BoxShadow>[],
+                      ]
+                    : const <BoxShadow>[],
+              ),
+              radius: 18,
+              cut: 22,
             ),
             child: DefaultTextStyle.merge(
               style: labelStyle,

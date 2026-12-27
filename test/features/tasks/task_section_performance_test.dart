@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_card.dart';
+import 'package:qdone/features/tasks/presentation/widgets/task_glyph.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_section.dart';
 
 void main() {
@@ -19,14 +20,15 @@ void main() {
                 title: 'Текущие',
                 tasks: tasks,
                 totalCount: 10000,
-                icon: Icons.today_rounded,
+                icon: TaskGlyph.current,
                 accent: Colors.cyan,
                 initiallyExpanded: true,
                 onDone: (_) {},
                 onRestore: (_) {},
-                onArchive: (_) {},
+                onDelete: (_) {},
+                onSnooze: (_) {},
+                onReschedule: (_) {},
                 onEdit: (_) {},
-                onToggleSubtask: (_, _) {},
                 hasMore: true,
                 isLoadingMore: false,
                 onLoadMore: () {},
@@ -42,6 +44,12 @@ void main() {
     expect(builtCards.length, greaterThan(0));
     expect(builtCards.length, lessThan(50));
     expect(find.text('Task 49'), findsNothing);
+    final slice = tester.widget<SliverList>(find.byType(SliverList));
+    expect(
+      (slice.delegate as SliverChildBuilderDelegate).addRepaintBoundaries,
+      isFalse,
+    );
+    expect(find.byKey(const ValueKey<String>('task-0')), findsOneWidget);
   });
 }
 

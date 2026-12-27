@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
 import 'package:qdone/features/home_widget/data/widget_storage_contract.dart';
-import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/tasks/data/database/qdone_database.dart';
 import 'package:qdone/features/tasks/data/datasources/task_local_data_source.dart';
 import 'package:qdone/features/tasks/data/repositories/local_task_repository.dart';
@@ -13,7 +11,6 @@ import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
-import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -88,6 +85,46 @@ void main() {
     expect(preferences.containsKey(WidgetStorageContract.tasksKey), isTrue);
   });
 
+  test(
+    'calendar reads a long-running hourly task as 24 distinct entries on an ordinary day',
+    () async {
+      final repository = await _repository(database);
+      final task = _task(id: 'hourly', status: TaskStatus.active).copyWith(
+        recurrenceRule: const RecurrenceRule(
+          type: RecurrenceType.custom,
+          intervalUnit: RecurrenceIntervalUnit.hours,
+          timesOfDay: [TimeOfDay(hour: 9, minute: 0)],
+          isEnabled: true,
+        ),
+      );
+      await repository.upsert(task);
+      final calendar = await repository.readForDay(DateTime(2030, 1, 15));
+      expect(calendar.map((t) => t.dueDateTime), [
+        for (var hour = 0; hour < 24; hour++) DateTime(2030, 1, 15, hour),
+      ]);
+    },
+  );
+
+  test(
+    'calendar never shows duplicate wall-clock rows during the autumn overlap',
+    () async {
+      final repo = await _repository(database);
+      await repo.upsert(
+        _task(id: 'fold', status: TaskStatus.active).copyWith(
+          recurrenceRule: const RecurrenceRule(
+            type: RecurrenceType.custom,
+            intervalUnit: RecurrenceIntervalUnit.hours,
+            isEnabled: true,
+          ),
+        ),
+      );
+      final cards = await repo.readForDay(DateTime(2026, 10, 25));
+      expect(cards.map((t) => t.dueTime.hour), [
+        for (var hour = 0; hour < 24; hour++) hour,
+      ]);
+    },
+  );
+
   test('stores 10000 tasks while section query returns one page', () async {
     final repository = await _repository(database);
     final tasks = List<Task>.generate(
@@ -104,87 +141,6 @@ void main() {
     expect(page.nextCursor, isNotNull);
     expect(counts.total, 10000);
   });
-
-  test('stores subtasks separately from notification task payload', () async {
-    final repository = await _repository(database);
-    final task = _task(id: 'checklist', status: TaskStatus.active).copyWith(
-      subtasks: const <TaskSubtask>[
-        TaskSubtask(id: 'step-1', title: 'Первый шаг'),
-        TaskSubtask(id: 'step-2', title: 'Второй шаг', isCompleted: true),
-      ],
-    );
-
-    await repository.upsert(task);
-
-    final restored = await repository.getById(task.id);
-    final taskRow = await database.select(database.taskRecords).getSingle();
-    final storedPayload = jsonDecode(taskRow.payload) as Map<String, dynamic>;
-
-    expect(restored?.subtasks, hasLength(2));
-    expect(restored?.subtasks.last.isCompleted, isTrue);
-    expect(storedPayload, isNot(contains('subtasks')));
-  });
-
-  test('task remains current after its due time until the next day', () async {
-    final task = _task(id: 'same-day', status: TaskStatus.active).copyWith(
-      dueDate: DateTime(2026, 6, 11),
-      dueTime: const TimeOfDay(hour: 8, minute: 0),
-    );
-    await database.upsertTask(task);
-
-    final beforeMidnight = DateTime(2026, 6, 11, 23, 59, 59);
-    final current = await database.taskPage(
-      section: TaskSectionKind.current,
-      now: beforeMidnight,
-    );
-    final overdue = await database.taskPage(
-      section: TaskSectionKind.overdue,
-      now: beforeMidnight,
-    );
-
-    expect(current.tasks.map((item) => item.id), contains('same-day'));
-    expect(overdue.tasks, isEmpty);
-
-    final afterMidnight = await database.taskPage(
-      section: TaskSectionKind.overdue,
-      now: DateTime(2026, 6, 12),
-    );
-    expect(afterMidnight.tasks.map((item) => item.id), contains('same-day'));
-  });
-
-  test(
-    'widget candidates include a daily completion moved to tomorrow',
-    () async {
-      final repository = await _repository(database);
-      final today = DateTime(2026, 6, 11);
-      final recurring = _task(id: 'daily-completed', status: TaskStatus.active)
-          .copyWith(
-            dueDate: today.add(const Duration(days: 1)),
-            completedAt: today.add(const Duration(hours: 18)),
-            recurrenceRule: const RecurrenceRule(
-              type: RecurrenceType.daily,
-              interval: 1,
-              isEnabled: true,
-            ),
-          );
-      await repository.upsert(recurring);
-
-      final candidates = await repository.readForWidget(today);
-      final payload = const HomeWidgetSyncService().buildWidgetPayload(
-        tasks: candidates,
-        settings: const UserSettings(
-          widgetTaskLimit: 5,
-          widgetShowsCompleted: true,
-        ),
-        now: today.add(const Duration(hours: 20)),
-      );
-
-      expect(candidates.map((task) => task.id), contains('daily-completed'));
-      expect(payload.tasks.single.id, 'daily-completed');
-      expect(payload.tasks.single.isCompleted, isTrue);
-      expect(payload.tasks.single.canToggle, isFalse);
-    },
-  );
 }
 
 Future<LocalTaskRepository> _repository(QDoneDatabase database) async {

@@ -7,11 +7,13 @@ void main() {
     const settings = UserSettings(
       themeMode: AppThemeMode.system,
       notificationsEnabled: false,
+      defaultReminderMinutes: 30,
       calendarShowCompleted: false,
       calendarShowOverdue: false,
       calendarShowRecurring: false,
       widgetTransparency: 0.7,
       widgetShowsCompleted: true,
+      widgetShowsOverdue: false,
       widgetTaskLimit: 7,
       compactWidget: true,
       startupBackgroundPaths: <String>['/tmp/a.jpg', '/tmp/b.jpg'],
@@ -23,11 +25,13 @@ void main() {
 
     expect(restored.themeMode, AppThemeMode.system);
     expect(restored.notificationsEnabled, isFalse);
+    expect(restored.defaultReminderMinutes, 30);
     expect(restored.calendarShowCompleted, isFalse);
     expect(restored.calendarShowOverdue, isFalse);
     expect(restored.calendarShowRecurring, isFalse);
     expect(restored.widgetTransparency, 0.7);
     expect(restored.widgetShowsCompleted, isTrue);
+    expect(restored.widgetShowsOverdue, isFalse);
     expect(restored.widgetTaskLimit, 7);
     expect(restored.compactWidget, isTrue);
     expect(restored.startupBackgroundPaths, <String>[
@@ -47,11 +51,11 @@ void main() {
 
     expect(restored.languageCode, 'ru');
     expect(restored.notificationsEnabled, isTrue);
-    expect(restored.toJson(), isNot(contains('defaultReminderMinutes')));
     expect(restored.calendarShowCompleted, isTrue);
     expect(restored.calendarShowOverdue, isTrue);
     expect(restored.calendarShowRecurring, isTrue);
     expect(restored.widgetTaskLimit, 5);
+    expect(restored.widgetShowsOverdue, isTrue);
     expect(restored.startupBackgroundPaths, isEmpty);
     expect(restored.selectedStartupBackgroundPath, isNull);
     expect(restored.startupUseCustomBackground, isFalse);

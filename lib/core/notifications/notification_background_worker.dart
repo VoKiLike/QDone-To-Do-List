@@ -42,9 +42,12 @@ void qdoneNotificationCallbackDispatcher() {
           SettingsLocalDataSource(preferences),
         ),
         database: database,
+        adjustRefill: const NotificationBackgroundWorker().setCadence,
       );
-      await scheduler.reconcile();
-      return true;
+      final status = await scheduler.reconcile();
+      // Workmanager maps false to Android's backoff/retry. Do not retry
+      // merely because the user disabled notifications or denied permission.
+      return status.failedCount == 0;
     } catch (_) {
       return false;
     } finally {
@@ -66,6 +69,11 @@ class NotificationBackgroundWorker {
     await Workmanager().initialize(qdoneNotificationCallbackDispatcher);
   }
 
+  Future<void> setCadence(Duration cadence) async {
+    if (!isSupported) return;
+    await _register(cadence, ExistingPeriodicWorkPolicy.update);
+  }
+
   Future<void> configure({required bool enabled}) async {
     if (!isSupported) {
       return;
@@ -74,11 +82,19 @@ class NotificationBackgroundWorker {
       await Workmanager().cancelByUniqueName(qdoneNotificationWorkerUniqueName);
       return;
     }
+    // A cold start must not overwrite an existing dense-queue cadence.
+    await _register(const Duration(hours: 12), ExistingPeriodicWorkPolicy.keep);
+  }
+
+  Future<void> _register(
+    Duration frequency,
+    ExistingPeriodicWorkPolicy policy,
+  ) async {
     await Workmanager().registerPeriodicTask(
       qdoneNotificationWorkerUniqueName,
       qdoneNotificationWorkerName,
-      frequency: const Duration(hours: 12),
-      existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+      frequency: frequency,
+      existingWorkPolicy: policy,
       constraints: Constraints(networkType: NetworkType.notRequired),
     );
   }

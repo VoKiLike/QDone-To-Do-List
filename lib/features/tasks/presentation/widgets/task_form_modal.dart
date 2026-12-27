@@ -1,9 +1,15 @@
+import 'package:qdone/features/tasks/presentation/widgets/task_form_attention.dart';
 import 'package:flutter/material.dart';
+import 'package:qdone/features/tasks/domain/entities/task_category.dart';
+import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
+import 'package:qdone/core/notifications/reminder_permission_gate.dart';
+import 'package:qdone/app/app_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qdone/core/widgets/qdone_modal_presenter.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_subtask.dart';
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_sheet.dart';
 
@@ -14,19 +20,45 @@ class TaskFormModal {
     BuildContext context,
     WidgetRef ref, {
     Task? task,
+    bool guideTitle = false,
+    ValueChanged<ModalRoute<dynamic>>? onGuideRoute,
+    TaskPriority? initialPriority,
+    TaskCategory? initialCategory,
+    RecurrenceType? initialRepeat,
+    int? initialReminderMinutes,
+    String? initialTitle,
+    String? initialDescription,
+    List<TaskSubtask> initialSubtasks = const [],
+    VoidCallback? onSaved,
     DateTime? initialDate,
     TimeOfDay? initialTime,
+    Map<TaskFormField, String> initialAttention = const {},
   }) {
     final settings =
         ref.read(settingsControllerProvider).valueOrNull ??
         const UserSettings();
+    final service = ref.read(notificationServiceProvider);
     return QDoneModalPresenter.showSheet<void>(
       context: context,
-      builder: (_) {
+      builder: (sheetContext) {
+        final route = onGuideRoute == null ? null : ModalRoute.of(sheetContext);
+        if (route != null) onGuideRoute!(route);
         return TaskFormSheet(
           initialTask: task,
+          guideTitle: guideTitle,
+          initialTitle: initialTitle,
+          initialPriority: initialPriority,
+          initialCategory: initialCategory,
+          initialRepeat: initialRepeat,
+          initialReminderMinutes: initialReminderMinutes,
+          initialDescription: initialDescription,
+          initialSubtasks: initialSubtasks,
+          notificationService: service,
+          reminderPermissionGate: ref.read(reminderPermissionGateProvider),
           initialDate: initialDate,
           initialTime: initialTime,
+          initialAttention: initialAttention,
+          defaultReminderMinutes: settings.defaultReminderMinutes,
           notificationsEnabled: settings.notificationsEnabled,
           onSubmit: (value) async {
             final controller = ref.read(tasksControllerProvider.notifier);
@@ -56,8 +88,11 @@ class TaskFormModal {
                 recurrenceRule: value.recurrenceRule,
                 reminderTimes: value.reminderTimes,
                 subtasks: value.subtasks,
+                preserveReminderOffsets: value.preserveReminderOffsets,
+                keepSecondaryReminders: value.keepSecondaryReminders,
               );
             }
+            onSaved?.call();
           },
         );
       },

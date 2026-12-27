@@ -1,19 +1,58 @@
 import 'package:flutter/material.dart';
 import 'package:qdone/core/theme/app_fonts.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
 
 class AppTheme {
   const AppTheme._();
 
-  static ThemeData light() => _build(QDoneThemeTokens.light);
+  // At most four palettes × two interfaces × three backgrounds. A task change
+  // never allocates a new ThemeData or invalidates Navigator/page state.
+  static final _themes =
+      <(QDoneThemeTokens, InterfaceStyle, AmbientBackgroundStyle), ThemeData>{};
 
-  static ThemeData dark() => _build(QDoneThemeTokens.graphite);
+  static ThemeData light([
+    InterfaceStyle style = InterfaceStyle.modern,
+    AmbientBackgroundStyle background = AmbientBackgroundStyle.grid,
+  ]) => _for(
+    style == InterfaceStyle.classic
+        ? QDoneThemeTokens.classicLight
+        : QDoneThemeTokens.light,
+    style,
+    background,
+  );
+  static ThemeData dark([
+    InterfaceStyle style = InterfaceStyle.modern,
+    AmbientBackgroundStyle background = AmbientBackgroundStyle.grid,
+  ]) => _for(QDoneThemeTokens.graphite, style, background);
+  static ThemeData indigo([
+    InterfaceStyle style = InterfaceStyle.modern,
+    AmbientBackgroundStyle background = AmbientBackgroundStyle.grid,
+  ]) => _for(QDoneThemeTokens.indigo, style, background);
+  static ThemeData turquoise([
+    InterfaceStyle style = InterfaceStyle.modern,
+    AmbientBackgroundStyle background = AmbientBackgroundStyle.grid,
+  ]) => _for(QDoneThemeTokens.turquoise, style, background);
 
-  static ThemeData indigo() => _build(QDoneThemeTokens.indigo);
+  static ThemeData _for(
+    QDoneThemeTokens tokens,
+    InterfaceStyle style,
+    AmbientBackgroundStyle background,
+  ) => _themes.putIfAbsent(
+    (tokens, style, background),
+    () => _build(
+      tokens,
+      QDoneAppearance(
+        interfaceStyle: style,
+        ambientBackgroundStyle: background,
+      ),
+    ),
+  );
 
-  static ThemeData turquoise() => _build(QDoneThemeTokens.turquoise);
-
-  static ThemeData _build(QDoneThemeTokens tokens) {
+  static ThemeData _build(QDoneThemeTokens tokens, QDoneAppearance appearance) {
+    final classic = appearance.interfaceStyle == InterfaceStyle.classic;
     final brightness = tokens.isLight ? Brightness.light : Brightness.dark;
     final base = ThemeData(brightness: brightness, useMaterial3: true);
     final colorScheme = tokens.isLight
@@ -62,11 +101,14 @@ class AppTheme {
       scaffoldBackgroundColor: tokens.canvas,
       splashFactory: NoSplash.splashFactory,
       splashColor: Colors.transparent,
-      highlightColor: Colors.transparent,
+      highlightColor: tokens.primary.withValues(alpha: .16),
+      hoverColor: tokens.primary.withValues(alpha: .09),
+      focusColor: tokens.primary.withValues(alpha: .15),
       colorScheme: colorScheme,
-      extensions: <ThemeExtension<dynamic>>[tokens],
+      extensions: <ThemeExtension<dynamic>>[tokens, appearance],
       textTheme: _textTheme(base.textTheme, tokens.foreground),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
+        systemOverlayStyle: QDoneAppearance.systemBarsFor(brightness),
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
@@ -79,21 +121,62 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         modalBackgroundColor: Colors.transparent,
       ),
-      dialogTheme: _dialogTheme(tokens),
-      datePickerTheme: _datePickerTheme(tokens),
-      inputDecorationTheme: _inputDecorationTheme(tokens),
-      snackBarTheme: _snackBarTheme(tokens),
+      chipTheme: base.chipTheme.copyWith(
+        // Do not leak the unthemed Material 3 lavender surface into QBiX.
+        backgroundColor: tokens.surface,
+        selectedColor: tokens.mutedSurface,
+        disabledColor: tokens.mutedSurface.withValues(alpha: .55),
+        labelStyle: TextStyle(
+          color: tokens.foreground,
+          fontFamily: AppFonts.text,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+        ),
+        secondaryLabelStyle: TextStyle(
+          color: tokens.foreground,
+          fontFamily: AppFonts.text,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+        ),
+        checkmarkColor: tokens.primary,
+        side: BorderSide(color: tokens.line),
+        shape: classic
+            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))
+            : QDoneShape(radius: 13, cut: 15, angular: tokens.isLight),
+      ),
+      timePickerTheme: classic || tokens.isLight
+          ? base.timePickerTheme
+          : const TimePickerThemeData(
+              shape: QDoneShape(radius: 23, cut: 30),
+              hourMinuteShape: QDoneShape(radius: 16, cut: 20),
+              dayPeriodShape: QDoneShape(radius: 12, cut: 14),
+            ),
+      popupMenuTheme: classic || tokens.isLight
+          ? base.popupMenuTheme
+          : const PopupMenuThemeData(shape: QDoneShape(radius: 18, cut: 21)),
+      dialogTheme: _dialogTheme(tokens, classic),
+      datePickerTheme: _datePickerTheme(tokens, classic),
+      inputDecorationTheme: _inputDecorationTheme(tokens, classic),
+      snackBarTheme: _snackBarTheme(tokens, classic),
       textButtonTheme: TextButtonThemeData(
-        style: _tapReleaseButtonStyle(foregroundColor: tokens.primary),
+        style: _tapReleaseButtonStyle(
+          tokens,
+          classic,
+          foregroundColor: tokens.primary,
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: _tapReleaseButtonStyle(
+          tokens,
+          classic,
           foregroundColor: tokens.accentForeground,
           backgroundColor: tokens.primary,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: _tapReleaseButtonStyle(
+          tokens,
+          classic,
           foregroundColor: tokens.foreground,
           backgroundColor: tokens.elevatedSurface,
           side: BorderSide(color: tokens.line, width: 1.2),
@@ -102,17 +185,25 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: _tapReleaseButtonStyle(
+          tokens,
+          classic,
           foregroundColor: tokens.foreground,
           side: BorderSide(color: tokens.primary, width: 1.2),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
-        style: _tapReleaseButtonStyle(foregroundColor: tokens.foreground),
+        style: _tapReleaseButtonStyle(
+          tokens,
+          classic,
+          foregroundColor: tokens.foreground,
+        ),
       ),
     );
   }
 
-  static ButtonStyle _tapReleaseButtonStyle({
+  static ButtonStyle _tapReleaseButtonStyle(
+    QDoneThemeTokens tokens,
+    bool classic, {
     Color? foregroundColor,
     Color? backgroundColor,
     BorderSide? side,
@@ -120,9 +211,26 @@ class AppTheme {
   }) {
     return ButtonStyle(
       splashFactory: NoSplash.splashFactory,
+      shape: classic
+          ? WidgetStatePropertyAll<OutlinedBorder>(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            )
+          : tokens.isLight
+          ? null
+          : const WidgetStatePropertyAll<OutlinedBorder>(
+              QDoneShape(radius: 16, cut: 19),
+            ),
       overlayColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return Colors.transparent;
+        final ink = foregroundColor ?? tokens.primary;
         if (states.contains(WidgetState.pressed)) {
-          return Colors.transparent;
+          return ink.withValues(alpha: .18);
+        }
+        if (states.contains(WidgetState.focused)) {
+          return ink.withValues(alpha: .15);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return ink.withValues(alpha: .09);
         }
         return null;
       }),
@@ -179,43 +287,61 @@ class AppTheme {
         );
   }
 
-  static InputDecorationTheme _inputDecorationTheme(QDoneThemeTokens tokens) {
+  static InputDecorationTheme _inputDecorationTheme(
+    QDoneThemeTokens tokens,
+    bool classic,
+  ) {
+    // Keep OutlineInputBorder's floating label gap. Its asymmetrical radii
+    // echo the flowing silhouette while preserving Material's notch behavior.
+    final corner = classic || tokens.isLight
+        ? BorderRadius.circular(18)
+        : const BorderRadius.only(
+            topLeft: Radius.circular(16),
+            topRight: Radius.circular(29),
+            bottomRight: Radius.circular(14),
+            bottomLeft: Radius.circular(18),
+          );
     return InputDecorationTheme(
       filled: true,
       fillColor: tokens.elevatedSurface,
       labelStyle: TextStyle(color: tokens.subdued),
       hintStyle: TextStyle(color: tokens.subdued.withValues(alpha: 0.86)),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: corner,
         borderSide: BorderSide(
           color: tokens.line,
           width: tokens.isLight ? 1.2 : 1,
         ),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: corner,
         borderSide: BorderSide(
           color: tokens.line,
           width: tokens.isLight ? 1.2 : 1,
         ),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: corner,
         borderSide: BorderSide(color: tokens.primary, width: 1.6),
       ),
     );
   }
 
-  static DialogThemeData _dialogTheme(QDoneThemeTokens tokens) {
+  static DialogThemeData _dialogTheme(QDoneThemeTokens tokens, bool classic) {
     return DialogThemeData(
       backgroundColor: tokens.elevatedSurface,
       surfaceTintColor: Colors.transparent,
       elevation: 18,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: classic || tokens.isLight
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))
+          : const QDoneShape(radius: 25, cut: 31),
     );
   }
 
-  static DatePickerThemeData _datePickerTheme(QDoneThemeTokens tokens) {
+  static DatePickerThemeData _datePickerTheme(
+    QDoneThemeTokens tokens,
+    bool classic,
+  ) {
     return DatePickerThemeData(
       backgroundColor: tokens.elevatedSurface,
       surfaceTintColor: Colors.transparent,
@@ -223,7 +349,9 @@ class AppTheme {
       shadowColor: tokens.shadow.withValues(
         alpha: tokens.isLight ? 0.14 : 0.46,
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: classic || tokens.isLight
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(28))
+          : const QDoneShape(radius: 25, cut: 31),
       headerBackgroundColor: tokens.mutedSurface,
       headerForegroundColor: tokens.foreground,
       weekdayStyle: TextStyle(
@@ -280,7 +408,10 @@ class AppTheme {
     );
   }
 
-  static SnackBarThemeData _snackBarTheme(QDoneThemeTokens tokens) {
+  static SnackBarThemeData _snackBarTheme(
+    QDoneThemeTokens tokens,
+    bool classic,
+  ) {
     return SnackBarThemeData(
       backgroundColor: tokens.isLight
           ? tokens.foreground
@@ -291,7 +422,9 @@ class AppTheme {
         fontWeight: FontWeight.w700,
       ),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: classic || tokens.isLight
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))
+          : const QDoneShape(radius: 16, cut: 19),
     );
   }
 }

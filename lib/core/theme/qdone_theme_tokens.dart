@@ -29,6 +29,48 @@ class QDoneThemeTokens extends ThemeExtension<QDoneThemeTokens> {
   static const light = QDoneThemeTokens(
     id: 'light',
     isLight: true,
+    canvas: Color(0xFFF4F4F3),
+    surface: Color(0xFFFCFCFB),
+    elevatedSurface: Color(0xFFFFFFFF),
+    mutedSurface: Color(0xFFE7E7E5),
+    line: Color(0xFF969694),
+    foreground: Color(0xFF1B1B1D),
+    subdued: Color(0xFF525252),
+    primary: Color(0xFF242426),
+    secondary: Color(0xFF414145),
+    tertiary: Color(0xFF5C5B60),
+    warning: Color(0xFF994715),
+    success: Color(0xFF17664B),
+    backgroundGradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[
+        Color(0xFFF4F4F3),
+        Color(0xFFF0F0EF),
+        Color(0xFFEBEBEA),
+        Color(0xFFE4E4E3),
+      ],
+      stops: <double>[0, 0.42, 0.78, 1],
+    ),
+    accentGradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[Color(0xFF414145), Color(0xFF242426), Color(0xFF3A393B)],
+    ),
+    ribbonColors: <Color>[
+      Color(0xFF414145),
+      Color(0xFF969695),
+      Color(0xFFBBBBBA),
+    ],
+    navBar: Color(0xFFFFFFFF),
+    navBorder: Color(0xFF969694),
+    shadow: Color(0xFF242426),
+    accentForeground: Colors.white,
+  );
+
+  static const classicLight = QDoneThemeTokens(
+    id: 'light',
+    isLight: true,
     canvas: Color(0xFFDDE5EB),
     surface: Color(0xFFE7EDF2),
     elevatedSurface: Color(0xFFF0F3F5),

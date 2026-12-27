@@ -1,6 +1,12 @@
+import 'package:qdone/core/widgets/qdone_route_masthead.dart';
+import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'package:flutter/material.dart';
+import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/core/theme/qdone_appearance.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:qdone/features/calendar/presentation/controllers/calendar_mark_index.dart';
 import 'package:qdone/core/localization/qdone_localizations.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
@@ -14,7 +20,6 @@ import 'package:qdone/features/tasks/domain/services/task_calendar_service.dart'
 import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/features/tasks/presentation/utils/task_haptics.dart';
 import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
-import 'package:qdone/shared/components/qdone_scroll_coordinator.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 class CalendarPage extends ConsumerStatefulWidget {
@@ -25,25 +30,48 @@ class CalendarPage extends ConsumerStatefulWidget {
 }
 
 class _CalendarPageState extends ConsumerState<CalendarPage> {
-  final ScrollController _scrollController = ScrollController();
   late DateTime _focusedMonth = ref.read(selectedCalendarDayProvider);
 
-  @override
-  void initState() {
-    super.initState();
-    QDoneScrollCoordinator.instance.attach(0, _scrollController);
+  List<Task>? _indexedSource;
+  CalendarMarkIndex? _index;
+  PageController? _months; // Owned and disposed by TableCalendar.
+  (int, int)? _selectedKey;
+  List<Task> _selected = const [];
+  int? _indexedDay;
+
+  void _selectDay(DateTime selectedDay, DateTime focusedDay) {
+    setState(() => _focusedMonth = focusedDay);
+    ref.read(selectedCalendarDayProvider.notifier).state = DateUtils.dateOnly(
+      selectedDay,
+    );
   }
 
-  @override
-  void dispose() {
-    QDoneScrollCoordinator.instance.detach(0, _scrollController);
-    _scrollController.dispose();
-    super.dispose();
+  void _stepMonth(int by) {
+    final months = _months;
+    if (months == null ||
+        !months.hasClients ||
+        months.position.isScrollingNotifier.value) {
+      return;
+    }
+    final page = months.page;
+    if (page == null) return;
+    final target = page.round() + by;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      months.jumpToPage(target);
+    } else {
+      months.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final selectedDay = ref.watch(selectedCalendarDayProvider);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final textScaler = MediaQuery.textScalerOf(context);
     final range = TaskDateRange(
       DateTime(_focusedMonth.year, _focusedMonth.month - 1, 1),
       DateTime(_focusedMonth.year, _focusedMonth.month + 2, 0, 23, 59, 59),
@@ -53,155 +81,309 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final settings =
         ref.watch(settingsControllerProvider).valueOrNull ??
         const UserSettings();
-    final calendarService = const TaskCalendarService();
-    final selectedTasks = calendarService.tasksForDay(tasks, selectedDay)
-      ..sort((a, b) => a.dueDateTime.compareTo(b.dueDateTime));
-
+    final now = DateTime.now();
+    final first = now.subtract(const Duration(days: 365));
+    final last = now.add(const Duration(days: 365 * 3));
+    final classic = context.isClassicQDone;
+    final palette = AppColors.tokens(context);
+    // TableCalendar ships fixed grey weekday/weekend text, even in dark mode.
+    final dayInk = TextStyle(color: palette.foreground);
+    final mutedInk = TextStyle(color: palette.subdued);
+    final weekendInk = TextStyle(
+      color: Color.lerp(palette.subdued, palette.primary, .22),
+      fontWeight: FontWeight.w600,
+    );
+    final todayKey = now.year * 10000 + now.month * 100 + now.day;
+    if (!identical(tasks, _indexedSource) || _indexedDay != todayKey) {
+      _index = CalendarMarkIndex(tasks, now);
+      _indexedSource = tasks;
+      _indexedDay = todayKey;
+      _selectedKey = null;
+    }
+    final key = (
+      selectedDay.year * 10000 + selectedDay.month * 100 + selectedDay.day,
+      todayKey,
+    );
+    if (_selectedKey != key) {
+      _selected = const TaskCalendarService().tasksForDay(
+        tasks,
+        selectedDay,
+        now: now,
+      );
+      _selectedKey = key;
+    }
+    final selectedTasks = _selected;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: ListView(
-        controller: _scrollController,
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 140),
-        children: <Widget>[
-          _CalendarHeader(
-            onToday: () {
-              final now = DateTime.now();
-              ref.read(selectedCalendarDayProvider.notifier).state = DateTime(
-                now.year,
-                now.month,
-                now.day,
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          GlassPanel(
-            borderRadius: 30,
-            child: TableCalendar<Task>(
-              locale: 'ru_RU',
-              startingDayOfWeek: StartingDayOfWeek.monday,
-              availableGestures: AvailableGestures.horizontalSwipe,
-              focusedDay: _focusedMonth,
-              firstDay: DateTime.now().subtract(const Duration(days: 365)),
-              lastDay: DateTime.now().add(const Duration(days: 365 * 3)),
-              selectedDayPredicate: (day) => isSameDay(day, selectedDay),
-              eventLoader: (day) => _indicatorTasks(
-                calendarService.tasksForDay(tasks, day),
-                settings,
-              ),
-              onDaySelected: (selected, focused) {
-                setState(() => _focusedMonth = focused);
-                ref.read(selectedCalendarDayProvider.notifier).state = DateTime(
-                  selected.year,
-                  selected.month,
-                  selected.day,
-                );
-              },
-              onPageChanged: (focused) {
-                setState(() => _focusedMonth = focused);
-              },
-              headerStyle: HeaderStyle(
-                titleCentered: true,
-                formatButtonVisible: false,
-                titleTextFormatter: _calendarTitle,
-                leftChevronIcon: const Icon(Icons.chevron_left_rounded),
-                rightChevronIcon: const Icon(Icons.chevron_right_rounded),
-              ),
-              calendarStyle: CalendarStyle(
-                todayDecoration: BoxDecoration(
-                  color: AppColors.primaryFor(context).withValues(alpha: 0.22),
-                  shape: BoxShape.circle,
-                ),
-                selectedDecoration: BoxDecoration(
-                  gradient: AppColors.liquidGradientFor(context),
-                  shape: BoxShape.circle,
-                ),
-                markerDecoration: BoxDecoration(
-                  color: AppColors.primaryFor(context),
-                  shape: BoxShape.circle,
-                ),
-                outsideDaysVisible: false,
-              ),
-              calendarBuilders: CalendarBuilders<Task>(
-                markerBuilder: (context, day, events) {
-                  final markers = _calendarMarkers(events);
-                  if (markers.isEmpty) {
-                    return null;
-                  }
-                  return Positioned(
-                    bottom: 6,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: markers.map((marker) {
-                        return Container(
-                          width: 5,
-                          height: 5,
-                          margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: marker.type.colorFor(context),
+      body: QDoneRouteMasthead(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        header: _CalendarHeader(
+          onToday: () {
+            final today = DateUtils.dateOnly(DateTime.now());
+            _selectDay(today, today);
+          },
+        ),
+        body: (context, top) => CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(18, top + 8, 18, 0),
+              sliver: SliverList.list(
+                children: [
+                  GlassPanel(
+                    borderRadius: 30,
+                    child: TableCalendar<CalendarMark>(
+                      locale: 'ru_RU',
+                      startingDayOfWeek: StartingDayOfWeek.monday,
+                      availableGestures: AvailableGestures.horizontalSwipe,
+                      pageAnimationEnabled: !reduceMotion,
+                      // Chevron navigation requires a nonzero PageController duration.
+                      pageAnimationDuration: Duration(
+                        milliseconds: reduceMotion ? 1 : 300,
+                      ),
+                      formatAnimationDuration: Duration(
+                        milliseconds: reduceMotion ? 0 : 200,
+                      ),
+                      daysOfWeekHeight: textScaler
+                          .scale(16)
+                          .clamp(16, double.infinity),
+                      focusedDay: _focusedMonth,
+                      firstDay: first,
+                      lastDay: last,
+                      onCalendarCreated: (controller) => _months = controller,
+                      selectedDayPredicate: (day) =>
+                          isSameDay(day, selectedDay),
+                      eventLoader: (day) => _index!
+                          .marks(day)
+                          .where(
+                            (m) => switch (m) {
+                              CalendarMark.overdue =>
+                                settings.calendarShowOverdue,
+                              CalendarMark.completed =>
+                                settings.calendarShowCompleted,
+                              CalendarMark.recurring =>
+                                settings.calendarShowRecurring,
+                              CalendarMark.active => true,
+                            },
+                          )
+                          .toList(growable: false),
+                      onDaySelected: _selectDay,
+                      onPageChanged: (focused) {
+                        setState(() => _focusedMonth = focused);
+                      },
+                      headerStyle: HeaderStyle(
+                        leftChevronVisible: classic,
+                        rightChevronVisible: classic,
+                        titleCentered: true,
+                        formatButtonVisible: false,
+                        titleTextFormatter: _calendarTitle,
+                        leftChevronIcon: const Icon(Icons.chevron_left_rounded),
+                        rightChevronIcon: const Icon(
+                          Icons.chevron_right_rounded,
+                        ),
+                      ),
+                      daysOfWeekStyle: DaysOfWeekStyle(
+                        weekdayStyle: mutedInk,
+                        weekendStyle: weekendInk,
+                      ),
+                      calendarStyle: CalendarStyle(
+                        defaultTextStyle: dayInk,
+                        weekendTextStyle: weekendInk,
+                        outsideTextStyle: mutedInk,
+                        disabledTextStyle: TextStyle(
+                          color: Color.lerp(
+                            palette.surface,
+                            palette.subdued,
+                            .66,
                           ),
-                        );
-                      }).toList(),
+                        ),
+                        todayTextStyle: dayInk.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        selectedTextStyle: TextStyle(
+                          color: palette.accentForeground,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        todayDecoration: BoxDecoration(
+                          color: AppColors.primaryFor(
+                            context,
+                          ).withValues(alpha: 0.22),
+                          shape: BoxShape.circle,
+                        ),
+                        selectedDecoration: BoxDecoration(
+                          gradient: AppColors.liquidGradientFor(context),
+                          shape: BoxShape.circle,
+                        ),
+                        markerDecoration: BoxDecoration(
+                          color: AppColors.primaryFor(context),
+                          shape: BoxShape.circle,
+                        ),
+                        outsideDaysVisible: false,
+                      ),
+                      calendarBuilders: CalendarBuilders<CalendarMark>(
+                        headerTitleBuilder: classic
+                            ? null
+                            : (context, month) {
+                                final monthIndex =
+                                    month.year * 12 + month.month;
+                                return Row(
+                                  children: [
+                                    QDoneActionKey(
+                                      label: 'Предыдущий месяц',
+                                      icon: Icons.chevron_left_rounded,
+                                      iconOnly: true,
+                                      onPressed:
+                                          monthIndex <=
+                                              first.year * 12 + first.month
+                                          ? null
+                                          : () => _stepMonth(-1),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Semantics(
+                                        header: true,
+                                        child: Text(
+                                          _calendarTitle(month, 'ru_RU'),
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    QDoneActionKey(
+                                      label: 'Следующий месяц',
+                                      icon: Icons.chevron_right_rounded,
+                                      iconOnly: true,
+                                      onPressed:
+                                          monthIndex >=
+                                              last.year * 12 + last.month
+                                          ? null
+                                          : () => _stepMonth(1),
+                                    ),
+                                  ],
+                                );
+                              },
+                        markerBuilder: (context, day, events) {
+                          final markers = events;
+                          if (markers.isEmpty) {
+                            return null;
+                          }
+                          return Positioned(
+                            bottom: 6,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: markers.map((marker) {
+                                return Container(
+                                  width: 5,
+                                  height: 5,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: marker.colorFor(context),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  if (rangeState.isLoading)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                  const SizedBox(height: 16),
+                  _SelectedDayPanel(
+                    day: selectedDay,
+                    empty: selectedTasks.isEmpty,
+                    onAdd: () => TaskFormModal.show(
+                      context,
+                      ref,
+                      initialDate: selectedDay,
+                      initialTime: const TimeOfDay(hour: 9, minute: 0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                14,
+                18,
+                MediaQuery.paddingOf(context).bottom + 16,
+              ),
+              sliver: SliverList.builder(
+                itemCount: selectedTasks.length,
+                itemBuilder: (context, i) {
+                  final task = selectedTasks[i];
+                  return _CalendarTaskTile(
+                    task: task,
+                    onDone: () => task.isCompleted
+                        ? ref
+                              .read(tasksControllerProvider.notifier)
+                              .restore(task)
+                        : ref
+                              .read(tasksControllerProvider.notifier)
+                              .complete(task),
+                    onDelete: () =>
+                        ref.read(tasksControllerProvider.notifier).delete(task),
+                    onSnooze: () => ref
+                        .read(tasksControllerProvider.notifier)
+                        .snooze(task, const Duration(minutes: 15)),
+                    onEdit: () => TaskFormModal.show(
+                      context,
+                      ref,
+                      task: task,
+                      initialDate: selectedDay,
+                      initialTime: const TimeOfDay(hour: 9, minute: 0),
                     ),
                   );
                 },
               ),
             ),
-          ),
-          if (rangeState.isLoading)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
-          const SizedBox(height: 16),
-          _SelectedDayPanel(
-            day: selectedDay,
-            tasks: selectedTasks,
-            onAdd: () => TaskFormModal.show(
-              context,
-              ref,
-              initialDate: selectedDay,
-              initialTime: const TimeOfDay(hour: 9, minute: 0),
-            ),
-            onArchive: (task) =>
-                ref.read(tasksControllerProvider.notifier).archive(task),
-            onEdit: (task) => TaskFormModal.show(
-              context,
-              ref,
-              task: task,
-              initialDate: selectedDay,
-              initialTime: const TimeOfDay(hour: 9, minute: 0),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
 
-  List<_CalendarMarker> _calendarMarkers(List<Task> events) {
-    final buckets = <_CalendarMarkerType, List<Task>>{
-      _CalendarMarkerType.overdue: <Task>[],
-      _CalendarMarkerType.completed: <Task>[],
-      _CalendarMarkerType.active: <Task>[],
-      _CalendarMarkerType.recurring: <Task>[],
-    };
-    for (final task in events) {
-      buckets[_markerTypeFor(task)]!.add(task);
-    }
+// Classic keeps the rounded 0.5.12 control. Both presentations issue the
+// very same calendar actions; no duplicate query or eager task projection.
+class _CalendarButton extends StatelessWidget {
+  const _CalendarButton({
+    required this.onPressed,
+    required this.icon,
+    required this.label,
+    this.primary = false,
+  });
+  final VoidCallback onPressed;
+  final IconData icon;
+  final String label;
+  final bool primary;
 
-    final markers = <_CalendarMarker>[];
-    for (final type in _CalendarMarkerType.priorityOrder) {
-      final tasks = buckets[type]!;
-      if (tasks.isEmpty) {
-        continue;
-      }
-      markers.add(_CalendarMarker(type: type));
-      if (markers.length == 4) {
-        break;
-      }
-    }
-    return markers;
-  }
+  @override
+  Widget build(BuildContext context) => context.isClassicQDone
+      ? NeonActionButton(
+          onPressed: onPressed,
+          icon: Icon(icon),
+          label: Text(label),
+        )
+      : QDoneActionKey(
+          onPressed: onPressed,
+          icon: icon,
+          label: label,
+          primary: primary,
+        );
 }
 
 class _CalendarHeader extends StatelessWidget {
@@ -212,41 +394,53 @@ class _CalendarHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = QDoneLocalizations.of(context);
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            strings.text('calendar'),
-            style: Theme.of(
-              context,
-            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
-          ),
+    return _HeadingWithAction(
+      heading: QDoneSidebarTitle(
+        child: Text(
+          strings.text('calendar'),
+          style: Theme.of(
+            context,
+          ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
         ),
-        NeonActionButton(
-          onPressed: onToday,
-          icon: const Icon(Icons.today_rounded),
-          label: Text(strings.text('today')),
-        ),
-      ],
+      ),
+      action: _CalendarButton(
+        onPressed: onToday,
+        icon: Icons.today_rounded,
+        label: strings.text('today'),
+      ),
     );
   }
+}
+
+// Keep short headings and actions on one line when they fit. At large font
+// sizes, wrap the whole action instead of breaking Cyrillic words mid-label.
+class _HeadingWithAction extends StatelessWidget {
+  const _HeadingWithAction({required this.heading, required this.action});
+
+  final Widget heading;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => OverflowBar(
+    alignment: MainAxisAlignment.spaceBetween,
+    spacing: 16,
+    overflowSpacing: 12,
+    children: [
+      heading,
+      IntrinsicWidth(child: action),
+    ],
+  );
 }
 
 class _SelectedDayPanel extends StatelessWidget {
   const _SelectedDayPanel({
     required this.day,
-    required this.tasks,
+    required this.empty,
     required this.onAdd,
-    required this.onArchive,
-    required this.onEdit,
   });
-
   final DateTime day;
-  final List<Task> tasks;
+  final bool empty;
   final VoidCallback onAdd;
-  final ValueChanged<Task> onArchive;
-  final ValueChanged<Task> onEdit;
-
   @override
   Widget build(BuildContext context) {
     return GlassPanel(
@@ -254,35 +448,24 @@ class _SelectedDayPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  'День ${day.day.toString().padLeft(2, '0')}.${day.month.toString().padLeft(2, '0')}',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                ),
-              ),
-              NeonActionButton(
-                onPressed: onAdd,
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Добавить'),
-                attentionGlow: true,
-              ),
-            ],
+          _HeadingWithAction(
+            heading: Text(
+              'День ${day.day.toString().padLeft(2, '0')}.${day.month.toString().padLeft(2, '0')}',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            action: empty
+                ? const SizedBox.shrink()
+                : _CalendarButton(
+                    primary: true,
+                    onPressed: onAdd,
+                    icon: Icons.add_rounded,
+                    label: 'Добавить',
+                  ),
           ),
           const SizedBox(height: 12),
-          if (tasks.isEmpty)
-            _EmptyDay(onAdd: onAdd)
-          else
-            ...tasks.map(
-              (task) => _CalendarTaskTile(
-                task: task,
-                onArchive: () => onArchive(task),
-                onEdit: () => onEdit(task),
-              ),
-            ),
+          if (empty) _EmptyDay(onAdd: onAdd),
         ],
       ),
     );
@@ -305,11 +488,12 @@ class _EmptyDay extends StatelessWidget {
             context,
           ).textTheme.bodyMedium?.copyWith(color: AppColors.subdued(context)),
         ),
-        const SizedBox(height: 10),
-        NeonActionButton(
+        const SizedBox(height: 16),
+        _CalendarButton(
+          primary: true,
           onPressed: onAdd,
-          icon: const Icon(Icons.add_task_rounded),
-          label: const Text('Запланировать задачу'),
+          icon: Icons.add_task_rounded,
+          label: 'Запланировать задачу',
         ),
       ],
     );
@@ -319,12 +503,16 @@ class _EmptyDay extends StatelessWidget {
 class _CalendarTaskTile extends StatelessWidget {
   const _CalendarTaskTile({
     required this.task,
-    required this.onArchive,
+    required this.onDone,
+    required this.onDelete,
+    required this.onSnooze,
     required this.onEdit,
   });
 
   final Task task;
-  final VoidCallback onArchive;
+  final VoidCallback onDone;
+  final VoidCallback onDelete;
+  final VoidCallback onSnooze;
   final VoidCallback onEdit;
 
   @override
@@ -333,10 +521,15 @@ class _CalendarTaskTile extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
+      decoration: QDoneShape.surface(
+        context,
+        BoxDecoration(
+          color: color.withValues(alpha: 0.09),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.22)),
+        ),
+        radius: 20,
+        cut: 24,
       ),
       child: Column(
         children: <Widget>[
@@ -367,25 +560,36 @@ class _CalendarTaskTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 10,
+            runSpacing: 8,
             children: <Widget>[
-              NeonIconButton(
-                tooltip: 'Изменить',
-                onPressed: () => _tapTask(onEdit),
-                icon: const Icon(Icons.edit_rounded),
-                size: 38,
-                radius: 16,
+              _CalendarGlyph(
+                tooltip: task.isCompleted ? 'Отменить выполнение' : 'Выполнено',
+                onPressed: () => _tapTask(onDone),
+                icon: task.isCompleted
+                    ? Icons.undo_rounded
+                    : Icons.done_rounded,
               ),
-              const SizedBox(width: 8),
-              NeonIconButton(
-                tooltip: 'В архив',
-                onPressed: task.isArchived ? null : () => _tapTask(onArchive),
-                icon: const Icon(Icons.archive_outlined),
-                style: NeonControlStyle.danger,
-                size: 38,
-                radius: 16,
-              ),
+              if (!task.isCompletedOccurrenceProjection) ...[
+                _CalendarGlyph(
+                  tooltip: 'Отложить на 15 минут',
+                  onPressed: () => _tapTask(onSnooze),
+                  icon: Icons.snooze_rounded,
+                ),
+                _CalendarGlyph(
+                  tooltip: 'Изменить',
+                  onPressed: () => _tapTask(onEdit),
+                  icon: Icons.edit_rounded,
+                ),
+                _CalendarGlyph(
+                  tooltip: 'Удалить',
+                  onPressed: () => _tapTask(onDelete),
+                  icon: Icons.delete_outline_rounded,
+                  danger: true,
+                ),
+              ],
             ],
           ),
         ],
@@ -393,17 +597,17 @@ class _CalendarTaskTile extends StatelessWidget {
     );
   }
 
-  Future<void> _tapTask(VoidCallback action) async {
-    await TaskHaptics.tap();
+  void _tapTask(VoidCallback action) {
+    // Animate/toggle immediately; do not await an OEM vibration service.
+    TaskHaptics.tap();
     action();
   }
 
   IconData _iconFor(Task task) {
-    final status = task.effectiveStatus().status;
-    if (status == TaskStatus.completed) {
+    if (task.status == TaskStatus.completed) {
       return Icons.done_all_rounded;
     }
-    if (status == TaskStatus.overdue) {
+    if (task.status == TaskStatus.overdue) {
       return Icons.warning_rounded;
     }
     if (task.recurrenceRule.isEnabled) {
@@ -413,11 +617,10 @@ class _CalendarTaskTile extends StatelessWidget {
   }
 
   Color _colorFor(BuildContext context, Task task) {
-    final status = task.effectiveStatus().status;
-    if (status == TaskStatus.completed) {
+    if (task.status == TaskStatus.completed) {
       return AppColors.successFor(context);
     }
-    if (status == TaskStatus.overdue) {
+    if (task.status == TaskStatus.overdue) {
       return AppColors.warningFor(context);
     }
     if (task.recurrenceRule.isEnabled) {
@@ -427,61 +630,44 @@ class _CalendarTaskTile extends StatelessWidget {
   }
 }
 
-List<Task> _indicatorTasks(List<Task> tasks, UserSettings settings) {
-  return tasks.where((task) {
-    final status = task.effectiveStatus().status;
-    if (status == TaskStatus.completed) {
-      return settings.calendarShowCompleted;
-    }
-    if (status == TaskStatus.overdue) {
-      return settings.calendarShowOverdue;
-    }
-    if (task.recurrenceRule.isEnabled) {
-      return settings.calendarShowRecurring;
-    }
-    return true;
-  }).toList();
+class _CalendarGlyph extends StatelessWidget {
+  const _CalendarGlyph({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+    this.danger = false,
+  });
+  final String tooltip;
+  final VoidCallback onPressed;
+  final IconData icon;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) => context.isClassicQDone
+      ? NeonIconButton(
+          tooltip: tooltip,
+          icon: Icon(icon),
+          onPressed: onPressed,
+          style: danger ? NeonControlStyle.danger : NeonControlStyle.secondary,
+          size: 48,
+          radius: 16,
+        )
+      : QDoneActionKey(
+          label: tooltip,
+          icon: icon,
+          onPressed: onPressed,
+          iconOnly: true,
+          danger: danger,
+        );
 }
 
-_CalendarMarkerType _markerTypeFor(Task task) {
-  final status = task.effectiveStatus().status;
-  if (status == TaskStatus.overdue) {
-    return _CalendarMarkerType.overdue;
-  }
-  if (status == TaskStatus.completed) {
-    return _CalendarMarkerType.completed;
-  }
-  if (task.recurrenceRule.isEnabled) {
-    return _CalendarMarkerType.recurring;
-  }
-  return _CalendarMarkerType.active;
-}
-
-enum _CalendarMarkerType {
-  overdue,
-  completed,
-  active,
-  recurring;
-
-  static const priorityOrder = <_CalendarMarkerType>[
-    _CalendarMarkerType.overdue,
-    _CalendarMarkerType.active,
-    _CalendarMarkerType.completed,
-    _CalendarMarkerType.recurring,
-  ];
-
+extension on CalendarMark {
   Color colorFor(BuildContext context) => switch (this) {
-    _CalendarMarkerType.overdue => AppColors.warningFor(context),
-    _CalendarMarkerType.completed => AppColors.successFor(context),
-    _CalendarMarkerType.active => AppColors.primaryFor(context),
-    _CalendarMarkerType.recurring => AppColors.secondaryFor(context),
+    CalendarMark.overdue => AppColors.warningFor(context),
+    CalendarMark.completed => AppColors.successFor(context),
+    CalendarMark.active => AppColors.primaryFor(context),
+    CalendarMark.recurring => AppColors.secondaryFor(context),
   };
-}
-
-class _CalendarMarker {
-  const _CalendarMarker({required this.type});
-
-  final _CalendarMarkerType type;
 }
 
 String _calendarTitle(DateTime date, dynamic locale) {

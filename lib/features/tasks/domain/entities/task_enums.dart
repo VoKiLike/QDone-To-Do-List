@@ -61,6 +61,8 @@ enum RecurrenceIntervalUnit {
   weeks,
   months;
 
+  bool get isElapsed => this == minutes || this == hours;
+
   String get label => switch (this) {
     RecurrenceIntervalUnit.minutes => 'мин.',
     RecurrenceIntervalUnit.hours => 'ч.',

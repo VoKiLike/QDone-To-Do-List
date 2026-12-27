@@ -1,0 +1,55 @@
+# QDone: точка входа для разработчиков и ИИ-агентов
+
+Этот файл служит навигацией, а не заменой исходного кода. Перед правкой проверьте реальный HEAD, откройте указанный символ и найдите его тесты. После своей работы обновите затронутую строку и статус проверки. Интегратор обновляет общую карту и собирает отдельные заметки субагентов.
+
+## Контекст и канонические источники
+
+- Продукт: Android-first, Flutter/Dart, Drift/SQLite; Kotlin для системных функций, RemoteViews, уведомлений и локального движка KEEPER Lite. Одна база для классического и нового интерфейсов.
+- **Стабильный выпуск:** QDone `1.0.0`, пакет `com.volkoweb.qdone`, `versionCode` `63` (Universal) / `2063` (ARM64 split), production-сертификат SHA-256 `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631`. Ветка `release/1.0.0` влита в `main`, аннотированный тег `v1.0.0`.
+- **Архив прежнего main:** ветка `archive/qdone-0.5.12` и тег `v0.5.12` на `7a7f7881b4f11cda9a896bb55f84300a5bda84c8` (0.5.12+62).
+- **Preview-ветка:** `preview/qdone-0.6` сохранена отдельно для будущей разработки; её пакет `com.volkoweb.qdone.preview.v3` и подпись не являются production-сборкой QDone 1.0.0.
+- **Обновление поверх 0.5.12/Preview невозможно:** новый production-ключ 1.0.0 имеет другой сертификат. Перенос данных — только экспортом/импортом JSON, см. [PHONE_0_5_12_TRANSFER_RU.md](docs/PHONE_0_5_12_TRANSFER_RU.md).
+- [Архитектура](docs/ARCHITECTURE_RU.md), [дизайн](docs/DESIGN_SYSTEM_RU.md), [сборка и выпуск](docs/BUILD_RELEASE_RU.md), [приёмка](docs/RELEASE_READINESS_RU.md), [KEEPER Lite](docs/KEEPER_LITE_RU.md), [индекс документации](docs/README.md).
+
+## Карта точек входа
+
+| Область | Основные файлы и символы | Инварианты, проверка |
+|---|---|---|
+| Запуск / жизненный цикл | `lib/main.dart`, `lib/app/qdone_app.dart`, `lib/app/app_providers.dart`, `lib/app/day_rollover.dart` | Восстановление настроек, полночь, внешние действия. Разрешения не должны задерживать запуск базы. |
+| Навигация | `lib/app/app_router.dart`, `lib/shared/components/qdone_shell.dart`, `qdone_sidebar.dart`, `qdone_destinations.dart` | Четыре ветви, состояние сохраняется, deep links имеют приоритет. Форма/ритм Wave из main, другие панели не регрессируют. |
+| Стекло / стиль | `lib/core/widgets/qdone_feathered_glass.dart`, `qdone_route_masthead.dart`, `qdone_tap_feedback.dart`, `lib/core/theme/qdone_shape.dart` | Один ограниченный blur, плавный край, доступность, мягкий срез по CTA. |
+| Задачи | `lib/features/tasks/presentation/pages/tasks_page.dart`, `widgets/task_card.dart`, `widgets/task_form_modal.dart`, `widgets/task_form_sheet.dart`, `controllers/tasks_controller.dart` | Дата/время/категория/приоритет/повтор, подзадачи и второй сигнал; showTaskTimePicker сохраняет циферблат и заменяет старые цифры при входе в цифровое поле. Просрочка только после следующей местной полуночи. |
+| День / повторы | `lib/features/tasks/domain/services/recurrence_service.dart`, `task_calendar_service.dart`, `task_mutation_service.dart`, `presentation/widgets/daily_pulse_card.dart` | Запись факта выполнения слота, сверхплан и отмена; таймер уведомления не завершает задачу. |
+| Хранение / импорт | `lib/features/tasks/data/database/qdone_database.dart`, `data/repositories/local_task_repository.dart`, `lib/features/settings/domain/qdone_backup.dart` | JSON v4, SQLite v2; старый 0.5.12 JSON проверяется до замены, не терять подзадачи. |
+| Напоминания | `lib/core/notifications/notification_scheduler.dart`, `notification_service.dart`, `notification_background_worker.dart`, `reminder_permission_gate.dart`, `QDoneScheduleRepairReceiver.kt` | Разрешение показа и точный будильник независимо. Ночная доставка проверяется до открытия QDone, на телефоне. |
+| Android-идентичность | `android/app/src/main/AndroidManifest.xml`, `MainActivity.kt`, `QDoneLauncherIcon.kt`, `RecentsIdentity.kt` | Рабочий стол, Recents, уведомление — отдельные поверхности ОС. Виджет и нормальный запуск должны читать один выбор. Не обещать управление кэшем OEM. |
+| Виджет | `lib/features/home_widget/data/`, `presentation/`, `QDoneWidgetProvider.kt`, `QDoneWidgetRowsService.kt`, `WidgetInk.kt`, `WidgetRowActionActivity.kt` | Единственная БД, стабильные ID, прокручиваемый план, Фокус, прозрачность, контраст, обратная связь. |
+| Настройки / заставка | `lib/features/settings/domain/user_settings.dart`, `presentation/pages/`, `lib/features/startup/` | Настройки устойчивы к перезапуску; изображение/кадр/фраза локально. |
+| Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
+| Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
+| KEEPER Lite | `lib/features/assistant/domain/keeper_calendar.dart`, `keeper_russian_temporal.dart`, `keeper_explicit_step_edit.dart`, `keeper_explicit_note.dart`, `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `android/app/src/keeperOn/java/**`, `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/AssistantProfileHost.kt` | Офлайн-разбор текста, не универсальная LLM. В APK входят ONNX Runtime и канал `qdone/keeper_lite_09`, но не веса. `KeeperPack` принимает подписанные `QKEEPER-SIGNED-1` (проверен 0.16) и точные старые комплекты 0.9/0.11; `KeeperInstall` — staging/откат. Запись только через явный тап по актуальной проверенной карточке или форме; текст «да» не сохраняет. Не публиковать веса, ключи и корпус. |
+| Сборка / выпуск | `tooling/build_release_1.0.0.ps1`, `docs/android-qa/verify-release-1.0.0.ps1`, `docs/android-qa/inspect-apk.py`, `android/app/build.gradle.kts`, `pubspec.yaml` | `QDONE_RELEASE_*` обязательны для production; KEEPER Lite включается `--android-project-arg=qdoneKeeperLite=true`; Preview-флаги запрещены; release без INTERNET; метка `QDone`; веса и ключи не в APK. |
+
+Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/` (кроме `Keeper*` в `src/keeperOn`); файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
+
+## Состояние проверки 27.12.2026
+
+Проверка выполнена на ветке `release/1.0.0` (база Preview 13 `9d184ad`; итоговый коммит и тег `v1.0.0` — в Git):
+
+- `flutter analyze` — без замечаний; `flutter test` — 371 passed, 1 skipped (`All tests passed`).
+- Android release unit tests: `.\gradlew.bat :app:testReleaseUnitTest -PqdoneKeeperLite=true` — 26/26, 0 failures.
+- KEEPER host-проверка: подписанный пакет `0.16` распакован и проверен; обновление 0.9 → 0.16, восстановление после сбоя, откат, очистка `previous` прошли; повреждённый пакет отклонён; версия приложения в проверке модели не участвует.
+- APK: `QDone-1.0.0-universal.apk` (122 284 662 байт, код `63`) и `QDone-1.0.0-arm64-v8a.apk` (43 547 101 байт, код `2063`); `com.volkoweb.qdone`, `1.0.0`, метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`; `INTERNET` отсутствует; ONNX Runtime и канал KEEPER присутствуют; веса, `.qkeeper` и приватные ключи не включены; подпись `CN=QDone Release, O=QBiX, C=RU`, SHA-256 `48932ef2…019631`. SHA-256 APK — в `dist/qdone-1.0.0/SHA256SUMS.txt` и [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md).
+- **Не проверялось на реальном Android:** в среде не было подключённого устройства и эмулятора. Установка APK, перенос из 0.5.12, уведомления после длительной блокировки, синхронизация виджета и импорт/откат `.qkeeper` через системный выбор файла остаются ручной приёмкой. Не выдавать host-тесты за проверку устройства.
+
+## Приёмка
+
+- `flutter analyze`, `flutter test`, Android unit tests и проверочные скрипты в `docs/android-qa/`; для KEEPER — host-пробы и тесты пакетов.
+- Физическое устройство: Huawei Pura 70 / P30 Pro и другой Android; чистая установка 1.0.0, перенос из 0.5.12 через экспорт/импорт, ночной режим, повтор, второй сигнал, удаление из Recents, перезапуск телефона; на виджете сравнить время от тапа до DB/перерисовки до открытия приложения.
+- 74 задачи, все палитры, 0/62/100% прозрачности, большой шрифт, Reduce Motion, живой фон и стекло; частота кадров только по измерению.
+- Кипер: установка подписанного `.qkeeper` 0.16 через системный выбор файла, русский текст с правками и отрицаниями, без сети, несколько задач; текстовое подтверждение не записывает задачу; проверка и сохранение одной карточки; откат на прежний комплект.
+- Перед публикацией на устройства пользователей пройти [чек-лист приёмки](docs/RELEASE_READINESS_RU.md) и зафиксировать commit/тег, сертификат и модель устройств.
+
+## История разработки
+
+Устаревшие инструкции Preview-итераций (Preview 3–13) удалены из актуального дерева документации и доступны в истории Git. Действующие контракты и ограничения KEEPER сведены в [KEEPER_LITE_RU.md](docs/KEEPER_LITE_RU.md); сборка и проверка 1.0.0 — в [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md). Хронология изменений — [CHANGELOG.md](CHANGELOG.md).
