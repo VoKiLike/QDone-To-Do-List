@@ -30,6 +30,7 @@ class TaskFormModal {
     String? initialDescription,
     List<TaskSubtask> initialSubtasks = const [],
     VoidCallback? onSaved,
+    bool Function()? canSubmit,
     DateTime? initialDate,
     TimeOfDay? initialTime,
     Map<TaskFormField, String> initialAttention = const {},
@@ -61,6 +62,11 @@ class TaskFormModal {
           defaultReminderMinutes: settings.defaultReminderMinutes,
           notificationsEnabled: settings.notificationsEnabled,
           onSubmit: (value) async {
+            // The editor can outlive its originating chat or permission prompt.
+            // Revalidate immediately before the repository transaction.
+            if (canSubmit?.call() == false) {
+              throw StateError('Черновик больше не актуален.');
+            }
             final controller = ref.read(tasksControllerProvider.notifier);
             if (task == null) {
               await controller.addTask(

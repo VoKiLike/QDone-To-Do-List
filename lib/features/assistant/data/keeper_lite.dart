@@ -85,9 +85,20 @@ class KeeperLiteModel implements LocalConversationModel {
     required DateTime localNow,
     required ChatStopToken stop,
   }) async {
-    final last = history.isEmpty ? null : history.last;
+    // A stopped/failed inference produced no proposal: it must neither
+    // shadow the last card nor revive an older saved/discarded task.
+    ChatTurn? last;
+    for (final turn in history.reversed) {
+      if (turn.kind == ChatTurnKind.failed ||
+          turn.kind == ChatTurnKind.stopped) {
+        continue;
+      }
+      last = turn;
+      break;
+    }
     final active =
-        last?.saved == false &&
+        last?.kind == ChatTurnKind.reply &&
+            last?.saved == false &&
             last?.discarded == false &&
             last?.draft?.keeper != null
         ? last?.draft
@@ -138,20 +149,27 @@ class KeeperLiteModel implements LocalConversationModel {
     DateTime? localNow,
   }) {
     final intent = result['intent'];
-    TaskSuggestion? revisited({required bool locked}) => active == null
-        ? null
-        : TaskSuggestion(
-            title: active.title,
-            notes: active.notes,
-            localDue: active.localDue,
-            checklist: active.checklist,
-            keeper: active.keeper!.next(
-              source: locked ? input : null,
-              locked: locked || active.keeper!.locked,
-            ),
-          );
+    // Rejected corrections create a current revision of the *unchanged*
+    // proposal, never a partial save. An explicit hold/cancel is different:
+    // neither another unknown utterance nor typed «да» releases that hold.
+    TaskSuggestion? revisited({bool rejected = false, bool pause = false}) {
+      if (active == null) return null;
+      final prior = active.keeper!;
+      return TaskSuggestion(
+        title: active.title,
+        notes: active.notes,
+        localDue: active.localDue,
+        checklist: active.checklist,
+        keeper: prior.next(
+          locked: pause || rejected || prior.locked,
+          unappliedEdit:
+              !pause && !prior.paused && (rejected || prior.unappliedEdit),
+        ),
+      );
+    }
+
     LocalReply lockedReply(String message) =>
-        LocalReply(text: message, draft: revisited(locked: true));
+        LocalReply(text: message, draft: revisited(rejected: true));
     KeeperExplicitNote? note;
     try {
       note = KeeperExplicitNote.parse(input);
@@ -163,13 +181,14 @@ class KeeperLiteModel implements LocalConversationModel {
       r'(?<![а-яё])(?:не сохраняй|не надо сохранять|пока не|не подтверждаю|не (?:трогай(?:те)?|меняй(?:те)?|изменяй(?:те)?|добавляй(?:те)?|удаляй(?:те)?|убирай(?:те)?|заменяй(?:те)?|записывай(?:те)?)|ничего не (?:делай|меняй|добавляй|удаляй|записывай)|оставь(?:те)? (?:вс[её] )?как есть|не (?:надо|нужно) (?:менять|добавлять|удалять|убирать|заменять|записывать|сохранять))(?![а-яё])',
       caseSensitive: false,
     ).hasMatch(noteMasked)) {
-      return lockedReply(
-        'Сохранение на паузе. Прежняя версия больше не подтверждается. Для продолжения сформулируйте задачу заново или отбросьте эту карточку.',
+      return LocalReply(
+        text: 'Сохранение на паузе. Ничего не добавлено в план.',
+        draft: revisited(pause: true),
       );
     }
     if (active != null &&
         active.keeper?.needsTitle == true &&
-        !active.keeper!.locked &&
+        !active.keeper!.paused &&
         !KeeperExplicitStepEdit.looksLike(input) &&
         note == null) {
       final supplied = _titleResponse(input, intent);
@@ -190,7 +209,7 @@ class KeeperLiteModel implements LocalConversationModel {
       if (intent == 'OTHER') {
         return LocalReply(
           text: 'Укажите только название, например: «Название: Утренний план».',
-          draft: revisited(locked: false),
+          draft: revisited(),
         );
       }
     }
@@ -198,7 +217,7 @@ class KeeperLiteModel implements LocalConversationModel {
       return LocalReply(
         text:
             'Я Кип, полное имя Кипер. Я работаю на телефоне: выделяю из фразы задачу, даты и подзадачи. В план задача попадёт только после того, как вы нажмёте «Сохранить».',
-        draft: revisited(locked: intent == 'CANCEL'),
+        draft: revisited(pause: intent == 'CANCEL'),
       );
     }
     if (intent == 'CONFIRM' || intent == 'CANCEL') {
@@ -206,13 +225,11 @@ class KeeperLiteModel implements LocalConversationModel {
         text: active == null
             ? 'Нет актуального черновика для этого действия.'
             : 'Сообщение не меняет план. Чтобы продолжить, выберите действие на актуальной карточке.',
-        draft: revisited(locked: intent == 'CANCEL'),
+        draft: revisited(pause: intent == 'CANCEL'),
       );
     }
     if (intent != 'CREATE' && intent != 'UPDATE') {
-      return lockedReply(
-        'Не удалось однозначно определить действие. Опишите итоговую задачу целиком.',
-      );
+      return lockedReply('Не разобрал сообщение. Уточните, что нужно сделать.');
     }
     if (intent == 'UPDATE' && active == null) {
       return LocalReply(
@@ -221,9 +238,7 @@ class KeeperLiteModel implements LocalConversationModel {
       );
     }
     if (result['decision'] != (intent == 'UPDATE' ? 'CORRECT' : 'CREATE')) {
-      return lockedReply(
-        'Намерение не вполне ясно. Напишите итоговую задачу целиком: я не изменил план.',
-      );
+      return lockedReply('Не понял, какое изменение внести. План не изменён.');
     }
     final fields = <String, List<String>>{};
     final update = intent == 'UPDATE';
@@ -260,7 +275,7 @@ class KeeperLiteModel implements LocalConversationModel {
       }
       if (!update ||
           active?.keeper == null ||
-          active!.keeper!.locked ||
+          active!.keeper!.paused ||
           (result['authorization'] != null &&
               result['authorization'] != 'NONE')) {
         return lockedReply('Уточните действие с текущим черновиком.');
@@ -403,10 +418,10 @@ class KeeperLiteModel implements LocalConversationModel {
             note == null &&
             fields.keys.every((k) => k.startsWith('OLD_')))) {
       return lockedReply(
-        'Вижу неоднозначную поправку. Уточните итоговые значения в одной новой записи; прежняя карточка больше не активна.',
+        'Поправка неоднозначна. Укажите одно итоговое значение.',
       );
     }
-    if (update && active!.keeper!.locked) {
+    if (update && active!.keeper!.paused) {
       return lockedReply(
         'Карточка на паузе. Сформулируйте новую задачу целиком.',
       );
@@ -496,17 +511,7 @@ class KeeperLiteModel implements LocalConversationModel {
     if (update &&
         ((schedule.attemptedDate && dk == null) ||
             (schedule.attemptedTime && tk == null))) {
-      return LocalReply(
-        text:
-            'Не удалось однозначно определить дату или время. Уточните задачу новой записью; прежняя карточка сохранена для просмотра и недоступна для подтверждения.',
-        draft: TaskSuggestion(
-          title: active!.title,
-          notes: active.notes,
-          localDue: active.localDue,
-          checklist: active.checklist,
-          keeper: active.keeper!.next(locked: true),
-        ),
-      );
+      return lockedReply('Не удалось однозначно определить дату или время.');
     }
     if (!update &&
         schedule.date != null &&

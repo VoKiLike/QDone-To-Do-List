@@ -19,9 +19,10 @@ class KeeperCardActions {
   static Future<bool> edit(
     BuildContext context,
     WidgetRef ref,
-    TaskSuggestion d,
-  ) async {
-    if (d.keeper?.locked == true) return false;
+    TaskSuggestion d, {
+    bool Function()? isCurrent,
+  }) async {
+    if (d.keeper?.paused == true || isCurrent?.call() == false) return false;
     final p = d.keeper == null ? null : KeeperReview.fromFields(d.keeper!);
     var saved = false;
     await TaskFormModal.show(
@@ -39,6 +40,7 @@ class KeeperCardActions {
           : p.time,
       initialAttention: p?.remaining ?? const {},
       initialSubtasks: _steps(d),
+      canSubmit: isCurrent,
       onSaved: () => saved = true,
     );
     return saved;
@@ -53,10 +55,11 @@ class KeeperCardActions {
     required bool Function() isCurrent,
   }) async {
     if (!isCurrent()) return false;
-    if (d.keeper == null) return edit(context, ref, d);
-    if (d.keeper!.locked) return false;
+    if (d.keeper == null) return edit(context, ref, d, isCurrent: isCurrent);
+    if (d.keeper!.paused) return false;
     final p = KeeperReview.fromFields(d.keeper!);
-    if (!p.canQuickSave(DateTime.now())) return edit(context, ref, d);
+    if (!p.canQuickSave(DateTime.now()))
+      return edit(context, ref, d, isCurrent: isCurrent);
     final due = p.due!, repeat = p.repeat ?? RecurrenceType.none;
     final minutes =
         p.minutes ??
@@ -74,7 +77,8 @@ class KeeperCardActions {
         ? await ref.read(reminderPermissionGateProvider).check()
         : null;
     if (!context.mounted || !isCurrent()) return false;
-    if (!due.isAfter(DateTime.now())) return edit(context, ref, d);
+    if (!due.isAfter(DateTime.now()))
+      return edit(context, ref, d, isCurrent: isCurrent);
     await ref
         .read(tasksControllerProvider.notifier)
         .addTask(

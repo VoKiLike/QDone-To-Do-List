@@ -73,7 +73,8 @@ class LocalAssistantPage extends ConsumerWidget {
         settings,
         isCurrent: isCurrent,
       ),
-      onEditKeeper: (draft) => KeeperCardActions.edit(context, ref, draft),
+      onEditKeeper: (draft, isCurrent) =>
+          KeeperCardActions.edit(context, ref, draft, isCurrent: isCurrent),
       defaultReminderMinutes: settings.notificationsEnabled
           ? settings.defaultReminderMinutes
           : -1,
@@ -109,7 +110,8 @@ class AssistantWorkspace extends StatefulWidget {
   final Future<bool> Function(TaskSuggestion draft) onReview;
   final Future<bool> Function(TaskSuggestion draft, bool Function() isCurrent)?
   onSaveKeeper;
-  final Future<bool> Function(TaskSuggestion draft)? onEditKeeper;
+  final Future<bool> Function(TaskSuggestion draft, bool Function() isCurrent)?
+  onEditKeeper;
   final int defaultReminderMinutes;
   final KeeperMotionStyle motionStyle;
   final DateTime Function() clock;
@@ -354,34 +356,32 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         turn.draft == null ||
         _pending != null ||
         (turn.draft!.keeper != null &&
-            (!_thread.isCurrent(turn) || turn.draft!.keeper!.locked))) {
+            (!_thread.isCurrent(turn) || turn.draft!.keeper!.paused))) {
       return;
     }
     final id = _thread.id;
+    bool isCurrent() =>
+        mounted &&
+        _reviewing &&
+        _thread.id == id &&
+        _thread.isCurrent(turn) &&
+        _pending == null;
     setState(() => _reviewing = true);
     try {
       final TaskSuggestion? draft;
       bool saved = false;
       if (edit && turn.draft!.keeper != null && widget.onEditKeeper != null) {
         draft = null;
-        saved = await widget.onEditKeeper!(turn.draft!);
+        saved = await widget.onEditKeeper!(turn.draft!, isCurrent);
       } else if (edit) {
         draft = await editChatDraft(context, turn.draft!);
       } else {
         draft = null;
         saved = turn.draft!.keeper != null && widget.onSaveKeeper != null
-            ? await widget.onSaveKeeper!(
-                turn.draft!,
-                () =>
-                    mounted &&
-                    _reviewing &&
-                    _thread.id == id &&
-                    _thread.isCurrent(turn) &&
-                    _pending == null,
-              )
+            ? await widget.onSaveKeeper!(turn.draft!, isCurrent)
             : await widget.onReview(turn.draft!);
       }
-      if (!mounted || id != _thread.id || (draft == null && !saved)) return;
+      if (!isCurrent() || (draft == null && !saved)) return;
       setState(
         () => _thread = _thread.replace(
           turn.update(kind: ChatTurnKind.reply, draft: draft, saved: saved),
@@ -398,6 +398,39 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     } finally {
       if (mounted) setState(() => _reviewing = false);
     }
+  }
+
+  // Legacy snapshots did not distinguish rejection from intentional pause.
+  // Never unlock those automatically; this tap only restores editing and
+  // creates a new revision. A separate save gesture is still required.
+  void _resumeDraft(ChatTurn turn) {
+    final d = turn.draft;
+    if (d == null ||
+        d.keeper?.paused != true ||
+        turn.saved ||
+        turn.discarded ||
+        _reviewing ||
+        _pending != null ||
+        !_thread.isCurrent(turn))
+      return;
+    final restored = TaskSuggestion(
+      title: d.title,
+      notes: d.notes,
+      localDue: d.localDue,
+      checklist: d.checklist,
+      keeper: d.keeper!.next(),
+    );
+    setState(
+      () => _thread = _thread.replace(
+        turn.update(
+          kind: ChatTurnKind.reply,
+          draft: restored,
+          answer:
+              'Черновик снова доступен для редактирования. В план ничего не записано.',
+        ),
+      ),
+    );
+    unawaited(_record(_store.save(_thread)));
   }
 
   Future<bool> _confirmDelete(String title) async =>
@@ -623,12 +656,16 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                                       );
                                       unawaited(_record(_store.save(_thread)));
                                     },
+                              onResume:
+                                  enabled && turn.draft?.keeper?.paused == true
+                                  ? () => _resumeDraft(turn)
+                                  : null,
                               onEdit:
-                                  !enabled || turn.draft?.keeper?.locked == true
+                                  !enabled || turn.draft?.keeper?.paused == true
                                   ? null
                                   : () => _changeDraft(turn, edit: true),
                               onReview:
-                                  !enabled || turn.draft?.keeper?.locked == true
+                                  !enabled || turn.draft?.keeper?.paused == true
                                   ? null
                                   : () => _changeDraft(turn, edit: false),
                               onRestore: !enabled || _typed

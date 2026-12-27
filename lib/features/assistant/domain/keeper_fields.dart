@@ -9,6 +9,7 @@ class KeeperFields {
     String? id,
     this.revision = 1,
     this.locked = false,
+    this.unappliedEdit = false,
     this.needsTitle = false,
     this.dateKey,
     this.timeKey,
@@ -28,6 +29,11 @@ class KeeperFields {
   final String id;
   final int revision;
   final bool locked, needsTitle;
+
+  /// The latest attempted edit was not applied; all fields on this snapshot
+  /// are the previous proposal. Only an explicit tap may save these values.
+  final bool unappliedEdit;
+  bool get paused => locked && !unappliedEdit;
   final String source;
   final String? dateKey, timeKey;
   // Application-local note provenance, not model labels; absent in legacy drafts.
@@ -56,6 +62,7 @@ class KeeperFields {
     String? source,
     Map<String, String>? values,
     bool locked = false,
+    bool unappliedEdit = false,
     bool? needsTitle,
     bool replaceSchedule = false,
     String? dateKey,
@@ -68,6 +75,7 @@ class KeeperFields {
     source: source ?? this.source,
     values: values ?? this.values,
     locked: locked,
+    unappliedEdit: locked && unappliedEdit,
     needsTitle: needsTitle ?? this.needsTitle,
     dateKey: replaceSchedule ? dateKey : this.dateKey,
     timeKey: replaceSchedule ? timeKey : this.timeKey,
@@ -94,6 +102,7 @@ class KeeperFields {
     'id': id,
     'revision': revision,
     'locked': locked,
+    if (locked && unappliedEdit) 'unappliedEdit': true,
     if (needsTitle) 'needsTitle': true,
   };
   factory KeeperFields.fromJson(Map<String, dynamic> json) => KeeperFields(
@@ -105,6 +114,7 @@ class KeeperFields {
     id: json['id'] as String?,
     revision: json['revision'] as int? ?? 1,
     locked: json['locked'] as bool? ?? false,
+    unappliedEdit: json['locked'] == true && json['unappliedEdit'] == true,
     needsTitle: json['needsTitle'] as bool? ?? false,
     values: Map<String, String>.from(json['values'] as Map),
   );

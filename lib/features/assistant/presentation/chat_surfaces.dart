@@ -136,6 +136,7 @@ class ChatTurnTile extends StatelessWidget {
     required this.onReview,
     required this.onRestore,
     this.onDiscard,
+    this.onResume,
     required this.latest,
     this.current = true,
     this.motionStyle = KeeperMotionStyle.qbix,
@@ -143,7 +144,7 @@ class ChatTurnTile extends StatelessWidget {
     this.now,
   });
   final ChatTurn turn;
-  final VoidCallback? onEdit, onReview, onRestore, onDiscard;
+  final VoidCallback? onEdit, onReview, onRestore, onDiscard, onResume;
   final bool latest, current;
   final KeeperMotionStyle motionStyle;
   final int defaultReminderMinutes;
@@ -411,6 +412,10 @@ class ChatTurnTile extends StatelessWidget {
                           ],
                         ),
                       ),
+                    if (!historical && keeper?.unappliedEdit == true)
+                      const Text(
+                        'Поправка не применена. Ниже можно сохранить прежние значения или отредактировать их.',
+                      ),
                     if (turn.saved)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
@@ -433,6 +438,11 @@ class ChatTurnTile extends StatelessWidget {
                               onPressed: onDiscard,
                               child: const Text('Отбросить'),
                             ),
+                          if (onResume != null)
+                            TextButton(
+                              onPressed: onResume,
+                              child: const Text('Вернуть к редактированию'),
+                            ),
                           QDoneActionKey(
                             key: latest
                                 ? const ValueKey('assistant-review')
@@ -440,7 +450,9 @@ class ChatTurnTile extends StatelessWidget {
                             label: draft.keeper == null
                                 ? 'Добавить в план'
                                 : (proposal!.canQuickSave(now ?? DateTime.now())
-                                      ? 'Сохранить'
+                                      ? (keeper!.unappliedEdit
+                                            ? 'Сохранить без поправки'
+                                            : 'Сохранить')
                                       : 'Уточнить в форме'),
                             icon: Icons.playlist_add_check_rounded,
                             primary: true,
