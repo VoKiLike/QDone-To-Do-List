@@ -411,8 +411,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         turn.discarded ||
         _reviewing ||
         _pending != null ||
-        !_thread.isCurrent(turn))
+        !_thread.isCurrent(turn)) {
       return;
+    }
     final restored = TaskSuggestion(
       title: d.title,
       notes: d.notes,

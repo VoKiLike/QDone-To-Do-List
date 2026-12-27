@@ -58,8 +58,9 @@ class KeeperCardActions {
     if (d.keeper == null) return edit(context, ref, d, isCurrent: isCurrent);
     if (d.keeper!.paused) return false;
     final p = KeeperReview.fromFields(d.keeper!);
-    if (!p.canQuickSave(DateTime.now()))
+    if (!p.canQuickSave(DateTime.now())) {
       return edit(context, ref, d, isCurrent: isCurrent);
+    }
     final due = p.due!, repeat = p.repeat ?? RecurrenceType.none;
     final minutes =
         p.minutes ??
@@ -77,8 +78,9 @@ class KeeperCardActions {
         ? await ref.read(reminderPermissionGateProvider).check()
         : null;
     if (!context.mounted || !isCurrent()) return false;
-    if (!due.isAfter(DateTime.now()))
+    if (!due.isAfter(DateTime.now())) {
       return edit(context, ref, d, isCurrent: isCurrent);
+    }
     await ref
         .read(tasksControllerProvider.notifier)
         .addTask(
