@@ -8,12 +8,12 @@
 
 Задачи, подзадачи, календарь, напоминания, Android-виджет и локальный помощник KEEPER Lite — без сети и сервисов Google.
 
-![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-171717?style=flat-square&logo=android)
-![Flutter](https://img.shields.io/badge/Flutter-3.38.4-171717?style=flat-square&logo=flutter)
-![Offline](https://img.shields.io/badge/Inference-Offline-171717?style=flat-square)
-![KEEPER Lite](https://img.shields.io/badge/KEEPER%20Lite-0.16-171717?style=flat-square)
-![GPLv3 for QBiX code](https://img.shields.io/badge/QBiX%20code-GPLv3-171717?style=flat-square)
-![Version](https://img.shields.io/badge/Version-1.0.1-171717?style=flat-square)
+![Android 7.0+](docs/badges/android.svg)
+![Flutter](docs/badges/flutter.svg)
+![Offline](docs/badges/offline.svg)
+![KEEPER Lite](docs/badges/keeper-lite.svg)
+![GPLv3 for QBiX code](docs/badges/gplv3.svg)
+![Version](docs/badges/version.svg)
 
 [Скачать APK](https://github.com/VoKiLike/QDone-To-Do-List/releases) · [Документация](docs/README.md) · [QBiX Team](https://qbixteam.ru/)
 
