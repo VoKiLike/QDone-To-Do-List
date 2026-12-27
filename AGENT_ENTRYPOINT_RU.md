@@ -5,12 +5,11 @@
 ## Контекст и канонические источники
 
 - Продукт: Android-first, Flutter/Dart, Drift/SQLite; Kotlin для системных функций, RemoteViews, уведомлений и локального движка KEEPER Lite. Одна база для классического и нового интерфейсов.
-- **Стабильный выпуск:** QDone `1.0.2+65`, пакет `com.volkoweb.qdone`, `versionCode` `65` (Universal) / `2065` (ARM64 split), production-сертификат SHA-256 `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ, что у 1.0.0); GPL-3.0-only. Патч KEEPER Lite поверх `1.0.1` в `main`, аннотированный тег `v1.0.2`.
-- **Следующий production ID:** `com.qbix.qdone`, отдельная установка от 1.0.0–1.0.2 (`com.volkoweb.qdone`), прежняя подпись. Namespace и имена Android-компонентов намеренно остаются `com.volkoweb.qdone`. [Миграция JSON v4](docs/ANDROID_QBIX_MIGRATION_RU.md): старый QDone не удаляется до проверки новой установки; модель/чаты/файлы/разрешения Android не переносятся автоматически. Для новых APK — [tooling/build_release.ps1](tooling/build_release.ps1) и [verify-release.ps1](docs/android-qa/verify-release.ps1).
-- **Архив прежнего main:** ветка `archive/qdone-0.5.12` и тег `v0.5.12` на `7a7f7881b4f11cda9a896bb55f84300a5bda84c8` (0.5.12+62).
-- **Preview-ветка:** `preview/qdone-0.6` сохранена отдельно для будущей разработки; её пакет `com.volkoweb.qdone.preview.v3` и подпись не являются production-сборкой QDone 1.0.2.
-- **Обновление 1.0.1 → 1.0.2:** совместимо по пакету, production-сертификату и versionCode (65 / 2065), выполняется поверх 1.0.1 и 1.0.0 без удаления и сохраняет базу, настройки и установленную модель. **Обновление поверх 0.5.12/Preview невозможно:** ключ 1.0.0 имеет другой сертификат; перенос данных — только экспортом/импортом JSON, см. [PHONE_0_5_12_TRANSFER_RU.md](docs/PHONE_0_5_12_TRANSFER_RU.md).
-- [Архитектура](docs/ARCHITECTURE_RU.md), [дизайн](docs/DESIGN_SYSTEM_RU.md), [сборка и выпуск](docs/BUILD_RELEASE_RU.md), [приёмка](docs/RELEASE_READINESS_RU.md), [KEEPER Lite](docs/KEEPER_LITE_RU.md), [индекс документации](docs/README.md).
+- **Стабильный выпуск:** QDone `1.0.3+66`, пакет `com.qbix.qdone`, `versionCode` `66` (Universal) / `2066` (ARM64 split), production-сертификат SHA-256 `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ, что у 1.0.0); GPL-3.0-only. Патч KEEPER Lite поверх `1.0.2` в `main`, аннотированный тег `v1.0.3`.
+- **Android ID:** `com.qbix.qdone` — отдельная установка от 1.0.0–1.0.2 (`com.volkoweb.qdone`), прежняя подпись. Namespace и имена Android-компонентов намеренно остаются `com.volkoweb.qdone`. [Миграция JSON v4](docs/ANDROID_QBIX_MIGRATION_RU.md): старый QDone не удаляется до проверки новой установки; модель/чаты/файлы/разрешения Android не переносятся автоматически. Для новых APK — [tooling/build_release.ps1](tooling/build_release.ps1) и [verify-release.ps1](docs/android-qa/verify-release.ps1).
+- **Preview-ветка:** `preview/qdone-0.6` сохранена отдельно для будущей разработки; её пакет `com.volkoweb.qdone.preview.v3` и подпись не являются production-сборкой QDone 1.0.3.
+- **Обновление на 1.0.3:** автоматического обновления поверх 1.0.0–1.0.2 (`com.volkoweb.qdone`) нет — новый ID устанавливается отдельно, задачи переносятся внешним JSON-экспортом/импортом по [ANDROID_QBIX_MIGRATION_RU.md](docs/ANDROID_QBIX_MIGRATION_RU.md). **Обновление поверх 0.5.12/Preview невозможно:** перенос данных — только внешним экспортом/импортом JSON, см. [PHONE_0_5_12_TRANSFER_RU.md](docs/PHONE_0_5_12_TRANSFER_RU.md).
+- [Архитектура](docs/ARCHITECTURE_RU.md), [дизайн](docs/DESIGN_SYSTEM_RU.md), [сборка и выпуск](docs/BUILD_RELEASE_RU.md), [переход на com.qbix.qdone](docs/ANDROID_QBIX_MIGRATION_RU.md), [приёмка](docs/RELEASE_READINESS_RU.md), [KEEPER Lite](docs/KEEPER_LITE_RU.md), [индекс документации](docs/README.md).
 
 ## Карта точек входа
 
@@ -34,7 +33,13 @@
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/` (кроме `Keeper*` в `src/keeperOn`); файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
 
-## Состояние проверки 1.0.2 (27.12.2026)
+## Состояние проверки 1.0.3 (27.12.2026)
+
+- Выпуск подготовлен из `main`: импортирован `QDone-main-p2-qbix-final.bundle` (SHA-256 `c09876056e21d4a8a14d06a598984406a2822e5acdc2fa87ca6aad4fcbca3000`): `git bundle verify` — OK, fast-forward `6413205dd9a847e5a3ef2c2927ca6a50a364cb93` → `434f5a765294d23b949418adeb6078e203379042`; история 1.0.2 не переписывалась, force-push не использовался. GPL-3.0-only и README сохранены; модель и веса KEEPER Lite 0.16 не менялись.
+- `flutter analyze` — без замечаний; `flutter test` — 549 passed, 1 skipped (`All tests passed`); `:app:testReleaseUnitTest -PqdoneKeeperLite=true` — 26/26, 0 failures.
+- `QDone-1.0.3-universal.apk` (123 366 138 байт, код `66`, SHA-256 `4a244d5f2c414c43254a7c32212937782871e1e96a66f85244c1b9d682bb4777`) и `QDone-1.0.3-arm64-v8a.apk` (43 940 453 байта, код `2066`, SHA-256 `79ad15cf6ac1a0ae748ad3d908c48b14305144bb4feb74d3222313027fe65b21`); проверены `apksigner` и `verify-release.ps1`/`inspect-apk.py`: `com.qbix.qdone`, `1.0.3`, метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`, `INTERNET` отсутствует, внутренний namespace `com.volkoweb.qdone`, ONNX Runtime и канал KEEPER присутствуют, веса/`.qkeeper`/ключи не включены, подпись `48932ef2…019631`. Итоги — в `dist/qdone-1.0.3/SHA256SUMS.txt` и [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md); заметка выпуска — [releases/v1.0.3.md](docs/releases/v1.0.3.md). Итоговый коммит выпуска и аннотированный тег `v1.0.3` — в Git.
+
+## Состояние проверки 1.0.2 (27.12.2026, история)
 
 - Патч импортирован из `QDone-main-keeper-priority1-final.bundle` (SHA-256 `7910169eb20d3acaa16129497574826b2e01b2a9accdf1d3b8375a197324bafb`): fast-forward `72e2263098e2800d29ddfb3fba54aa049ed09fa4` → `a14b6ea78881af4aae30f026b231a26acfacc4ce` с проверкой `git bundle verify`. Модель и веса KEEPER Lite 0.16 не менялись; лицензия GPL-3.0-only и README сохранены.
 - `flutter analyze` — без замечаний; `flutter test` — 524 passed, 1 skipped (`All tests passed`); `:app:testReleaseUnitTest -PqdoneKeeperLite=true` — 26/26, 0 failures.
@@ -64,11 +69,11 @@
 ## Приёмка
 
 - `flutter analyze`, `flutter test`, Android unit tests и проверочные скрипты в `docs/android-qa/`; для изменений KEEPER — профильные Flutter-тесты; отдельные проверки весов/пакетов выполняются только по конкретному запросу.
-- Ручная приёмка владельцем (не задача сборочного агента): Huawei Pura 70 / P30 Pro и другой Android; обновление 1.0.1 → 1.0.2 без удаления с сохранением базы и модели 0.16, чистая установка 1.0.2, перенос из 0.5.12 через экспорт/импорт, ночной режим, повтор, второй сигнал, удаление из Recents, перезапуск телефона; на виджете сравнить время от тапа до DB/перерисовки до открытия приложения.
+- Ручная приёмка владельцем (не задача сборочного агента): Huawei Pura 70 / P30 Pro и другой Android; переход с внешним JSON на отдельную установку 1.0.3 (`com.qbix.qdone`) с сохранением старой версии до проверки и модели 0.16, чистая установка 1.0.3, ночной режим, повтор, второй сигнал, удаление из Recents, перезапуск телефона; на виджете сравнить время от тапа до DB/перерисовки до открытия приложения.
 - 74 задачи, все палитры, 0/62/100% прозрачности, большой шрифт, Reduce Motion, живой фон и стекло; частота кадров только по измерению.
 - Кипер: установка подписанного `.qkeeper` 0.16 через системный выбор файла, русский текст с правками и отрицаниями, без сети, несколько задач; задача с приоритетом/энергией, уточнение, нераспознанная реплика, редактирование, однократное сохранение; текстовое подтверждение и отказ без нажатия «Сохранить» не записывают задачу; откат на прежний комплект.
 - Перед публикацией на устройства пользователей пройти [чек-лист приёмки](docs/RELEASE_READINESS_RU.md) и зафиксировать commit/тег, сертификат и модель устройств.
 
 ## История разработки
 
-Устаревшие инструкции Preview-итераций (Preview 3–13) удалены из актуального дерева документации и доступны в истории Git. Действующие контракты и ограничения KEEPER сведены в [KEEPER_LITE_RU.md](docs/KEEPER_LITE_RU.md); сборка и проверка 1.0.2 — в [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md). Хронология изменений — [CHANGELOG.md](CHANGELOG.md).
+Устаревшие инструкции Preview-итераций (Preview 3–13) удалены из актуального дерева документации и доступны в истории Git. Действующие контракты и ограничения KEEPER сведены в [KEEPER_LITE_RU.md](docs/KEEPER_LITE_RU.md); сборка и проверка 1.0.3 — в [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md). Хронология изменений — [CHANGELOG.md](CHANGELOG.md).
