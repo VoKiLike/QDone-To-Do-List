@@ -2,6 +2,7 @@ import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:qdone/features/assistant/presentation/keeper_card_actions.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
+import 'package:qdone/features/assistant/data/keeper_task_query_service.dart';
 import 'package:qdone/core/widgets/qdone_route_masthead.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'dart:async';
@@ -65,6 +66,15 @@ class LocalAssistantPage extends ConsumerWidget {
       onConsumed: (id) {
         final signal = ref.read(assistantNewChatSignalProvider.notifier);
         if (signal.state == id) signal.state = 0;
+      },
+      queryTasks: (input, now) => KeeperTaskQueryService.fromRepository(
+        ref.read(taskRepositoryProvider),
+      ).reply(input, localNow: now),
+      coincidentCount: (due, now, excludeId) async {
+        final matches = await KeeperTaskQueryService.fromRepository(
+          ref.read(taskRepositoryProvider),
+        ).coincidentTasks(due, localNow: now);
+        return matches.where((task) => task.id != excludeId).length;
       },
       onReview: (draft) => KeeperCardActions.edit(context, ref, draft),
       onSaveKeeper: (draft, isCurrent) => KeeperCardActions.save(
