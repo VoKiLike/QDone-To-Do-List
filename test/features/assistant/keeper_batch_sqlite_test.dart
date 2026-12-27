@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/theme/app_theme.dart';
+import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/local_chat.dart';
 import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
@@ -107,20 +108,22 @@ void main() {
         final tile = find.byKey(ValueKey(member.id));
         final button = find.descendant(
           of: tile,
-          matching: find.byKey(const ValueKey('assistant-review')),
+          matching: find.byType(QDoneActionKey),
         );
         if (button.evaluate().isEmpty) {
           final scroll = find.byType(ListView).first;
           await tester.scrollUntilVisible(
             button,
-            -150,
+            150,
             scrollable: find.descendant(
               of: scroll,
               matching: find.byType(Scrollable),
             ),
           );
         }
-        await tester.ensureVisible(button);
+        await Scrollable.ensureVisible(tester.element(button), alignment: .5);
+        await tester.pumpRouteFrames();
+        expect(button.hitTestable(), findsOneWidget);
         await tester.pumpRouteFrames();
         await tester.tap(button);
         await tester.pumpRouteFrames();

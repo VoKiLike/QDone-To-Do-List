@@ -67,6 +67,8 @@ void main() {
     () {
       for (final s in [
         'Создай задачи: купить хлеб и молоко',
+        'Создай 6 задач: купить хлеб и молоко',
+        'Создай шесть задач: купить хлеб и молоко',
         'Создай три задачи:\n1. купить хлеб\n2. купить молоко',
         'Создай задачи:\n1. A\n3. B',
         'Создай задачи:\n1. A\n2. A',
@@ -148,20 +150,20 @@ void main() {
         input: 'первая',
         kind: ChatTurnKind.reply,
         draft: draft,
-        batchId: 'batch',
+        batchId: 'a4d5fb75-5165-4380-b1a0-925ee46f6f7a',
         batchIndex: 1,
         batchCount: 2,
-        batchCreationId: 'created-1',
+        batchCreationId: 'b4d5fb75-5165-4380-b1a0-925ee46f6f7a',
       );
       final next = ChatTurn(
         id: 'b',
         input: 'новая',
         kind: ChatTurnKind.reply,
         draft: TaskSuggestion(title: 'первая', keeper: draft.keeper!.next()),
-        batchId: 'batch',
+        batchId: 'a4d5fb75-5165-4380-b1a0-925ee46f6f7a',
         batchIndex: 1,
         batchCount: 2,
-        batchCreationId: 'created-1',
+        batchCreationId: 'b4d5fb75-5165-4380-b1a0-925ee46f6f7a',
       );
       final query = const ChatTurn(
         id: 'q',
@@ -179,20 +181,41 @@ void main() {
         ].map((t) => ChatTurn.fromJson(Map<String, dynamic>.from(t.toJson()))),
       );
       expect(thread.requiresBatchTarget, isTrue);
-      expect(thread.latestBatchId, 'batch');
-      expect(thread.batchMember('batch', 1)?.id, 'b');
-      expect(thread.batchMember('batch', 1)?.batchCreationId, 'created-1');
+      expect(
+        () => ChatTurn.fromJson({
+          ...old.toJson(),
+          'batchCreationId': 'not-valid',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        thread
+            .replace(next.update(kind: ChatTurnKind.reply, saved: true))
+            .requiresBatchTarget,
+        isFalse,
+      );
+      expect(thread.latestBatchId, 'a4d5fb75-5165-4380-b1a0-925ee46f6f7a');
+      expect(
+        thread.batchMember('a4d5fb75-5165-4380-b1a0-925ee46f6f7a', 1)?.id,
+        'b',
+      );
+      expect(
+        thread
+            .batchMember('a4d5fb75-5165-4380-b1a0-925ee46f6f7a', 1)
+            ?.batchCreationId,
+        'b4d5fb75-5165-4380-b1a0-925ee46f6f7a',
+      );
       expect(thread.isCurrent(old), isFalse);
       expect(
         thread
             .replace(next.update(kind: ChatTurnKind.reply, saved: true))
-            .batchMember('batch', 1),
+            .batchMember('a4d5fb75-5165-4380-b1a0-925ee46f6f7a', 1),
         isNull,
       );
       expect(
         thread
             .replace(next.update(kind: ChatTurnKind.reply, discarded: true))
-            .batchMember('batch', 1),
+            .batchMember('a4d5fb75-5165-4380-b1a0-925ee46f6f7a', 1),
         isNull,
       );
     },

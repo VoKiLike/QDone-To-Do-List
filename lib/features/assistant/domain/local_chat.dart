@@ -135,6 +135,24 @@ final class ChatTurn {
 
   factory ChatTurn.fromJson(Map<String, dynamic> value) {
     final rawDraft = value['draft'] as Map<String, dynamic>?;
+    final batchId = value['batchId'] as String?;
+    final index = value['batchIndex'] as int?;
+    final count = value['batchCount'] as int?;
+    final creationId = value['batchCreationId'] as String?;
+    bool uuid(String? id) =>
+        id != null &&
+        RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$').hasMatch(id);
+    if (batchId == null
+        ? (index != null || count != null || creationId != null)
+        : (!uuid(batchId) ||
+              count == null ||
+              count < 2 ||
+              count > 5 ||
+              (index == null
+                  ? (creationId != null || rawDraft != null)
+                  : (index < 1 || index > count || !uuid(creationId))))) {
+      throw const FormatException('Некорректная группа карточек.');
+    }
     final storedKind = ChatTurnKind.values.byName(value['kind'] as String);
     // App/process death never resumes an old inference or saves a draft.
     return ChatTurn(
@@ -146,10 +164,10 @@ final class ChatTurn {
       answer: value['answer'] as String,
       saved: value['saved'] as bool,
       discarded: value['discarded'] as bool? ?? false,
-      batchId: value['batchId'] as String?,
-      batchIndex: value['batchIndex'] as int?,
-      batchCount: value['batchCount'] as int?,
-      batchCreationId: value['batchCreationId'] as String?,
+      batchId: batchId,
+      batchIndex: index,
+      batchCount: count,
+      batchCreationId: creationId,
       readOnlyQuery: value['readOnlyQuery'] as bool? ?? false,
       draft: rawDraft == null
           ? null
@@ -191,9 +209,14 @@ final class ChatThread {
     final wanted = turn.draft?.keeper;
     if (wanted == null) return !turn.saved && !turn.discarded;
     for (final current in turns.reversed) {
-      if (current.draft?.keeper?.id != wanted.id) continue;
+      final same = turn.batchCreationId != null
+          ? current.batchCreationId == turn.batchCreationId
+          : current.batchCreationId == null &&
+                current.draft?.keeper?.id == wanted.id;
+      if (!same) continue;
       return current.id == turn.id &&
-          current.draft!.keeper!.revision == wanted.revision &&
+          current.draft?.keeper?.id == wanted.id &&
+          current.draft?.keeper?.revision == wanted.revision &&
           !current.saved &&
           !current.discarded;
     }

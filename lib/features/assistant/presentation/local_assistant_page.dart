@@ -519,10 +519,12 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         if (remaining > Duration.zero) await Future<void>.delayed(remaining);
       }
       if (!mounted || stop.isCancelled || _pending != turn.id) return;
+      final answer = await _withCoincidence(reply.text, reply.draft, now, null);
+      if (!mounted || stop.isCancelled || _pending != turn.id) return;
       _finish(
         turn.update(
           kind: ChatTurnKind.reply,
-          answer: reply.text,
+          answer: answer,
           draft: reply.draft,
         ),
       );
@@ -646,13 +648,13 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
       final TaskSuggestion? draft;
       bool saved = false;
       final creationId = turn.batchCreationId;
-      if (creationId != null &&
-          (edit ? widget.onEditBatchKeeper : widget.onSaveBatchKeeper) !=
-              null) {
+      if (creationId != null) {
+        final action = edit
+            ? widget.onEditBatchKeeper
+            : widget.onSaveBatchKeeper;
+        if (action == null) return;
         draft = null;
-        saved = await (edit
-            ? widget.onEditBatchKeeper!
-            : widget.onSaveBatchKeeper!)(turn.draft!, isCurrent, creationId);
+        saved = await action(turn.draft!, isCurrent, creationId);
       } else if (edit &&
           turn.draft!.keeper != null &&
           widget.onEditKeeper != null) {

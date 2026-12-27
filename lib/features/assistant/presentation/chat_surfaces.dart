@@ -78,7 +78,15 @@ class ChatWelcome extends StatelessWidget {
           style: type.bodyMedium?.copyWith(height: 1.45, color: t.subdued),
         ),
         const SizedBox(height: 17),
-        for (final (icon, label, note) in assistantSamples)
+        for (final (icon, label, note) in [
+          ...assistantSamples,
+          if (hasModel)
+            (
+              Icons.playlist_add_rounded,
+              'Несколько задач',
+              'Создай задачи:\n1. Завтра в 10:00 купить продукты\n2. Завтра в 18:00 позвонить коллеге',
+            ),
+        ])
           Padding(
             padding: const EdgeInsets.only(bottom: 7),
             child: Material(
