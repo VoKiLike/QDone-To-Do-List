@@ -136,14 +136,18 @@ def inspect_apk(path):
     manifest = nodes['manifest'][0]
     android_sdk = nodes['uses-sdk'][0] if nodes['uses-sdk'] else {}
     app = nodes['application'][0] if nodes['application'] else {}
+    aliases = nodes.get('activity-alias', ())
     return {
         'applicationId': manifest['package'],
+        'label': app.get('label'),
+        'aliasLabels': sorted({item.get('label') for item in aliases
+                               if item.get('label') is not None}),
         'versionName': manifest.get('versionName'),
         'versionCode': manifest.get('versionCode'),
         'minSdkVersion': android_sdk.get('minSdkVersion'),
         'targetSdkVersion': android_sdk.get('targetSdkVersion'),
         'debuggable': app.get('debuggable', False),
-        'launcherAliases': [item.get('name') for item in nodes['activity-alias']],
+        'launcherAliases': [item.get('name') for item in aliases],
         'declaredPermissions': declared_permissions(nodes),
         'nativeLibraries': dict(sorted((abi, sorted(libs)) for abi, libs in inventory.items())),
         'fileBytes': path.stat().st_size,

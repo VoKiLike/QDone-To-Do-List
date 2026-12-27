@@ -191,7 +191,7 @@ class _TaskFormSheetState extends State<TaskFormSheet>
         setState(() {
           _capability = capability;
           _permissionError = granted == false
-              ? 'Доступ не изменился. Проверьте разрешения QDone Preview в настройках Android.'
+              ? 'Доступ не изменился. Проверьте разрешения QDone в настройках Android.'
               : null;
         });
       }

@@ -10,9 +10,10 @@ plugins {
 // A normal build retains its original identity and data directory.
 val qdonePreviewV3 = providers.gradleProperty("qdonePreviewV3").orNull == "true"
 val qdonePreview = providers.gradleProperty("qdonePreview").orNull == "true"
-// Optional native inference. Never enable it for production or ship weights by default.
+// Optional native inference. The model weights are never bundled in the APK.
 val keeperLite = providers.gradleProperty("qdoneKeeperLite").orNull == "true"
-require(!keeperLite || qdonePreviewV3 || qdonePreview) { "KEEPER Lite requires a separate Preview application ID." }
+// The shipped 1.0.0 release requires an explicitly configured production signer.
+val requireProductionSigning = providers.gradleProperty("qdoneProductionRelease").orNull == "true"
 val previewSigningKeys = listOf(
     "QDONE_PREVIEW_KEYSTORE",
     "QDONE_PREVIEW_STORE_PASSWORD",
@@ -30,6 +31,33 @@ if (hasPreviewSigning) {
     require(file(previewSigning.getValue("QDONE_PREVIEW_KEYSTORE")!!).isFile) {
         "QDONE_PREVIEW_KEYSTORE must identify an existing private local keystore."
     }
+}
+val releaseSigningKeys = listOf(
+    "QDONE_RELEASE_KEYSTORE",
+    "QDONE_RELEASE_STORE_PASSWORD",
+    "QDONE_RELEASE_KEY_ALIAS",
+    "QDONE_RELEASE_KEY_PASSWORD",
+)
+val releaseSigning = releaseSigningKeys.associateWith {
+    providers.environmentVariable(it).orNull
+}
+val hasReleaseSigning = !qdonePreview && !qdonePreviewV3 && releaseSigning.values.any { it != null }
+if (hasReleaseSigning) {
+    require(releaseSigning.values.all { !it.isNullOrBlank() }) {
+        "Set all QDONE_RELEASE signing variables, or clear all for a local debug-signed build."
+    }
+    require(file(releaseSigning.getValue("QDONE_RELEASE_KEYSTORE")!!).isFile) {
+        "QDONE_RELEASE_KEYSTORE must identify an existing private local keystore."
+    }
+}
+require(!requireProductionSigning || (!qdonePreview && !qdonePreviewV3)) {
+    "Production release must use the original application ID, not Preview flags."
+}
+require(!requireProductionSigning || keeperLite) {
+    "Production release must include KEEPER Lite."
+}
+require(!requireProductionSigning || hasReleaseSigning) {
+    "Set QDONE_RELEASE signing variables for a production release build."
 }
 
 android {
@@ -79,13 +107,26 @@ android {
             keyPassword = previewSigning.getValue("QDONE_PREVIEW_KEY_PASSWORD")
         }
     }
+    if (hasReleaseSigning) {
+        signingConfigs.create("production") {
+            storeFile = file(releaseSigning.getValue("QDONE_RELEASE_KEYSTORE")!!)
+            storePassword = releaseSigning.getValue("QDONE_RELEASE_STORE_PASSWORD")
+            keyAlias = releaseSigning.getValue("QDONE_RELEASE_KEY_ALIAS")
+            keyPassword = releaseSigning.getValue("QDONE_RELEASE_KEY_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             if (keeperLite) proguardFiles("keeper-rules.pro")
-            // Existing local-release behavior is unchanged outside Preview.
             // The Preview key is never used for the production application ID.
+            // Local debug builds may fall back to debug signing; the release
+            // build script requires QDONE_RELEASE_* via qdoneProductionRelease.
             signingConfig = signingConfigs.getByName(
-                if (hasPreviewSigning) "stablePreview" else "debug",
+                when {
+                    hasPreviewSigning -> "stablePreview"
+                    hasReleaseSigning -> "production"
+                    else -> "debug"
+                },
             )
         }
     }

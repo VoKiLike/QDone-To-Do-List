@@ -69,16 +69,15 @@ class KeeperBridge {
       (throw const FormatException('Кипер не вернул ответ.'));
 }
 
-/// Conservative mobile Preview: the model identifies spans, never actions on the user's database.
+/// Conservative mobile KEEPER Lite: the model identifies spans, never actions on the user's database.
 /// Only the latest displayed, unsaved card in *this* conversation is eligible for a correction.
 class KeeperLiteModel implements LocalConversationModel {
   const KeeperLiteModel(this.bridge, {this.version});
   final KeeperBridge bridge;
   final String? version;
   @override
-  String get displayName => version == null
-      ? 'Кипер Lite · Preview'
-      : 'Кипер Lite · $version Preview';
+  String get displayName =>
+      version == null ? 'Кипер Lite' : 'Кипер Lite · $version';
   @override
   Future<LocalReply> reply({
     required List<ChatTurn> history,
