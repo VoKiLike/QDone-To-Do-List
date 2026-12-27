@@ -1,4 +1,4 @@
-# Read-only verification of the two already-built QDone 1.0.0 release APKs, never installs them.
+# Read-only verification of the two already-built QDone 1.0.1 release APKs, never installs them.
 param(
     [Parameter(Mandatory=$true)][string]$Directory,
     [string]$ExpectedCertSha256 = ''
@@ -30,14 +30,14 @@ $py = Resolve-Python
 $inspect = Join-Path $PSScriptRoot 'inspect-apk.py'
 $abiSets = [ordered]@{'universal'='armeabi-v7a,arm64-v8a,x86_64'; 'arm64-v8a'='arm64-v8a'}
 # Flutter 3.38.4 adds 2000 to the base versionCode for the arm64-v8a split.
-$versionCodes = @{'universal'=63; 'arm64-v8a'=2063}
+$versionCodes = @{'universal'=64; 'arm64-v8a'=2064}
 $expected = $ExpectedCertSha256.Replace(':', '').Trim().ToLowerInvariant()
 if ($expected -and $expected -notmatch '^[0-9a-f]{64}$') { throw 'ExpectedCertSha256 must be 64 hex digits.' }
 $referenceFingerprint = $null
 $forbidden = @('model.int8.onnx', 'tokenizer.json', 'contract.json', 'BASE_MODEL_CARD.md', 'manifest.txt', 'manifest.sig')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 foreach ($label in $abiSets.Keys) {
-    $file = Join-Path $root "QDone-1.0.0-${label}.apk"
+    $file = Join-Path $root "QDone-1.0.1-${label}.apk"
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $label APK." }
     $output = & $signer verify --verbose --print-certs $file
     if ($LASTEXITCODE -ne 0) { throw "Signature verification failed: $label." }
@@ -46,7 +46,7 @@ foreach ($label in $abiSets.Keys) {
     $fingerprint = $match.Groups[1].Value.ToLowerInvariant()
     if ($referenceFingerprint -and ($referenceFingerprint -ne $fingerprint)) { throw 'APK signatures differ.' }
     $referenceFingerprint = $fingerprint
-    $json = (& $py $inspect $file --expect-id com.volkoweb.qdone --expect-name 1.0.0 --expect-code $versionCodes[$label] --expect-abis $abiSets[$label] --require-aot --require-offline) -join "`n"
+    $json = (& $py $inspect $file --expect-id com.volkoweb.qdone --expect-name 1.0.1 --expect-code $versionCodes[$label] --expect-abis $abiSets[$label] --require-aot --require-offline) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "ID, version, native libraries or ABI check failed: $label." }
     $meta = $json | ConvertFrom-Json
     if ($meta.label -ne 'QDone') { throw "Unexpected app label for ${label}: $($meta.label)" }
@@ -74,4 +74,4 @@ foreach ($label in $abiSets.Keys) {
 if ($expected -and $referenceFingerprint -ne $expected) {
     throw "Signing certificate SHA-256 is $referenceFingerprint, expected $expected."
 }
-Write-Output "Verified two QDone 1.0.0 release APKs. Signing certificate SHA-256: $referenceFingerprint"
+Write-Output "Verified two QDone 1.0.1 release APKs. Signing certificate SHA-256: $referenceFingerprint"

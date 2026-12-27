@@ -12,7 +12,7 @@ val qdonePreviewV3 = providers.gradleProperty("qdonePreviewV3").orNull == "true"
 val qdonePreview = providers.gradleProperty("qdonePreview").orNull == "true"
 // Optional native inference. The model weights are never bundled in the APK.
 val keeperLite = providers.gradleProperty("qdoneKeeperLite").orNull == "true"
-// The shipped 1.0.0 release requires an explicitly configured production signer.
+// The shipped production release requires an explicitly configured production signer.
 val requireProductionSigning = providers.gradleProperty("qdoneProductionRelease").orNull == "true"
 val previewSigningKeys = listOf(
     "QDONE_PREVIEW_KEYSTORE",

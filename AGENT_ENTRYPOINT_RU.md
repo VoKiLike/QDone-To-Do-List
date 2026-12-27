@@ -5,10 +5,10 @@
 ## Контекст и канонические источники
 
 - Продукт: Android-first, Flutter/Dart, Drift/SQLite; Kotlin для системных функций, RemoteViews, уведомлений и локального движка KEEPER Lite. Одна база для классического и нового интерфейсов.
-- **Стабильный выпуск:** QDone `1.0.0`, пакет `com.volkoweb.qdone`, `versionCode` `63` (Universal) / `2063` (ARM64 split), production-сертификат SHA-256 `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631`. Ветка `release/1.0.0` влита в `main`, аннотированный тег `v1.0.0`.
+- **Стабильный выпуск:** QDone `1.0.1+64`, пакет `com.volkoweb.qdone`, `versionCode` `64` (Universal) / `2064` (ARM64 split), production-сертификат SHA-256 `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ, что у 1.0.0). Патч KEEPER Lite поверх `1.0.0` в `main`, аннотированный тег `v1.0.1`.
 - **Архив прежнего main:** ветка `archive/qdone-0.5.12` и тег `v0.5.12` на `7a7f7881b4f11cda9a896bb55f84300a5bda84c8` (0.5.12+62).
-- **Preview-ветка:** `preview/qdone-0.6` сохранена отдельно для будущей разработки; её пакет `com.volkoweb.qdone.preview.v3` и подпись не являются production-сборкой QDone 1.0.0.
-- **Обновление поверх 0.5.12/Preview невозможно:** новый production-ключ 1.0.0 имеет другой сертификат. Перенос данных — только экспортом/импортом JSON, см. [PHONE_0_5_12_TRANSFER_RU.md](docs/PHONE_0_5_12_TRANSFER_RU.md).
+- **Preview-ветка:** `preview/qdone-0.6` сохранена отдельно для будущей разработки; её пакет `com.volkoweb.qdone.preview.v3` и подпись не являются production-сборкой QDone 1.0.1.
+- **Обновление 1.0.0 → 1.0.1:** совместимо по пакету, production-сертификату и versionCode (64 / 2064), выполняется поверх 1.0.0 без удаления и сохраняет базу, настройки и установленную модель. **Обновление поверх 0.5.12/Preview невозможно:** ключ 1.0.0 имеет другой сертификат; перенос данных — только экспортом/импортом JSON, см. [PHONE_0_5_12_TRANSFER_RU.md](docs/PHONE_0_5_12_TRANSFER_RU.md).
 - [Архитектура](docs/ARCHITECTURE_RU.md), [дизайн](docs/DESIGN_SYSTEM_RU.md), [сборка и выпуск](docs/BUILD_RELEASE_RU.md), [приёмка](docs/RELEASE_READINESS_RU.md), [KEEPER Lite](docs/KEEPER_LITE_RU.md), [индекс документации](docs/README.md).
 
 ## Карта точек входа
@@ -28,11 +28,18 @@
 | Календарь | `lib/features/calendar/presentation/` | Видимый период, маркеры повторов без фиктивных выполнений. |
 | Экскурсия | `lib/features/onboarding/presentation/` | Настоящие элементы, Далее/Назад/Пропустить, не меняет данные само по себе. |
 | KEEPER Lite | `lib/features/assistant/domain/keeper_calendar.dart`, `keeper_russian_temporal.dart`, `keeper_explicit_step_edit.dart`, `keeper_explicit_note.dart`, `keeper_task_attributes.dart`, `keeper_fields.dart`, `lib/features/assistant/domain/local_chat.dart`, `local_draft_engine.dart`, `presentation/local_assistant_page.dart`, `data/`, `android/app/src/keeperOn/java/**`, `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/AssistantProfileHost.kt` | Офлайн-разбор текста, не универсальная LLM. В APK входят ONNX Runtime и канал `qdone/keeper_lite_09`, но не веса. `KeeperPack` принимает подписанные `QKEEPER-SIGNED-1` (проверен 0.16) и точные старые комплекты 0.9/0.11; `KeeperInstall` — staging/откат. Приложение выделяет явно заданные приоритет и энергию до вызова модели, переносит их в типизированный черновик/форму; энергия не добавлена в BIO-контракт. Неприменённая поправка сохраняет предыдущие поля и не блокирует явное редактирование; пауза/отказ требуют отдельного возобновления. Запись только через явный тап по актуальной проверенной карточке или форме; текст «да» не сохраняет. Не публиковать веса, ключи и корпус. |
-| Сборка / выпуск | `tooling/build_release_1.0.0.ps1`, `docs/android-qa/verify-release-1.0.0.ps1`, `docs/android-qa/inspect-apk.py`, `android/app/build.gradle.kts`, `pubspec.yaml` | `QDONE_RELEASE_*` обязательны для production; KEEPER Lite включается `--android-project-arg=qdoneKeeperLite=true`; Preview-флаги запрещены; release без INTERNET; метка `QDone`; веса и ключи не в APK. |
+| Сборка / выпуск | `tooling/build_release_1.0.1.ps1`, `docs/android-qa/verify-release-1.0.1.ps1`, `docs/android-qa/inspect-apk.py`, `android/app/build.gradle.kts`, `pubspec.yaml` | `QDONE_RELEASE_*` обязательны для production; KEEPER Lite включается `--android-project-arg=qdoneKeeperLite=true`; Preview-флаги запрещены; release без INTERNET; метка `QDone`; веса и ключи не в APK. |
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/` (кроме `Keeper*` в `src/keeperOn`); файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
 
-## Состояние проверки 27.12.2026
+## Состояние проверки 1.0.1 (27.12.2026)
+
+- Патч импортирован из `QDone-main-keeper-patch-from-1.0.0.bundle` (SHA-256 `44f96f4e…14e2b`): fast-forward `623b5f7d…` → `0eb0d6c0…` с проверкой `git bundle verify`; финальный коммит с версией/документацией и тег `v1.0.1` — в Git.
+- `flutter analyze` — без замечаний; `flutter test` — 387 passed, 1 skipped (`All tests passed`); `:app:testReleaseUnitTest -PqdoneKeeperLite=true` — 26/26, 0 failures.
+- `QDone-1.0.1-universal.apk` (122 464 886 байт, код `64`, SHA-256 `7b72d1712d3f5839374f07ae8c5ea4be4df24cc86917b8242b273e1651a03991`) и `QDone-1.0.1-arm64-v8a.apk` (43 678 177 байт, код `2064`, SHA-256 `53909087336984703ce0f582bbc4fe397d0c36d91175cfd8543a0fc794a8de5c`); проверены `apksigner` и `inspect-apk.py`: `com.volkoweb.qdone`, `1.0.1`, метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`, `INTERNET` отсутствует, ONNX Runtime и канал KEEPER присутствуют, веса/`.qkeeper`/ключи не включены, подпись `48932ef2…019631`. Итоги — в `dist/qdone-1.0.1/SHA256SUMS.txt` и [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md).
+- **Не проверялось на реальном Android:** телефон не был подключён (`adb devices` пуст). Не выполнялись: обновление поверх 1.0.0 без удаления, сохранение установленной модели 0.16, создание задачи с приоритетом/энергией, уточнение, нераспознанная реплика, редактирование, однократное сохранение и явный отказ без записи до нажатия «Сохранить». Это ручная приёмка по [RELEASE_READINESS_RU.md](docs/RELEASE_READINESS_RU.md); host-тесты и сборка не заменяют её.
+
+## Проверка 1.0.0 (27.12.2026, история)
 
 Проверка выполнена на ветке `release/1.0.0` (база Preview 13 `9d184ad`; итоговый коммит и тег `v1.0.0` — в Git):
 
@@ -46,16 +53,16 @@
 
 - Код проверен на `cb2fb608a4c28dc8fa4867ff4b3e7d26a2124db0` (поверх production main `623b5f7`); `flutter analyze` чисто, `flutter test` 387 passed, 1 skipped. Для Linux-хостовых тестов применён локальный тестовый hook к точному upstream-бинарнику SQLite 3.3.2, проверенному по SHA-256; production pubspec не изменён.
 - Точки входа тестов: `keeper_task_attributes_test.dart`, `keeper_draft_recovery_test.dart`, `keeper_recovery_save_acceptance_test.dart` в `test/features/assistant/`. Независимая проверка с реальной подписанной 0.16, ONNX Runtime 1.22 в Java и Dart/Flutter: 12 новых сценариев, исходный main 2/12, патч 11/12; в двух сценариях UI → SQLite до явного сохранения 0 записей, после — ровно одна. Это узкие проверки патча, не общая точность модели.
-- Ограничение: произвольный порядок слов в параметрах по-прежнему может потребовать отдельного уточнения или ручного редактирования; неприменённое уточнение не должно стирать черновик. Android Gradle unit tests, production-сборка и физический Android на этом патче ещё не проверены.
+- Ограничение: произвольный порядок слов в параметрах по-прежнему может потребовать отдельного уточнения или ручного редактирования; неприменённое уточнение не должно стирать черновик. Android Gradle unit tests (26/26) и production-сборка 1.0.1 проверены; физический Android на патче не проверялся (устройство не подключено).
 
 ## Приёмка
 
 - `flutter analyze`, `flutter test`, Android unit tests и проверочные скрипты в `docs/android-qa/`; для KEEPER — host-пробы и тесты пакетов.
-- Физическое устройство: Huawei Pura 70 / P30 Pro и другой Android; чистая установка 1.0.0, перенос из 0.5.12 через экспорт/импорт, ночной режим, повтор, второй сигнал, удаление из Recents, перезапуск телефона; на виджете сравнить время от тапа до DB/перерисовки до открытия приложения.
+- Физическое устройство: Huawei Pura 70 / P30 Pro и другой Android; обновление 1.0.0 → 1.0.1 без удаления с сохранением базы и модели 0.16, чистая установка 1.0.1, перенос из 0.5.12 через экспорт/импорт, ночной режим, повтор, второй сигнал, удаление из Recents, перезапуск телефона; на виджете сравнить время от тапа до DB/перерисовки до открытия приложения.
 - 74 задачи, все палитры, 0/62/100% прозрачности, большой шрифт, Reduce Motion, живой фон и стекло; частота кадров только по измерению.
-- Кипер: установка подписанного `.qkeeper` 0.16 через системный выбор файла, русский текст с правками и отрицаниями, без сети, несколько задач; текстовое подтверждение не записывает задачу; проверка и сохранение одной карточки; откат на прежний комплект.
+- Кипер: установка подписанного `.qkeeper` 0.16 через системный выбор файла, русский текст с правками и отрицаниями, без сети, несколько задач; задача с приоритетом/энергией, уточнение, нераспознанная реплика, редактирование, однократное сохранение; текстовое подтверждение и отказ без нажатия «Сохранить» не записывают задачу; откат на прежний комплект.
 - Перед публикацией на устройства пользователей пройти [чек-лист приёмки](docs/RELEASE_READINESS_RU.md) и зафиксировать commit/тег, сертификат и модель устройств.
 
 ## История разработки
 
-Устаревшие инструкции Preview-итераций (Preview 3–13) удалены из актуального дерева документации и доступны в истории Git. Действующие контракты и ограничения KEEPER сведены в [KEEPER_LITE_RU.md](docs/KEEPER_LITE_RU.md); сборка и проверка 1.0.0 — в [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md). Хронология изменений — [CHANGELOG.md](CHANGELOG.md).
+Устаревшие инструкции Preview-итераций (Preview 3–13) удалены из актуального дерева документации и доступны в истории Git. Действующие контракты и ограничения KEEPER сведены в [KEEPER_LITE_RU.md](docs/KEEPER_LITE_RU.md); сборка и проверка 1.0.1 — в [BUILD_RELEASE_RU.md](docs/BUILD_RELEASE_RU.md). Хронология изменений — [CHANGELOG.md](CHANGELOG.md).

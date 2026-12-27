@@ -4,6 +4,6 @@ The standalone white Q comes from [QBiX / Q9, Q_white_brand.png at 2893b72](http
 
 Body text uses the project's original [Onest 400 and 600 font files](https://github.com/VoKiLike/q9/tree/2893b72e1670224373a72f967cca52f86c60ef7a/assets/fonts), [SIL OFL](../../assets/fonts/OFL-Onest.txt), bundled for offline Cyrillic. The existing QDone title retains Orbitron. QDone database & production application IDs, keys and historical license files have not been renamed.
 
-Run `python tool/brand/render_android.py` (Pillow) from any directory to regenerate PNGs. For the Android 1.0.0 release build and signing workflow, use [BUILD_RELEASE_RU.md](../../docs/BUILD_RELEASE_RU.md); building a generic debug APK is not a release workflow.
+Run `python tool/brand/render_android.py` (Pillow) from any directory to regenerate PNGs. For the Android release build and signing workflow, use [BUILD_RELEASE_RU.md](../../docs/BUILD_RELEASE_RU.md); building a generic debug APK is not a release workflow.
 
 The black and white cube launchers use the exact alpha from the [official QBiX website cube](https://qbixteam.ru/_app/immutable/assets/cube-mark.1LKdzqrS.png) preserved in `official-cube.png`. No paths are traced or redrawn. Run `python tool/brand/render_cubes.py` to reproduce five legacy/adaptive density pairs, launcher chooser thumbnails, and Android 13 monochrome assets. The About screen uses the owner's existing transparent QBiX wordmark, recoloured by alpha to match foreground contrast; QDone remains the app's separate product name.
