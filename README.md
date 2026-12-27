@@ -2,7 +2,7 @@
 
 <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="QDone" width="104">
 
-# QDone v1.0.1 · QBiX Team
+# QDone v1.0.2 · QBiX Team
 
 **Офлайн-планировщик задач для Android**
 
@@ -24,11 +24,12 @@
 
 </div>
 
-## Что нового в 1.0.1
+## Что нового в 1.0.2
 
-- **KEEPER Lite:** явно заданные приоритет и расход энергии попадают в карточку задачи и редактор и сохраняются только по явному нажатию.
-- **Устойчивый черновик:** нераспознанная поправка сохраняет прежние поля — их можно отредактировать или сохранить без поправки.
-- **Обновление:** 1.0.1 ставится поверх 1.0.0 без удаления и сохраняет данные и модель KEEPER Lite 0.16.
+- **Напоминания и повторы:** до двух напоминаний, включая уточнение и отключение второго; интервальные повторы, несколько часов, дни недели и месяца, дата начала и включительное окончание.
+- **Длинные диктовки:** KEEPER Lite точнее восстанавливает название, описание, место, категорию и подзадачи; уточнения не стирают уже заполненные поля. Модель 0.16 и её контракт не менялись.
+- **Согласованность:** карточка и обычная форма одинаково проверяют сложные расписания и фактический слот до сохранения.
+- **Обновление:** 1.0.2 ставится поверх 1.0.1 или 1.0.0 без удаления и сохраняет данные и модель KEEPER Lite 0.16.
 
 ## QDone в действии
 
@@ -85,13 +86,13 @@ Android 7.0+ (minSdk 24, targetSdk 36), пакет `com.volkoweb.qdone`. Google 
 
 | Файл | Назначение |
 |---|---|
-| [QDone-1.0.1-arm64-v8a.apk](https://github.com/VoKiLike/QDone-To-Do-List/releases/download/v1.0.1/QDone-1.0.1-arm64-v8a.apk) | ARM64 (`arm64-v8a`), versionCode 2064 — большинство современных телефонов |
-| [QDone-1.0.1-universal.apk](https://github.com/VoKiLike/QDone-To-Do-List/releases/download/v1.0.1/QDone-1.0.1-universal.apk) | Universal (`armeabi-v7a`, `arm64-v8a`, `x86_64`), versionCode 64 |
-| [SHA256SUMS.txt](https://github.com/VoKiLike/QDone-To-Do-List/releases/download/v1.0.1/SHA256SUMS.txt) | Контрольные суммы SHA-256 |
+| [QDone-1.0.2-arm64-v8a.apk](https://github.com/VoKiLike/QDone-To-Do-List/releases/download/v1.0.2/QDone-1.0.2-arm64-v8a.apk) | ARM64 (`arm64-v8a`), versionCode 2065 — большинство современных телефонов |
+| [QDone-1.0.2-universal.apk](https://github.com/VoKiLike/QDone-To-Do-List/releases/download/v1.0.2/QDone-1.0.2-universal.apk) | Universal (`armeabi-v7a`, `arm64-v8a`, `x86_64`), versionCode 65 |
+| [SHA256SUMS.txt](https://github.com/VoKiLike/QDone-To-Do-List/releases/download/v1.0.2/SHA256SUMS.txt) | Контрольные суммы SHA-256 |
 
-**Обновление с 1.0.0.** Установите ARM64 или Universal APK поверх — удалять приложение не нужно. Пакет, production-ключ и versionCode совместимы; база, настройки, история и установленная модель KEEPER Lite 0.16 сохраняются.
+**Обновление с 1.0.1 или 1.0.0.** Установите ARM64 или Universal APK поверх — удалять приложение не нужно. Пакет, production-ключ и versionCode (65 / 2065) совместимы; база, настройки, история и установленная модель KEEPER Lite 0.16 сохраняются.
 
-**Переход с QDone 0.5.12 или Preview.** Прямое обновление невозможно из-за другой подписи: сохраните JSON-экспорт из старого QDone, удалите старую версию с тем же пакетом, установите 1.0.1 и импортируйте файл. Подробнее: [перенос из 0.5.12+62](docs/PHONE_0_5_12_TRANSFER_RU.md).
+**Переход с QDone 0.5.12 или Preview.** Прямое обновление невозможно из-за другой подписи: сохраните JSON-экспорт из старого QDone, удалите старую версию с тем же пакетом, установите 1.0.2 и импортируйте файл. Подробнее: [перенос из 0.5.12+62](docs/PHONE_0_5_12_TRANSFER_RU.md).
 
 APK подписан production-ключом QDone 1.0.0. SHA-256 сертификата: `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631`.
 
@@ -128,6 +129,7 @@ QDone не использует серверную базу или обязат�
 | [Архитектура](docs/ARCHITECTURE_RU.md) | Данные, Flutter/Kotlin, жизненный цикл и правила изменений |
 | [Сборка и выпуск](docs/BUILD_RELEASE_RU.md) | Production-подпись, сертификат и проверка APK |
 | [KEEPER Lite](docs/KEEPER_LITE_RU.md) | Формат `.qkeeper`, установка, замена и откат модели |
+| [Контракт черновика](docs/KEEPER_TASK_DRAFT_P1_RU.md) · [Извлечение полей](docs/KEEPER_SOURCE_FIELDS_RU.md) | Напоминания, повторы, длинные диктовки и правила разбора |
 | [Локальный помощник](docs/LOCAL_ASSISTANT_RU.md) | Быстрая запись и черновики задач |
 | [Дизайн-система](docs/DESIGN_SYSTEM_RU.md) | Интерфейс, шрифты и лицензии активов |
 | [История версий](CHANGELOG.md) | Изменения по релизам |

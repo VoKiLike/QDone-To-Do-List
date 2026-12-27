@@ -1,5 +1,5 @@
 param(
-    [string] $OutputDirectory = 'dist/qdone-1.0.1',
+    [string] $OutputDirectory = 'dist/qdone-1.0.2',
     [string] $ExpectedCertSha256 = $env:QDONE_RELEASE_CERT_SHA256
 )
 $ErrorActionPreference = 'Stop'
@@ -36,15 +36,15 @@ $gradleProperties = @(
     '--android-project-arg=qdoneKeeperLite=true',
     '--android-project-arg=qdoneProductionRelease=true'
 )
-$common = @('--release', '--build-name=1.0.1', '--build-number=64') + $gradleProperties
+$common = @('--release', '--build-name=1.0.2', '--build-number=65') + $gradleProperties
 Run-Flutter build apk @common '--target-platform=android-arm,android-arm64,android-x64'
-Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-1.0.1-universal.apk') -Force
-$split = @('--release', '--split-per-abi', '--build-name=1.0.1', '--build-number=64', '--target-platform=android-arm64') + $gradleProperties
+Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory 'QDone-1.0.2-universal.apk') -Force
+$split = @('--release', '--split-per-abi', '--build-name=1.0.2', '--build-number=65', '--target-platform=android-arm64') + $gradleProperties
 Run-Flutter build apk @split
-Copy-Item 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk' (Join-Path $OutputDirectory 'QDone-1.0.1-arm64-v8a.apk') -Force
-& (Join-Path $PSScriptRoot '../docs/android-qa/verify-release-1.0.1.ps1') -Directory $OutputDirectory -ExpectedCertSha256 $ExpectedCertSha256
+Copy-Item 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk' (Join-Path $OutputDirectory 'QDone-1.0.2-arm64-v8a.apk') -Force
+& (Join-Path $PSScriptRoot '../docs/android-qa/verify-release-1.0.2.ps1') -Directory $OutputDirectory -ExpectedCertSha256 $ExpectedCertSha256
 if ($LASTEXITCODE -ne 0) { throw 'Release APK verification failed.' }
-Get-ChildItem (Join-Path $OutputDirectory 'QDone-1.0.1-*.apk') -File |
+Get-ChildItem (Join-Path $OutputDirectory 'QDone-1.0.2-*.apk') -File |
     Get-FileHash -Algorithm SHA256 |
     ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
     Set-Content (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ascii

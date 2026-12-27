@@ -1,21 +1,21 @@
-# Документация QDone 1.0.1
+# Документация QDone 1.0.2
 
-Начните с [главной страницы проекта](../README.md). Раздел актуален для стабильного выпуска QDone 1.0.1+64 (`com.volkoweb.qdone`). Инструкции закрытых Preview-итераций удалены из текущего дерева и доступны только в истории Git; Preview-ветка `preview/qdone-0.6` остаётся отдельной ветвью разработки с пакетом `com.volkoweb.qdone.preview.v3`.
+Начните с [главной страницы проекта](../README.md). Раздел актуален для стабильного выпуска QDone 1.0.2+65 (`com.volkoweb.qdone`). Инструкции закрытых Preview-итераций удалены из текущего дерева и доступны только в истории Git; Preview-ветка `preview/qdone-0.6` остаётся отдельной ветвью разработки с пакетом `com.volkoweb.qdone.preview.v3`.
 
 [Правила для агентов](../AGENTS.md) · [Точка входа в актуальную архитектуру](../AGENT_ENTRYPOINT_RU.md).
 
 | Раздел | Содержание |
 |---|---|
 | [Архитектура](ARCHITECTURE_RU.md) · [Дизайн-код](DESIGN_SYSTEM_RU.md) | Карта данных, Flutter/Kotlin, жизненный цикл, интерфейс, шрифты и ресурсы |
-| [Сборка и выпуск 1.0.1](BUILD_RELEASE_RU.md) | Production-подпись и сертификат, скрипты сборки и проверки APK |
-| [Перенос из QDone 0.5.12+62](PHONE_0_5_12_TRANSFER_RU.md) | Production-ключ 1.0.0 и обновление 1.0.1 поверх 1.0.0, экспорт/импорт JSON, что не переносится и как сохранить историю |
+| [Сборка и выпуск 1.0.2](BUILD_RELEASE_RU.md) | Production-подпись и сертификат, скрипты сборки и проверки APK |
+| [Перенос из QDone 0.5.12+62](PHONE_0_5_12_TRANSFER_RU.md) | Production-ключ 1.0.0 и обновление 1.0.2 поверх 1.0.1/1.0.0, экспорт/импорт JSON, что не переносится и как сохранить историю |
 | [KEEPER Lite](KEEPER_LITE_RU.md) · [Локальный помощник](LOCAL_ASSISTANT_RU.md) · [Контракт черновика](KEEPER_TASK_DRAFT_P1_RU.md) · [Извлечение полей](KEEPER_SOURCE_FIELDS_RU.md) | Формат подписанного `.qkeeper`, установка модели 0.16/0.9/0.11, откат, приватность, быстрая запись и черновики |
 | [Архитектура напоминаний](android-reminders-v3.md) · [Права Android](android-qa/REMINDER_PERMISSION_RU.md) · [Виджет и иконки](android-qa/WIDGET_IDENTITY_062_RU.md) | Разрешения, доставка, внешние действия и ограничения лаунчера |
 | [План дня](day-plan.md) · [Повторы](recurrence-policy.md) · [Подзадачи](subtasks.md) · [Детали задачи](task-details.md) · [Метки статусов](task-status-visuals.md) | Просрочка, история, календарные слоты, чек-лист и состояния без цвета |
 | [Экран от края до края](android-qa/EDGE_TO_EDGE_RU.md) · [Стекло и частота кадров](android-qa/FROST_PERFORMANCE_RU.md) · [Экскурсия и виджет](android-qa/SPOTLIGHT_AND_WIDGET_RU.md) | Системные отступы, эффекты, ручная приёмка и воспроизводимый замер |
-| [Проверка Android APK](android-qa/ANDROID_QA.md) | `apksigner`, `inspect-apk.py`, `verify-release-1.0.1.ps1`, `adb install` на тестовом устройстве |
+| [Проверка Android APK](android-qa/ANDROID_QA.md) | `apksigner`, `inspect-apk.py`, `verify-release-1.0.2.ps1`, `adb install` на тестовом устройстве |
 | [Анимация Specter](SPECTER_MOTION_RU.md) · [Лицензии иконок](material-icons/NOTICE.md) · [Бренд](../tool/brand/README.md) | Спектр анимации, лицензии активов и происхождение бренда |
-| [Скриншоты 1.0.0](screenshots/1.0.0) · [Видео-демонстрация](media/QDone-Showcase.mp4) | Материалы, предоставленные владельцем для выпуска 1.0.0 (интерфейс не менялся в 1.0.1) |
+| [Скриншоты 1.0.0](screenshots/1.0.0) · [Видео-демонстрация](media/QDone-Showcase.mp4) | Материалы, предоставленные владельцем для выпуска 1.0.0 |
 
 [Проверочные инструменты](android-qa) содержат команды сравнения резервных копий, проверки ресурсов виджета и APK. [Уведомления о лицензиях иконок](material-icons/NOTICE.md) и [происхождение бренда](../tool/brand/README.md) относятся к соответствующим активам.
 
