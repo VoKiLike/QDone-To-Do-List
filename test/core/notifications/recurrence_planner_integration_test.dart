@@ -101,6 +101,10 @@ class _CountingRecurrence extends RecurrenceService {
 class _CapturingNotifications extends Fake implements NotificationService {
   final slots = <DateTime>[];
   @override
+  Future<T> withScheduleLease<T>(Future<T> Function() work) => work();
+  @override
+  Future<void> setRefillHint(DateTime? nextGap) async {}
+  @override
   Future<void> ensureInitialized() async {}
   @override
   Future<NotificationCapabilityStatus> capabilityStatus() async =>
