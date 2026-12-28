@@ -89,7 +89,9 @@ class NotificationBackgroundWorker {
     }
     if (!enabled) {
       await Workmanager().cancelByUniqueName(qdoneNotificationWorkerUniqueName);
-      await Workmanager().cancelByUniqueName(qdoneNotificationFiredWorkerUniqueName);
+      await Workmanager().cancelByUniqueName(
+        qdoneNotificationFiredWorkerUniqueName,
+      );
       return;
     }
     // A cold start must not overwrite an existing dense-queue cadence.

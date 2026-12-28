@@ -91,7 +91,9 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   Future<NotificationSchedulerStatus> _enqueue(
     Future<NotificationSchedulerStatus> Function() work,
   ) {
-    final result = _tail.then((_) => _notificationService.withScheduleLease(work));
+    final result = _tail.then(
+      (_) => _notificationService.withScheduleLease(work),
+    );
     // Propagate an error to this caller, not to unrelated work behind it.
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;

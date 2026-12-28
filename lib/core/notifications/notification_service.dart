@@ -126,7 +126,9 @@ class NotificationService {
     final token = await _scheduleChannel.invokeMethod<int>(
       'qdoneAcquireScheduleLease',
     );
-    if (token == null) throw StateError('Notification schedule lease unavailable');
+    if (token == null) {
+      throw StateError('Notification schedule lease unavailable');
+    }
     try {
       return await work();
     } finally {
@@ -134,7 +136,9 @@ class NotificationService {
         'qdoneReleaseScheduleLease',
         token,
       );
-      if (released != true) throw StateError('Notification schedule lease lost');
+      if (released != true) {
+        throw StateError('Notification schedule lease lost');
+      }
     }
   }
 
