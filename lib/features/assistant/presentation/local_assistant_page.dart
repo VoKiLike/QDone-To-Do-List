@@ -3,6 +3,10 @@ import 'package:qdone/features/settings/presentation/controllers/settings_contro
 import 'package:qdone/features/assistant/presentation/keeper_card_actions.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/data/keeper_task_query_service.dart';
+import 'package:qdone/features/assistant/data/keeper_saved_action_service.dart';
+import 'package:qdone/features/assistant/presentation/keeper_saved_action_card.dart';
+import 'package:qdone/features/tasks/domain/entities/task_reviewed_action.dart';
+import 'package:qdone/features/tasks/presentation/controllers/tasks_controller.dart';
 import 'package:qdone/core/widgets/qdone_route_masthead.dart';
 import 'package:qdone/shared/components/qdone_sidebar.dart';
 import 'dart:async';
@@ -70,6 +74,13 @@ class LocalAssistantPage extends ConsumerWidget {
       queryTasks: (input, now) => KeeperTaskQueryService.fromRepository(
         ref.read(taskRepositoryProvider),
       ).reply(input, localNow: now),
+      querySavedTasks: (input, now, hasOpenDraft) =>
+          KeeperSavedActionService.fromRepository(
+            ref.read(taskRepositoryProvider),
+          ).prepare(input, localNow: now, hasOpenDraft: hasOpenDraft),
+      applySavedTask: (action, isCurrent) => ref
+          .read(tasksControllerProvider.notifier)
+          .applyReviewed(action, isCurrent: isCurrent),
       coincidentCount: (due, now, excludeId) async {
         final matches = await KeeperTaskQueryService.fromRepository(
           ref.read(taskRepositoryProvider),
@@ -127,6 +138,8 @@ class AssistantWorkspace extends StatefulWidget {
     this.onSaveBatchKeeper,
     this.onEditBatchKeeper,
     this.queryTasks,
+    this.querySavedTasks,
+    this.applySavedTask,
     this.coincidentCount,
     this.defaultReminderMinutes = 15,
     this.motionStyle = KeeperMotionStyle.qbix,
@@ -152,6 +165,12 @@ class AssistantWorkspace extends StatefulWidget {
       onEditBatchKeeper;
   final Future<LocalReply?> Function(String input, DateTime localNow)?
   queryTasks;
+  final Future<KeeperSavedResponse?> Function(
+    String input, DateTime localNow, bool hasOpenDraft,
+  )? querySavedTasks;
+  final Future<bool> Function(
+    TaskReviewedAction action, bool Function() isCurrent,
+  )? applySavedTask;
   final Future<int> Function(
     DateTime due,
     DateTime localNow,
@@ -177,6 +196,19 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   String? _problem;
   bool _reviewing = false;
   bool _typed = false;
+
+  // In-memory capability bound to one conversation/turn. Never deserialize
+  // a stale saved-row approval from the transcript.
+  KeeperSavedResponse? _savedResponse;
+  KeeperSavedCandidate? _selectedSavedTask;
+  String? _savedTurnId;
+
+  void _clearSavedAction() {
+    _savedResponse = null;
+    _selectedSavedTask = null;
+    _savedTurnId = null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -235,6 +267,10 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && _savedResponse != null) {
+      // A reopened app must read the task again before displaying a review.
+      setState(_clearSavedAction);
+    }
     if (state == AppLifecycleState.paused && widget.model is KeeperLiteModel) {
       _cancel();
       unawaited(const KeeperBridge().release());
@@ -247,6 +283,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     _focus.unfocus();
     setState(() {
       _thread = thread;
+      _clearSavedAction();
       _typed = false;
       _problem = null;
     });
@@ -308,6 +345,15 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     final turn = ChatTurn(id: const Uuid().v4(), input: input);
     final stop = ChatStopToken();
     final history = _thread.turns;
+    final hasOpenDraft = history.any((t) =>
+        t.draft != null && !t.saved && !t.discarded && _thread.isCurrent(t));
+    final priorReview = _savedResponse != null;
+    final short = input.toLowerCase().trim().replaceFirst(RegExp(r'[.!]+$'), '');
+    final approveText = priorReview &&
+        const {'да', 'ок', 'верно', 'подтверждаю', 'согласен', 'согласна',
+          'все верно', 'всё верно', 'да, верно', 'сохрани', 'подтверди'}.contains(short);
+    final declineText = priorReview &&
+        const {'нет', 'отмена', 'отмени', 'не надо', 'не делай'}.contains(short);
     _text.clear();
     _focus.unfocus();
     setState(() {
@@ -316,11 +362,19 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
       _pending = turn.id;
       _stop = stop;
       _thread = _thread.append(turn);
+      if (!approveText) _clearSavedAction();
     });
     unawaited(_record(_store.save(_thread)));
     unawaited(_record(_store.select(_thread.id)));
     _scrollToLatest();
     try {
+      if (approveText || declineText) {
+        _finish(turn.update(kind: ChatTurnKind.reply, readOnlyQuery: true,
+          answer: approveText
+              ? 'Для изменения сохранённой задачи нажмите «Подтвердить изменение» на её карточке. Текст не меняет задачи.'
+              : 'Действие отменено. Задачи не изменены.'));
+        return;
+      }
       final model = widget.model;
       final now = widget.clock().toLocal();
       final shouldAnimate =
@@ -339,6 +393,19 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
             readOnlyQuery: true,
           ),
         );
+        return;
+      }
+      final saved = await widget.querySavedTasks?.call(input, now, hasOpenDraft);
+      if (!mounted || stop.isCancelled || _pending != turn.id) return;
+      if (saved != null) {
+        if (saved.candidates.isNotEmpty) {
+          _savedResponse = saved;
+          _savedTurnId = turn.id;
+          _selectedSavedTask = saved.requiresSelection ? null : saved.candidates.single;
+        }
+        _finish(turn.update(kind: ChatTurnKind.reply, readOnlyQuery: true,
+          answer: saved.candidates.isEmpty ? saved.text :
+              '${saved.text}\nКарточка действует в текущем чате до следующей команды или закрытия приложения.'));
         return;
       }
       final batch = KeeperBatch.parse(input);
@@ -625,6 +692,78 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     });
     unawaited(_record(_store.save(_thread)));
     _scrollToLatest();
+  }
+
+  Future<void> _confirmSavedAction(
+    ChatTurn turn, KeeperSavedResponse response, KeeperSavedCandidate chosen,
+  ) async {
+    final review = chosen.review;
+    final apply = widget.applySavedTask;
+    if (review == null || apply == null || _reviewing || _pending != null ||
+        _savedTurnId != turn.id || !identical(_savedResponse, response) ||
+        !identical(_selectedSavedTask, chosen)) {
+      return;
+    }
+    final threadId = _thread.id;
+    setState(() => _reviewing = true);
+    bool isCurrent() => mounted && _reviewing && _thread.id == threadId &&
+        _pending == null && _savedTurnId == turn.id &&
+        identical(_savedResponse, response) && identical(_selectedSavedTask, chosen);
+    try {
+      final success = await apply(review, isCurrent);
+      if (!mounted || _thread.id != threadId) return;
+      final answer = success
+          ? 'Изменение сохранённой задачи применено: ${KeeperSavedActionCard.actionName(review.operation)}.'
+          : 'Задача или срок изменились после просмотра. Повторите команду. Ничего не изменено этим действием.';
+      setState(() {
+        _clearSavedAction();
+        _thread = _thread.replace(turn.update(
+          kind: ChatTurnKind.reply, answer: answer, readOnlyQuery: true,
+        ));
+      });
+      await _record(_store.save(_thread));
+    } catch (_) {
+      if (mounted && _thread.id == threadId) {
+        setState(() {
+          _clearSavedAction();
+          _problem = 'Не удалось подтвердить результат. Проверьте задачу в плане перед повтором команды.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
+    }
+  }
+
+  Widget? _savedCard(ChatTurn turn) {
+    final response = _savedResponse;
+    if (response == null || _savedTurnId != turn.id) return null;
+    final chosen = _selectedSavedTask;
+    final enabled = !_reviewing && _pending == null;
+    return KeeperSavedActionCard(
+      response: response, selected: chosen, now: widget.clock(),
+      onChoose: !enabled ? null : (candidate) {
+        if (_savedTurnId != turn.id || !identical(_savedResponse, response) ||
+            _reviewing || _pending != null ||
+            !response.candidates.contains(candidate)) {
+          return;
+        }
+        setState(() => _selectedSavedTask = candidate);
+      },
+      onCancel: !enabled ? null : () {
+        if (_savedTurnId != turn.id || !identical(_savedResponse, response)) {
+          return;
+        }
+        setState(() {
+          _clearSavedAction();
+          _thread = _thread.replace(turn.update(kind: ChatTurnKind.reply,
+            answer: 'Действие отменено. Задачи не изменены.',
+            readOnlyQuery: true));
+        });
+        unawaited(_record(_store.save(_thread)));
+      },
+      onApply: !enabled || chosen == null || chosen.review == null
+          ? null : () => _confirmSavedAction(turn, response, chosen),
+    );
   }
 
   Future<void> _changeDraft(ChatTurn turn, {required bool edit}) async {
@@ -917,6 +1056,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                             return ChatTurnTile(
                               key: ValueKey(turn.id),
                               turn: turn,
+                              savedActionCard: _savedCard(turn),
                               motionStyle: widget.motionStyle,
                               defaultReminderMinutes:
                                   widget.defaultReminderMinutes,

@@ -151,6 +151,7 @@ class ChatTurnTile extends StatelessWidget {
     this.defaultReminderMinutes = 15,
     this.now,
     this.batchCoincidences = 0,
+    this.savedActionCard,
   });
   final ChatTurn turn;
   final VoidCallback? onEdit, onReview, onRestore, onDiscard, onResume;
@@ -159,6 +160,7 @@ class ChatTurnTile extends StatelessWidget {
   final int defaultReminderMinutes;
   final DateTime? now;
   final int batchCoincidences;
+  final Widget? savedActionCard;
   static String _offsetLabel(List<int> offsets) => offsets.isEmpty
       ? 'Без напоминания'
       : offsets.map(TaskFormOffset.label).join(' и ');
@@ -321,6 +323,7 @@ class ChatTurnTile extends StatelessWidget {
                 ),
               ),
             ),
+          if (savedActionCard != null) savedActionCard!,
           if (draft != null)
             Material(
               color: t.surface,

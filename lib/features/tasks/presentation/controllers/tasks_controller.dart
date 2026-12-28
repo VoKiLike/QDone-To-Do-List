@@ -8,6 +8,7 @@ import 'package:qdone/app/app_providers.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_reviewed_action.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
@@ -342,6 +343,31 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     _completionQueue = queued;
     await queued;
     return undone;
+  }
+
+  Future<bool> applyReviewed(TaskReviewedAction action, {
+    required bool Function() isCurrent,
+  }) async {
+    var applied = false;
+    final queued = _completionQueue.then((_) async {
+      if (!mounted || !isCurrent()) return;
+      final result = await _mutations.applyReviewed(
+        action, isCurrent: () => mounted && isCurrent(),
+      );
+      applied = result.applied;
+      if (!mounted || !applied) return;
+      if (action.operation == TaskReviewedOperation.restore) {
+        onCompletion?.call(null);
+      }
+      final summary = await _reload(showLoading: false);
+      if (mounted && result.completion != null) {
+        onCompletion?.call(TaskCompletionFeedback(result.completion!, summary));
+      }
+    });
+    // Do not poison the normal completion queue after an unrelated failure.
+    _completionQueue = queued.catchError((Object _) {});
+    await queued;
+    return applied;
   }
 
   Future<void> restore(Task task) {

@@ -6,6 +6,7 @@ import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import 'package:qdone/features/tasks/domain/entities/reminder.dart';
 import 'package:qdone/features/tasks/domain/entities/task.dart';
+import 'package:qdone/features/tasks/domain/entities/task_reviewed_action.dart';
 import 'package:qdone/features/tasks/domain/entities/task_category.dart';
 import 'package:qdone/features/tasks/domain/entities/task_enums.dart';
 import 'package:qdone/features/tasks/domain/entities/task_occurrence_completion.dart';
@@ -165,6 +166,7 @@ class TaskMutationService {
     bool awaitReminders = false,
     bool currentOccurrenceOnly = false,
     Future<void> Function()? onCommitted,
+    bool Function(Task latest)? reviewGuard,
   }) async {
     final key = occurrenceKey(shown);
     final receipt = await repository.completionTransaction(() async {
@@ -172,7 +174,8 @@ class TaskMutationService {
       if (latest == null ||
           latest.isArchived ||
           latest.isCompleted ||
-          await repository.completionFor(key) != null) {
+          await repository.completionFor(key) != null ||
+          reviewGuard?.call(latest) == false) {
         return null;
       }
       final current = occurrenceKey(latest);
@@ -296,9 +299,20 @@ class TaskMutationService {
     bool currentOccurrenceOnly = false,
     Future<void> Function()? onCommitted,
   }) async {
+    await _restore(shown, awaitReminders: awaitReminders,
+      currentOccurrenceOnly: currentOccurrenceOnly, onCommitted: onCommitted);
+  }
+
+  Future<bool> _restore(
+    Task shown, {
+    bool awaitReminders = false,
+    bool currentOccurrenceOnly = false,
+    Future<void> Function()? onCommitted,
+    bool Function(Task latest)? reviewGuard,
+  }) async {
     final changed = await repository.completionTransaction(() async {
       final latest = await _latestTask(shown.id);
-      if (latest == null) return false;
+      if (latest == null || reviewGuard?.call(latest) == false) return false;
       final key = occurrenceKey(shown);
       final current = occurrenceKey(latest);
       if (currentOccurrenceOnly &&
@@ -306,7 +320,8 @@ class TaskMutationService {
         return false;
       }
       if (key != current || !latest.isCompleted) {
-        if (await repository.completionFor(key) == null) return false;
+        if (await repository.completionFor(key) == null ||
+            reviewGuard?.call(latest) == false) { return false; }
         await repository.removeCompletion(key);
         if (shown.dueDateTime.isBefore(latest.dueDateTime) &&
             !latest.isArchived) {
@@ -334,6 +349,7 @@ class TaskMutationService {
     if (changed) {
       await _afterOccurrenceCommitted(onCommitted, awaitReminders);
     }
+    return changed;
   }
 
   /// Never publish an optimistic completion. Conversely, never make the
@@ -370,14 +386,26 @@ class TaskMutationService {
   }
 
   Future<void> archive(Task task) async {
-    final latest = await _latestTask(task.id) ?? task;
-    await _save(
-      latest.copyWith(
-        status: TaskStatus.archived,
-        completedAt: latest.completedAt ?? DateTime.now(),
-        isArchived: true,
-      ),
-    );
+    await _archive(task);
+  }
+
+  Future<bool> _archive(
+    Task task, {bool Function(Task latest)? reviewGuard}
+  ) async {
+    final changed = await repository.completionTransaction(() async {
+      final latest = await _latestTask(task.id);
+      if (latest == null || reviewGuard?.call(latest) == false) return false;
+      await repository.upsert(
+        latest.copyWith(
+          status: TaskStatus.archived,
+          completedAt: latest.completedAt ?? _clock(),
+          isArchived: true,
+        ),
+      );
+      return true;
+    });
+    if (changed) await _reconcileAfterCompletion();
+    return changed;
   }
 
   Future<void> delete(Task task) async {
@@ -403,33 +431,44 @@ class TaskMutationService {
     }
   }
 
-  Future<void> snooze(Task task, Duration duration) => _moveActive(task, (
-    latest,
-  ) {
-    final next = _clock().add(duration);
-    return latest.copyWith(
-      dueDate: DateTime(next.year, next.month, next.day),
-      recurrenceRule: _explicitMoveRule(latest, next),
-      dueTime: TimeOfDay(hour: next.hour, minute: next.minute),
-      reminders: [Reminder(id: _uuid.v4(), taskId: task.id, dateTime: next)],
-    );
-  });
+  Future<void> snooze(Task task, Duration duration) async {
+    await _moveActive(task, (latest) => _snoozed(latest, _clock().add(duration)));
+  }
 
-  Future<void> reschedule(Task task, DateTime dateTime) => _moveActive(
-    task,
-    (latest) => _moveTaskSchedule(
-      latest,
-      dateTime,
-    ).copyWith(recurrenceRule: _explicitMoveRule(latest, dateTime)),
+  Task _snoozed(Task latest, DateTime next) => latest.copyWith(
+    dueDate: DateTime(next.year, next.month, next.day),
+    recurrenceRule: _explicitMoveRule(latest, next),
+    dueTime: TimeOfDay(hour: next.hour, minute: next.minute),
+    reminders: [Reminder(id: _uuid.v4(), taskId: latest.id, dateTime: next)],
   );
 
-  Future<void> _moveActive(Task shown, Task Function(Task) move) async {
+  Future<void> reschedule(Task task, DateTime dateTime) async {
+    await _moveActive(task, (latest) => _rescheduled(latest, dateTime));
+  }
+
+  Task _rescheduled(Task latest, DateTime due) =>
+      _moveTaskSchedule(latest, due).copyWith(
+        recurrenceRule: _explicitMoveRule(latest, due),
+      );
+
+  Future<bool> _moveActive(
+    Task shown, Task Function(Task) move, {
+    bool Function(Task latest)? reviewGuard,
+  }) async {
     final changed = await repository.completionTransaction(() async {
       final latest = await _latestTask(shown.id);
-      if (latest == null) return false;
+      if (latest == null || reviewGuard?.call(latest) == false) return false;
+      final moved = move(latest);
+      // A reviewed move cannot reuse a completed occurrence. Check inside the
+      // transaction, never as an independent preflight query.
+      if (reviewGuard != null &&
+          (await repository.completionFor(occurrenceKey(moved)) != null ||
+           !reviewGuard(latest))) {
+        return false;
+      }
       if (latest.isCompleted) await _forgetTerminalCompletion(latest);
       await repository.upsert(
-        move(latest).copyWith(
+        moved.copyWith(
           status: TaskStatus.active,
           clearCompletedAt: true,
           clearTerminalCompletion: true,
@@ -439,6 +478,41 @@ class TaskMutationService {
       return true;
     });
     if (changed) await _reconcileAfterCompletion();
+    return changed;
+  }
+
+  /// Exactly one reviewed current row. The UI guard and revision comparison
+  /// execute inside the same repository transaction as ordinary mutations.
+  Future<({bool applied, TaskCompletionReceipt? completion})> applyReviewed(
+    TaskReviewedAction action, {
+    required bool Function() isCurrent,
+  }) async {
+    bool guard(Task latest) => isCurrent() &&
+        action.matches(latest) &&
+        action.validationError(_clock(), latest: latest) == null;
+    if (!isCurrent()) return (applied: false, completion: null);
+    final task = action.task;
+    switch (action.operation) {
+      case TaskReviewedOperation.complete:
+        final receipt = await complete(task, currentOccurrenceOnly: true,
+          reviewGuard: guard);
+        return (applied: receipt != null, completion: receipt);
+      case TaskReviewedOperation.archive:
+        final ok = await _archive(task, reviewGuard: guard);
+        return (applied: ok, completion: null);
+      case TaskReviewedOperation.restore:
+        final ok = await _restore(task, reviewGuard: guard);
+        return (applied: ok, completion: null);
+      case TaskReviewedOperation.reschedule:
+      case TaskReviewedOperation.snooze:
+        final due = action.due;
+        if (due == null) return (applied: false, completion: null);
+        final ok = await _moveActive(task, (latest) =>
+          action.operation == TaskReviewedOperation.snooze
+              ? _snoozed(latest, due) : _rescheduled(latest, due),
+          reviewGuard: guard);
+        return (applied: ok, completion: null);
+    }
   }
 
   Future<bool> toggleFromWidget(String taskId) async {
