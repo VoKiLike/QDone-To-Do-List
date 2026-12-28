@@ -148,6 +148,13 @@ final class KeeperSourceTitle {
     r'^(?:(?:пожалуйста|давай)[, ]+)?(?:поставь|создай|запиши|запланируй|добавь)(?:те)?(?:\s+мне)?(?:(\s*[:—–-]\s*)|\s+)',
     caseSensitive: false,
   );
+  // Spoken task introductions are wrappers only when a separate native
+  // TITLE exactly covers the meaningful action after the wrapper and
+  // verified schedule. Do not strip such words from a literal/native title.
+  static final _spokenCommand = RegExp(
+    r'^(?:(?:пожалуйста|давай)[, ]+)?(?:у меня задача|мне нужно|мне надо|надо будет|нужно|надо|на повестке|задача|занеси|запланировать|запиши в задачи)(?:\s*[:—–-]\s*|\s+)',
+    caseSensitive: false,
+  );
   static final _action = RegExp(
     r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?:\s|$)',
     caseSensitive: false,
@@ -263,6 +270,26 @@ final class KeeperSourceTitle {
     // promoting quoted text. Return null deliberately: preserve native TITLE.
     if (c == null && modelTitle != null) {
       final native = modelTitle.trim();
+      // The initial strip handles a date/time at either edge. A fully
+      // source-proven introduction can follow the schedule as well.
+      for (final residual in [original, s]) {
+        final commandMask = keeperQuotedStructure(residual);
+        if (commandMask == null) continue;
+        final introduction =
+            _command.firstMatch(commandMask) ??
+            _spokenCommand.firstMatch(commandMask);
+        if (introduction == null) continue;
+        final candidate = stripSchedule(
+          residual.substring(introduction.end).trim(),
+        ).text.replaceAll(edge, '');
+        final shape = keeperQuotedStructure(candidate);
+        if (shape != null &&
+            !_meta.hasMatch(shape) &&
+            (_action.hasMatch(candidate) || _command.hasMatch(commandMask)) &&
+            candidate.toLowerCase() == native.toLowerCase()) {
+          return null; // Preserve the model's exact, grounded title.
+        }
+      }
       for (final residual in [original, s]) {
         final commandMask = keeperQuotedStructure(residual);
         if (commandMask == null) continue;

@@ -47,6 +47,90 @@ class _Bridge extends KeeperBridge {
 }
 
 void main() {
+  test(
+    'source-proven introduction does not override an exact native title',
+    () {
+      for (final wrapper in [
+        'У меня задача',
+        'Мне надо',
+        'Мне нужно',
+        'Нужно',
+        'Надо будет',
+        'Задача:',
+        'На повестке',
+        'Занеси',
+        'Запланировать',
+        'Запиши в задачи',
+      ]) {
+        const title = 'перенести монитор на стенд';
+        final source = '$wrapper $title завтра в 12:34';
+        final reply = KeeperLiteModel.propose(
+          source,
+          _native(source, [
+            ('TITLE', title),
+            ('DATE', 'завтра'),
+            ('TIME', '12:34'),
+          ]),
+          null,
+          localNow: _now,
+        );
+        expect(reply.draft?.title, title, reason: source);
+        expect(reply.draft?.keeper?.dateKey, '2031-04-09');
+        expect(reply.draft?.keeper?.timeKey, '12:34');
+      }
+      const explicit = 'Завтра в 15:12 создай задачу Проверь кабели';
+      expect(
+        KeeperLiteModel.propose(
+          explicit,
+          _native(explicit, [
+            ('TITLE', 'Проверь кабели'),
+            ('DATE', 'Завтра'),
+            ('TIME', '15:12'),
+          ]),
+          null,
+          localNow: _now,
+        ).draft!.title,
+        'Проверь кабели',
+      );
+      // No commander-removal when the native model actually named the whole
+      // literal phrase, or an imperative fragment not equal to the residue.
+      const literal = 'Завтра надо записать инструкции';
+      expect(
+        KeeperLiteModel.propose(
+          literal,
+          _native(literal, [
+            ('TITLE', 'надо записать инструкции'),
+            ('DATE', 'Завтра'),
+          ]),
+          null,
+          localNow: _now,
+        ).draft!.title,
+        'надо записать инструкции',
+      );
+    },
+  );
+
+  test('numbered checklist ends at separately labeled schedule after period', () {
+    const source =
+        'Создай задачу разобрать шкаф. Подзадачи: 1) снять полки 2) сложить крепёж. Дата: завтра; время: 15:10';
+    final draft = KeeperLiteModel.propose(
+      source,
+      _native(source, [
+        ('TITLE', 'разобрать шкаф'),
+        ('SUBTASK', 'снять полки'),
+        ('SUBTASK', 'сложить крепёж'),
+        ('DATE', 'завтра'),
+        ('TIME', '15:10'),
+      ]),
+      null,
+      localNow: _now,
+    ).draft!;
+    expect(draft.title, 'разобрать шкаф');
+    expect(draft.checklist, ['снять полки', 'сложить крепёж']);
+    expect(draft.keeper!.dateKey, '2031-04-09');
+    expect(draft.keeper!.timeKey, '15:10');
+  });
+
   test('adjacent native TITLE spans may join, but not over other fields', () {
     const source = 'Проверить комплект стенда, дата: завтра; время: 15:10';
     final draft = KeeperLiteModel.propose(
@@ -160,7 +244,7 @@ void main() {
   test(
     'opt-in trace captures actual post-parser native call and final draft',
     () async {
-      const text = 'Проверить стенд, приоритет высокий';
+      const text = 'Проверить стенд, приоритет высокий, по энергии средняя';
       final events = <KeeperTraceEvent>[];
       final result = await KeeperLiteModel(_Bridge(), trace: events.add).reply(
         history: const [],
@@ -178,6 +262,7 @@ void main() {
       expect(draft.source, text);
       expect(draft.proposal, same(result));
       expect(draft.proposal.draft!.keeper!.values['PRIORITY'], 'высокий');
+      expect(draft.proposal.draft!.keeper!.energy?.name, 'medium');
     },
   );
 }

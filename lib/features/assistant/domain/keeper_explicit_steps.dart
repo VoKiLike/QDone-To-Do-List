@@ -16,7 +16,7 @@ final class KeeperExplicitSteps {
     caseSensitive: false,
   );
   static final _suffix = RegExp(
-    r'(?:[,;]\s*|\n\s*)(?=(?:дата|время|категория|место|приоритет|повтор|напоминание|название|заголовок)\s*:)',
+    r'(?:[,;]\s*|\n\s*|\.\s+)(?=(?:дата|время|категория|место|приоритет|повтор|напоминание|название|заголовок)\s*:)',
     caseSensitive: false,
   );
   static final _nestedField = RegExp(
