@@ -152,6 +152,52 @@ final class KeeperSourceTitle {
     r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?:\s|$)',
     caseSensitive: false,
   );
+
+  /// Reassemble only adjacent, unambiguous native fragments of one title.
+  /// Offsets refer to the unchanged UTF-16 view; masked source payloads,
+  /// unrelated labels, punctuation, or a second action are not bridged.
+  static String? joinNativeFragments(
+    String source,
+    List<Map> spans,
+    List<String> titles,
+  ) {
+    final pieces = spans.where((span) => span['label'] == 'TITLE').toList()
+      ..sort((a, b) => (a['start'] as int).compareTo(b['start'] as int));
+    if (pieces.length != titles.length || pieces.length < 2) return null;
+    final start = pieces.first['start'] as int;
+    final end = pieces.last['end'] as int;
+    if (start < 0 || end > source.length || end - start > 200) return null;
+    for (var i = 0; i < pieces.length; i++) {
+      final part = pieces[i];
+      final a = part['start'] as int, b = part['end'] as int;
+      if (a < 0 ||
+          b <= a ||
+          b > source.length ||
+          source.substring(a, b) != part['text']) {
+        return null;
+      }
+      if (i > 0) {
+        final previous = pieces[i - 1]['end'] as int;
+        if (a <= previous ||
+            !RegExp(r'^[ \t]+$').hasMatch(source.substring(previous, a)) ||
+            _action.hasMatch(source.substring(a, b))) {
+          return null;
+        }
+      }
+    }
+    for (final span in spans) {
+      if (span['label'] == 'TITLE') continue;
+      if ((span['start'] as int) < end && (span['end'] as int) > start) {
+        return null;
+      }
+    }
+    final joined = source.substring(start, end);
+    if (_meta.hasMatch(joined) || RegExp(r'[,.:;«»"“”\r\n]').hasMatch(joined)) {
+      return null;
+    }
+    return joined;
+  }
+
   static String? recover(
     String parentInput, {
     required String? modelTitle,

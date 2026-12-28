@@ -34,6 +34,8 @@
 
 Все короткие Kotlin-имена в таблице относятся к `android/app/src/main/kotlin/com/example/flutter_to_do_list_app/` (кроме `Keeper*` в `src/keeperOn`); файлы `presentation/widgets` в строках задач — к `lib/features/tasks/`. Для проверки ищите символ по `rg`, а не по историческому номеру строки.
 
+- **Границы между моделью и приложением (не выпущено):** `KeeperLiteModel` — `KeeperTraceEvent` (только опциональный in-memory QA, без сетевого/файлового журнала), `KeeperSourceTitle.joinNativeFragments`, `KeeperSourceCategory.licensesCustomNative`; проверка `keeper_grounded_native_test.dart`. Явные параметры, отрицания, несогласованные поля, актуальность и подтверждение остаются обязательными; диагностика показывает фактический ввод модели после разбора явных параметров, а не только исходную строку.
+
 ## Состояние проверки 1.0.4 (28.12.2026)
 
 - Импортирован накопительный `QDone-main-p3-title-fix.bundle` (SHA-256 `0d9d2f73d8be06af7315947b5f2b37ac4ffea4e7db3c4cd66f42c1b78ccac861`): `git bundle verify` — OK, fast-forward `dad44a60657031fcbf20e478195458b5043d697c` → `21508adc6b4f95385dbaeb78edc662a2af291c91`; история `main` не переписывалась, force-push не использовался. GPL-3.0-only сохранена; стабильная модель KEEPER Lite 0.16, её веса, доверенный публичный ключ и контракт `keeper-nlu-v1` не менялись. Подпись Keeper 0.17 и её публикация в этой задаче не выполнялись (частная задача другого агента).

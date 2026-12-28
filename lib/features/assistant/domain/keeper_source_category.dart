@@ -26,6 +26,52 @@ final class KeeperSourceCategory {
     caseSensitive: false,
   );
 
+  /// Keep an exact native custom-category span only after a separately
+  /// delimited positive spoken category directive. The native span must cover
+  /// the complete value: a partial name, residual prose, negation, competing
+  /// fields, or an ordinary noun mention never licenses a category.
+  static bool licensesCustomNative(String source, int start, int end) {
+    final shape = keeperQuotedStructure(source);
+    if (shape == null ||
+        start < 0 ||
+        end <= start ||
+        end > source.length ||
+        shape.substring(start, end) != source.substring(start, end)) {
+      return false;
+    }
+    final value = source.substring(start, end);
+    if (value.length > 40 ||
+        value.trim() != value ||
+        !RegExp(
+          r'^[а-яёa-z0-9][а-яёa-z0-9 -]*$',
+          caseSensitive: false,
+        ).hasMatch(value) ||
+        _competing.hasMatch(value) ||
+        RegExp(
+          '(?<![а-яё])$_field(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(value) ||
+        RegExp(
+          r'(?<![а-яё])(?:сегодня|завтра|послезавтра|вчера|вместо|потом|если|может|не|нет)(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(value)) {
+      return false;
+    }
+    final before = shape.substring(0, start);
+    if (!RegExp(
+      r'(?:^|[,;])\s*(?:в категорию|в категории)\s*[:=—–-]?\s*$',
+      caseSensitive: false,
+    ).hasMatch(before)) {
+      return false;
+    }
+    final after = shape.substring(end);
+    return RegExp(r'^\s*(?:[.]\s*)?$').hasMatch(after) ||
+        RegExp(
+          '^\\s*[,;]\\s*(?=$_field(?:\\s*[:=—–-]|\\s+))',
+          caseSensitive: false,
+        ).hasMatch(after);
+  }
+
   static Never _uncertain() => throw const FormatException(
     'Уточните одну категорию задачи, например: «Категория: Работа».',
   );

@@ -77,10 +77,39 @@ class KeeperBridge {
       (throw const FormatException('Кипер не вернул ответ.'));
 }
 
+/// Optional host-QA instrumentation. No sink is installed in production;
+/// events are synchronous, in-memory only, never persisted or uploaded.
+/// The native stage records exactly what was sent to inference, including
+/// the post-parser input and actual context (which may differ from raw text).
+sealed class KeeperTraceEvent {
+  const KeeperTraceEvent();
+}
+
+final class KeeperNativeTrace extends KeeperTraceEvent {
+  KeeperNativeTrace(this.text, this.context, Map<Object?, Object?> result)
+    : result = Map.unmodifiable({
+        ...result,
+        if (result['spans'] case List spans)
+          'spans': List.unmodifiable([
+            for (final span in spans)
+              span is Map ? Map.unmodifiable(span) : span,
+          ]),
+      });
+  final String text, context;
+  final Map<Object?, Object?> result;
+}
+
+final class KeeperDraftTrace extends KeeperTraceEvent {
+  const KeeperDraftTrace(this.source, this.proposal);
+  final String source;
+  final LocalReply proposal;
+}
+
 /// Conservative mobile KEEPER Lite: the model identifies spans, never actions on the user's database.
 /// Only the latest displayed, unsaved card in *this* conversation is eligible for a correction.
 class KeeperLiteModel implements LocalConversationModel {
-  const KeeperLiteModel(this.bridge, {this.version});
+  const KeeperLiteModel(this.bridge, {this.version, this.trace});
+  final void Function(KeeperTraceEvent)? trace;
   final KeeperBridge bridge;
   final String? version;
   @override
@@ -92,13 +121,23 @@ class KeeperLiteModel implements LocalConversationModel {
     required String input,
     required DateTime localNow,
     required ChatStopToken stop,
-  }) => _reply(
-    history: history,
-    input: input,
-    localNow: localNow,
-    stop: stop,
-    depth: 0,
-  );
+  }) async {
+    final proposal = await _reply(
+      history: history,
+      input: input,
+      localNow: localNow,
+      stop: stop,
+      depth: 0,
+    );
+    trace?.call(KeeperDraftTrace(input, proposal));
+    return proposal;
+  }
+
+  Future<Map<Object?, Object?>> _predict(String text, String context) async {
+    final result = await bridge.predict(text, context);
+    if (trace != null) trace!(KeeperNativeTrace(text, context, result));
+    return result;
+  }
 
   Future<LocalReply> _reply({
     required List<ChatTurn> history,
@@ -437,7 +476,7 @@ class KeeperLiteModel implements LocalConversationModel {
       for (final c in {context, minimal}) {
         if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
         try {
-          result = await bridge.predict(bridgeInput, c);
+          result = await _predict(bridgeInput, c);
           ran = true;
           break;
         } on PlatformException catch (first) {
@@ -451,7 +490,7 @@ class KeeperLiteModel implements LocalConversationModel {
         final projected = KeeperExplicitSteps.inferenceInput(bridgeInput);
         if (projected == null) throw PlatformException(code: 'input');
         if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
-        result = await bridge.predict(projected, minimal);
+        result = await _predict(projected, minimal);
         if (result['intent'] != 'CREATE' ||
             result['decision'] != 'CREATE' ||
             result['authorization'] != 'NONE') {
@@ -785,7 +824,15 @@ class KeeperLiteModel implements LocalConversationModel {
             continue;
           }
           final a = item['start'] as int, b = item['end'] as int;
-          if (!edit.ranges.any((r) => a >= r.start && b <= r.end)) {
+          // The fully consumed single-edit grammar owns its wrapper. A
+          // broad native TITLE covering the entire command does not mean
+          // the user requested a rename. Keep every other conflicting
+          // field strict, even when a native span happens to match.
+          final wholeCommandTitle =
+              item['label'] == 'TITLE' &&
+              input.substring(a, b).trim() == input.trim();
+          if (!wholeCommandTitle &&
+              !edit.ranges.any((r) => a >= r.start && b <= r.end)) {
             return lockedReply('Уточните одно изменение списка подзадач.');
           }
         }
@@ -944,9 +991,10 @@ class KeeperLiteModel implements LocalConversationModel {
           continue;
         }
         if (!RegExp(
-          r'^(?:работа|рабочая|рабочее|рабочий|уч[её]ба|учебная|учебное|личное|личная|личный)$',
-          caseSensitive: false,
-        ).hasMatch(name.trim())) {
+              r'^(?:работа|рабочая|рабочее|рабочий|уч[её]ба|учебная|учебное|личное|личная|личный)$',
+              caseSensitive: false,
+            ).hasMatch(name.trim()) &&
+            !KeeperSourceCategory.licensesCustomNative(parentInput, a, b)) {
           continue;
         }
         licensed.add(name);
@@ -985,6 +1033,20 @@ class KeeperLiteModel implements LocalConversationModel {
         update: update,
       );
       if (recovered != null) fields['DATE'] = [recovered];
+    }
+    // Two or more native TITLE fragments in one contiguous source phrase
+    // are not competing titles. Recover only the section the model actually
+    // highlighted; never concatenate over a date, metadata or punctuation.
+    if (!update &&
+        quotedTitle == null &&
+        fields['TITLE'] != null &&
+        fields['TITLE']!.length > 1) {
+      final joinedTitle = KeeperSourceTitle.joinNativeFragments(
+        parentInput,
+        effectiveSpans,
+        fields['TITLE']!,
+      );
+      if (joinedTitle != null) fields['TITLE'] = [joinedTitle];
     }
     final relativeEdit =
         update &&
