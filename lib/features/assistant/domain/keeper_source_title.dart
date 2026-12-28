@@ -141,6 +141,17 @@ final class KeeperSourceTitle {
     r'(?<![а-яё])(?:сегодня|завтра|послезавтра|дата|время|место\s*:|заголовок|название|категория|описание|подзадач[аиу]|приоритет|энергия|напомни|повтор|задачу|через|примерно|поправка|либо|или|если|может|вернее|потом|хотя|отмени|не\s+(?:надо|нужно|знаю|создавай|сохраняй|добавляй))(?![а-яё])|\d+:\d\d|[?!;\n]',
     caseSensitive: false,
   );
+  // A standalone creation verb is ambiguous in ordinary prose. It is
+  // a wrapper only when the exact native title occupies the entire residual
+  // source and begins with an action infinitive, or is explicitly separated.
+  static final _bareCommand = RegExp(
+    r'^(?:(?:пожалуйста|давай)[, ]+)?(?:поставь|создай|запиши|запланируй|добавь)(?:те)?(?:\s+мне)?(?:(\s*[:—–-]\s*)|\s+)',
+    caseSensitive: false,
+  );
+  static final _action = RegExp(
+    r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?:\s|$)',
+    caseSensitive: false,
+  );
   static String? recover(
     String parentInput, {
     required String? modelTitle,
@@ -162,7 +173,6 @@ final class KeeperSourceTitle {
       s = s.substring(0, tail.start);
     }
     s = s.trim();
-    bool removed = false;
     // Recognized schedule at either edge only. Never remove digits or a
     // preposition on its own, approximate a clock, or strip from the middle.
     final values = [
@@ -170,25 +180,56 @@ final class KeeperSourceTitle {
       if (time?.trim().isNotEmpty == true) time!,
     ];
     final edge = RegExp(r'^[\s,;.]+|[\s,;.]+$');
-    for (var p = 0; p < 2; p++) {
-      for (final v in values) {
-        final pattern = RegExp.escape(v.trim()).replaceAll(' ', r'\s+');
-        final lead = RegExp(
-          '^(?:(?:на|во?|к|дата|время)\\s*:?\\s+)?(?:$pattern)(?![а-яёa-z0-9])[,;:.\\s]*',
-          caseSensitive: false,
-        );
-        final end = RegExp(
-          '(?:[,;]\\s*|\\s+)(?:(?:на|во?|к|дата|время)\\s*:?\\s+)?(?:$pattern)[.,;\\s]*\$',
-          caseSensitive: false,
-        );
-        final shape = keeperQuotedStructure(s)!;
-        final l = lead.firstMatch(shape), r = end.firstMatch(shape);
-        if (l != null) {
-          s = s.substring(l.end).trim();
-          removed = true;
-        } else if (r != null) {
-          s = s.substring(0, r.start).trim();
-          removed = true;
+    ({String text, bool removed}) stripSchedule(String text) {
+      var s = text;
+      bool removed = false;
+      for (var p = 0; p < 2; p++) {
+        for (final v in values) {
+          final pattern = RegExp.escape(v.trim()).replaceAll(' ', r'\s+');
+          final lead = RegExp(
+            '^(?:(?:на|во?|к|дата|время)\\s*:?\\s+)?(?:$pattern)(?![а-яёa-z0-9])[,;:.\\s]*',
+            caseSensitive: false,
+          );
+          final end = RegExp(
+            '(?:[,;]\\s*|\\s+)(?:(?:на|во?|к|дата|время)\\s*:?\\s+)?(?:$pattern)[.,;\\s]*\$',
+            caseSensitive: false,
+          );
+          final shape = keeperQuotedStructure(s)!;
+          final l = lead.firstMatch(shape), r = end.firstMatch(shape);
+          if (l != null) {
+            s = s.substring(l.end).trim();
+            removed = true;
+          } else if (r != null) {
+            s = s.substring(0, r.start).trim();
+            removed = true;
+          }
+        }
+      }
+      return (text: s, removed: removed);
+    }
+
+    final original = s;
+    final result = stripSchedule(s);
+    s = result.text;
+    final removed = result.removed;
+    // Confirm a bare wrapper before or after a recognized schedule, without
+    // accepting fragments, ambiguous noun-only imperative titles, or
+    // promoting quoted text. Return null deliberately: preserve native TITLE.
+    if (c == null && modelTitle != null) {
+      final native = modelTitle.trim();
+      for (final residual in [original, s]) {
+        final commandMask = keeperQuotedStructure(residual);
+        if (commandMask == null) continue;
+        final command = _bareCommand.firstMatch(commandMask);
+        if (command == null) continue;
+        final body = residual.substring(command.end).trim();
+        final candidate = stripSchedule(body).text.replaceAll(edge, '');
+        final shape = keeperQuotedStructure(candidate);
+        if (shape != null &&
+            !_meta.hasMatch(shape) &&
+            (command[1] != null || _action.hasMatch(candidate)) &&
+            candidate.toLowerCase() == native.toLowerCase()) {
+          return null;
         }
       }
     }
@@ -212,10 +253,7 @@ final class KeeperSourceTitle {
           '(?<![а-яёa-z0-9])${RegExp.escape(native)}(?![а-яёa-z0-9])',
           caseSensitive: false,
         ).hasMatch(s);
-    final action = RegExp(
-      r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?:\s|$)',
-      caseSensitive: false,
-    ).hasMatch(s);
+    final action = _action.hasMatch(s);
     // If the native label spans the whole noun title *and* a validated
     // adjacent clock/day, the remaining exact source phrase is evidence too.
     // Do not turn arbitrary substrings or noun locations into a title.

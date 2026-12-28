@@ -172,6 +172,127 @@ void main() {
     },
   );
   test(
+    'preserve exact native title after an independently grounded command wrapper',
+    () {
+      final cases = <(String, String, String?, String?, String)>[
+        (
+          'Завтра в 08:40 запиши проверить насос',
+          'проверить насос',
+          'завтра',
+          '08:40',
+          'проверить насос',
+        ),
+        (
+          'Создай сегодня в 13:15 подготовить образцы',
+          'подготовить образцы',
+          'сегодня',
+          '13:15',
+          'подготовить образцы',
+        ),
+        (
+          'Добавь собрать макет на завтра в 09:20',
+          'собрать макет',
+          'завтра',
+          '09:20',
+          'собрать макет',
+        ),
+        (
+          'Пожалуйста, запланируй отвезти пакеты в 17:20',
+          'отвезти пакеты',
+          null,
+          '17:20',
+          'отвезти пакеты',
+        ),
+        (
+          'Завтра запиши номер двигателя',
+          'номер двигателя',
+          'завтра',
+          null,
+          'запиши номер двигателя',
+        ),
+        (
+          'Сегодня поставь подпись',
+          'подпись',
+          'сегодня',
+          null,
+          'поставь подпись',
+        ),
+        (
+          'Завтра запиши проверить насос перед запуском',
+          'проверить насос',
+          'завтра',
+          null,
+          'запиши проверить насос перед запуском',
+        ),
+        (
+          'Завтра запиши проверить насос',
+          'запиши проверить насос',
+          'завтра',
+          null,
+          'запиши проверить насос',
+        ),
+        (
+          'Завтра подготовить конспект лекции',
+          'конспект',
+          'завтра',
+          null,
+          'подготовить конспект лекции',
+        ),
+        (
+          'Создай задачу проверить датчик завтра',
+          'датчик',
+          'завтра',
+          null,
+          'проверить датчик',
+        ),
+      ];
+      for (final (source, native, date, time, expected) in cases) {
+        expect(
+          KeeperSourceTitle.recover(
+                source,
+                modelTitle: native,
+                date: date,
+                time: time,
+              ) ??
+              native,
+          expected,
+          reason: source,
+        );
+        final prediction = <Object?, Object?>{
+          'intent': 'CREATE',
+          'decision': 'CREATE',
+          'authorization': 'NONE',
+          'spans': [
+            for (final (key, value) in [
+              ('TITLE', native),
+              if (date != null) ('DATE', date),
+              if (time != null) ('TIME', time),
+            ])
+              {
+                'label': key,
+                'start': source.toLowerCase().indexOf(value.toLowerCase()),
+                'end':
+                    source.toLowerCase().indexOf(value.toLowerCase()) +
+                    value.length,
+                'text': source.substring(
+                  source.toLowerCase().indexOf(value.toLowerCase()),
+                  source.toLowerCase().indexOf(value.toLowerCase()) +
+                      value.length,
+                ),
+              },
+          ],
+        };
+        final draft = KeeperLiteModel.propose(
+          source,
+          prediction,
+          null,
+          localNow: DateTime(2026, 12, 28, 8),
+        ).draft;
+        expect(draft?.title, expected, reason: source);
+      }
+    },
+  );
+  test(
     'explicit locations retain addresses and quoted markers; ordinary place is not a field',
     () {
       const text =
