@@ -155,6 +155,10 @@
                 <action android:name="com.huawei.android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+        <!-- Explicit app-local post-fire queue trigger; never delivers an alert. -->
+        <receiver
+            android:name="com.volkoweb.qdone.QDoneFiredRefillReceiver"
+            android:exported="false" />
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false" />

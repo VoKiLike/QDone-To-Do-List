@@ -28,12 +28,14 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
     RecurrenceService recurrenceService = const RecurrenceService(),
     DateTime Function()? clock,
     this.adjustRefill,
+    bool rearmOnFirstPass = true,
   }) : _notificationService = notificationService,
        _taskRepository = taskRepository,
        _settingsRepository = settingsRepository,
        _database = database,
        _recurrenceService = recurrenceService,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _freshInstance = rearmOnFirstPass;
 
   static const int maxPendingNotifications = 48;
   // A single hourly task must not run dry after four hours. The global
@@ -66,7 +68,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   // pendingNotificationRequests is the plugin's persisted ledger, not an
   // AlarmManager inventory. Re-arm valid future PendingIntents once per new
   // scheduler (including the headless watchdog), then diff normal UI edits.
-  bool _freshInstance = true;
+  bool _freshInstance;
 
   @override
   Future<NotificationSchedulerStatus> reconcile({bool forceReset = false}) {
@@ -89,7 +91,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   Future<NotificationSchedulerStatus> _enqueue(
     Future<NotificationSchedulerStatus> Function() work,
   ) {
-    final result = _tail.then((_) => work());
+    final result = _tail.then((_) => _notificationService.withScheduleLease(work));
     // Propagate an error to this caller, not to unrelated work behind it.
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
@@ -100,6 +102,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   }) async {
     await _taskRepository.initialize();
     await _notificationService.ensureInitialized();
+    await _settingsRepository.reloadExternal();
     final settings = await _settingsRepository.read();
     if (!settings.notificationsEnabled) {
       return _clear();
@@ -132,6 +135,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
     // first alarm in the next 24 h. Keep two bounded prefixes (not all events).
     final desired = <_PlannedNotification>[];
     final protected = <_PlannedNotification>[];
+    final secondaryProtected = <_PlannedNotification>[];
     final reserveUntil = now.add(const Duration(hours: 24));
     for (final task in tasks) {
       final last = desired.length == maxPendingNotifications
@@ -149,6 +153,26 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
       if (!sequence.first.scheduledAt.isAfter(reserveUntil)) {
         protected.add(sequence.first);
         _boundQueue(protected);
+        // Preserve the first signal of every independent task first. Reserve
+        // the nearest signal of its other reminder series only in remaining
+        // slots, so a dense early lead cannot hide a second due-time reminder.
+        for (final reminder in task.reminders) {
+          if (!reminder.isEnabled || reminder.id == sequence.first.reminderId) {
+            continue;
+          }
+          final next = _planForTask(
+            task.copyWith(reminders: [reminder]),
+            from: now,
+            to: reserveUntil,
+            exactAlarmsEnabled: capability.exactAlarmsEnabled,
+            completedOccurrences: done,
+            maxCount: 1,
+          ).iterator;
+          if (next.moveNext()) {
+            secondaryProtected.add(next.current);
+            _boundQueue(secondaryProtected);
+          }
+        }
       }
       desired.addAll(sequence);
       _boundQueue(desired);
@@ -202,6 +226,10 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
     final freeSlots = maxPendingNotifications - retained.length;
     final reserved = protected.take(freeSlots).toList();
     final reservedIds = reserved.map((item) => item.id).toSet();
+    for (final item in secondaryProtected) {
+      if (reserved.length >= freeSlots) break;
+      if (reservedIds.add(item.id)) reserved.add(item);
+    }
     final bounded = [
       ...reserved,
       ...desired
@@ -276,6 +304,15 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
         break;
       }
     }
+    // Just one advisory timestamp, never a second task/alarm store. The
+    // native post-fire hook can wake WorkManager early when capacity is useful.
+    await _notificationService.setRefillHint(
+      failedCount > 0
+          ? now
+          : saturated
+          ? now.add(remaining.isNegative ? Duration.zero : remaining)
+          : null,
+    );
     final cadence = failedCount > 0 || remaining <= const Duration(hours: 2)
         ? const Duration(minutes: 15)
         : remaining <= const Duration(hours: 24)
@@ -306,6 +343,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
   }) async {
     await _notificationService.ensureInitialized();
     await _notificationService.cancelAllPendingNotifications();
+    await _notificationService.setRefillHint(null);
     await _database.setMetadata(_refillCadenceKey, '');
     return _record(const [], permissionDenied: permissionDenied);
   }
@@ -384,6 +422,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
     required DateTime to,
     required bool exactAlarmsEnabled,
     required Set<TaskOccurrenceKey> completedOccurrences,
+    int maxCount = maxNotificationsPerTask,
   }) sync* {
     final reminders =
         task.reminders.where((reminder) => reminder.isEnabled).toList()
@@ -412,7 +451,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
           scheduleMode: scheduleMode,
         );
         count++;
-        if (count == maxNotificationsPerTask) {
+        if (count == maxCount) {
           return;
         }
       }
@@ -425,7 +464,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
     final earliest = <_PlannedNotification>[];
     for (final reminder in reminders) {
       final offset = _reminderOffset(task, reminder);
-      final cutoff = earliest.length == maxNotificationsPerTask
+      final cutoff = earliest.length == maxCount
           ? earliest.last.scheduledAt
           : to;
       final occurrences = _recurrenceService.occurrencesInRange(
@@ -442,7 +481,7 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
           minute: slot.hour * 60 + slot.minute,
         )),
       );
-      for (final occurrence in unfinished.take(maxNotificationsPerTask)) {
+      for (final occurrence in unfinished.take(maxCount)) {
         earliest.add(
           _planned(
             task,
@@ -456,8 +495,8 @@ class NotificationScheduler implements NotificationScheduleCoordinator {
         final time = a.scheduledAt.compareTo(b.scheduledAt);
         return time != 0 ? time : a.id.compareTo(b.id);
       });
-      if (earliest.length > maxNotificationsPerTask) {
-        earliest.removeRange(maxNotificationsPerTask, earliest.length);
+      if (earliest.length > maxCount) {
+        earliest.removeRange(maxCount, earliest.length);
       }
     }
     yield* earliest;
@@ -509,6 +548,8 @@ int _byTime(_PlannedNotification a, _PlannedNotification b) {
 
 void _boundQueue(List<_PlannedNotification> queue) {
   queue.sort(_byTime);
+  final ids = <int>{};
+  queue.removeWhere((item) => !ids.add(item.id));
   if (queue.length > NotificationScheduler.maxPendingNotifications) {
     queue.removeRange(
       NotificationScheduler.maxPendingNotifications,
