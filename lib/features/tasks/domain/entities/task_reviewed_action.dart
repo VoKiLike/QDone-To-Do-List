@@ -16,7 +16,8 @@ final class TaskReviewedAction {
   final String _revision;
 
   bool matches(Task latest) =>
-      latest.id == task.id && !latest.isCompletedOccurrenceProjection &&
+      latest.id == task.id &&
+      !latest.isCompletedOccurrenceProjection &&
       jsonEncode(latest.toJson()) == _revision;
 
   String? validationError(DateTime now, {Task? latest}) {
@@ -24,7 +25,8 @@ final class TaskReviewedAction {
     if (current.isCompletedOccurrenceProjection || current.id != task.id) {
       return 'Выберите текущую задачу, а не исторический повтор.';
     }
-    final archived = current.isArchived || current.status == TaskStatus.archived;
+    final archived =
+        current.isArchived || current.status == TaskStatus.archived;
     final active = !archived && !current.isCompleted;
     switch (operation) {
       case TaskReviewedOperation.archive:
@@ -43,8 +45,10 @@ final class TaskReviewedAction {
         if (destination == null || !destination.isAfter(now.toLocal())) {
           return 'Укажите точные дату и время в будущем.';
         }
-        if (destination.isUtc || destination.second != 0 ||
-            destination.millisecond != 0 || destination.microsecond != 0) {
+        if (destination.isUtc ||
+            destination.second != 0 ||
+            destination.millisecond != 0 ||
+            destination.microsecond != 0) {
           return 'Укажите локальное время с точностью до минуты.';
         }
         if (destination == current.dueDateTime &&
@@ -53,11 +57,19 @@ final class TaskReviewedAction {
         }
         final rule = current.recurrenceRule;
         if (rule.isEnabled && rule.type != RecurrenceType.none) {
-          final sameDay = destination.year == current.dueDate.year &&
+          final sameDay =
+              destination.year == current.dueDate.year &&
               destination.month == current.dueDate.month &&
               destination.day == current.dueDate.day;
-          final moved = sameDay ? rule : rule.copyWith(
-            startDate: DateTime(destination.year, destination.month, destination.day));
+          final moved = sameDay
+              ? rule
+              : rule.copyWith(
+                  startDate: DateTime(
+                    destination.year,
+                    destination.month,
+                    destination.day,
+                  ),
+                );
           if (recurrenceDraftError(moved, destination) != null) {
             return 'Новый срок противоречит повтору. Измените расписание в форме задачи.';
           }
@@ -65,7 +77,8 @@ final class TaskReviewedAction {
         break;
     }
     if (operation != TaskReviewedOperation.reschedule &&
-        operation != TaskReviewedOperation.snooze && due != null) {
+        operation != TaskReviewedOperation.snooze &&
+        due != null) {
       return 'Некорректный срок операции.';
     }
     return null;

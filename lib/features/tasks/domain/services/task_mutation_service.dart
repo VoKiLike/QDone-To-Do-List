@@ -299,8 +299,12 @@ class TaskMutationService {
     bool currentOccurrenceOnly = false,
     Future<void> Function()? onCommitted,
   }) async {
-    await _restore(shown, awaitReminders: awaitReminders,
-      currentOccurrenceOnly: currentOccurrenceOnly, onCommitted: onCommitted);
+    await _restore(
+      shown,
+      awaitReminders: awaitReminders,
+      currentOccurrenceOnly: currentOccurrenceOnly,
+      onCommitted: onCommitted,
+    );
   }
 
   Future<bool> _restore(
@@ -321,7 +325,9 @@ class TaskMutationService {
       }
       if (key != current || !latest.isCompleted) {
         if (await repository.completionFor(key) == null ||
-            reviewGuard?.call(latest) == false) { return false; }
+            reviewGuard?.call(latest) == false) {
+          return false;
+        }
         await repository.removeCompletion(key);
         if (shown.dueDateTime.isBefore(latest.dueDateTime) &&
             !latest.isArchived) {
@@ -390,8 +396,9 @@ class TaskMutationService {
   }
 
   Future<bool> _archive(
-    Task task, {bool Function(Task latest)? reviewGuard}
-  ) async {
+    Task task, {
+    bool Function(Task latest)? reviewGuard,
+  }) async {
     final changed = await repository.completionTransaction(() async {
       final latest = await _latestTask(task.id);
       if (latest == null || reviewGuard?.call(latest) == false) return false;
@@ -432,7 +439,10 @@ class TaskMutationService {
   }
 
   Future<void> snooze(Task task, Duration duration) async {
-    await _moveActive(task, (latest) => _snoozed(latest, _clock().add(duration)));
+    await _moveActive(
+      task,
+      (latest) => _snoozed(latest, _clock().add(duration)),
+    );
   }
 
   Task _snoozed(Task latest, DateTime next) => latest.copyWith(
@@ -446,13 +456,14 @@ class TaskMutationService {
     await _moveActive(task, (latest) => _rescheduled(latest, dateTime));
   }
 
-  Task _rescheduled(Task latest, DateTime due) =>
-      _moveTaskSchedule(latest, due).copyWith(
-        recurrenceRule: _explicitMoveRule(latest, due),
-      );
+  Task _rescheduled(Task latest, DateTime due) => _moveTaskSchedule(
+    latest,
+    due,
+  ).copyWith(recurrenceRule: _explicitMoveRule(latest, due));
 
   Future<bool> _moveActive(
-    Task shown, Task Function(Task) move, {
+    Task shown,
+    Task Function(Task) move, {
     bool Function(Task latest)? reviewGuard,
   }) async {
     final changed = await repository.completionTransaction(() async {
@@ -463,7 +474,7 @@ class TaskMutationService {
       // transaction, never as an independent preflight query.
       if (reviewGuard != null &&
           (await repository.completionFor(occurrenceKey(moved)) != null ||
-           !reviewGuard(latest))) {
+              !reviewGuard(latest))) {
         return false;
       }
       if (latest.isCompleted) await _forgetTerminalCompletion(latest);
@@ -487,15 +498,19 @@ class TaskMutationService {
     TaskReviewedAction action, {
     required bool Function() isCurrent,
   }) async {
-    bool guard(Task latest) => isCurrent() &&
+    bool guard(Task latest) =>
+        isCurrent() &&
         action.matches(latest) &&
         action.validationError(_clock(), latest: latest) == null;
     if (!isCurrent()) return (applied: false, completion: null);
     final task = action.task;
     switch (action.operation) {
       case TaskReviewedOperation.complete:
-        final receipt = await complete(task, currentOccurrenceOnly: true,
-          reviewGuard: guard);
+        final receipt = await complete(
+          task,
+          currentOccurrenceOnly: true,
+          reviewGuard: guard,
+        );
         return (applied: receipt != null, completion: receipt);
       case TaskReviewedOperation.archive:
         final ok = await _archive(task, reviewGuard: guard);
@@ -507,10 +522,13 @@ class TaskMutationService {
       case TaskReviewedOperation.snooze:
         final due = action.due;
         if (due == null) return (applied: false, completion: null);
-        final ok = await _moveActive(task, (latest) =>
-          action.operation == TaskReviewedOperation.snooze
-              ? _snoozed(latest, due) : _rescheduled(latest, due),
-          reviewGuard: guard);
+        final ok = await _moveActive(
+          task,
+          (latest) => action.operation == TaskReviewedOperation.snooze
+              ? _snoozed(latest, due)
+              : _rescheduled(latest, due),
+          reviewGuard: guard,
+        );
         return (applied: ok, completion: null);
     }
   }

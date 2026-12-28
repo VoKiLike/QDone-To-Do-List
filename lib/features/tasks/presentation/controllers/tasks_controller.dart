@@ -345,14 +345,16 @@ class TasksController extends StateNotifier<AsyncValue<TasksFeedState>> {
     return undone;
   }
 
-  Future<bool> applyReviewed(TaskReviewedAction action, {
+  Future<bool> applyReviewed(
+    TaskReviewedAction action, {
     required bool Function() isCurrent,
   }) async {
     var applied = false;
     final queued = _completionQueue.then((_) async {
       if (!mounted || !isCurrent()) return;
       final result = await _mutations.applyReviewed(
-        action, isCurrent: () => mounted && isCurrent(),
+        action,
+        isCurrent: () => mounted && isCurrent(),
       );
       applied = result.applied;
       if (!mounted || !applied) return;
