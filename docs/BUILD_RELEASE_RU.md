@@ -1,6 +1,6 @@
-# Сборка и выпуск QDone 1.0.3
+# Сборка и выпуск QDone 1.0.4
 
-Документ описывает production-сборку Android-релиза 1.0.3+66 с постоянным ID `com.qbix.qdone`. Перенос со старых ID и внешний JSON — [ANDROID_QBIX_MIGRATION_RU.md](ANDROID_QBIX_MIGRATION_RU.md). Для новых версий используются универсальные скрипты `tooling/build_release.ps1` и `docs/android-qa/verify-release.ps1`; скрипты `1.0.2` оставлены для исторической сборки старого ID.
+Документ описывает production-сборку Android-релиза 1.0.4+67 с постоянным ID `com.qbix.qdone`. Перенос со старых ID и внешний JSON — [ANDROID_QBIX_MIGRATION_RU.md](ANDROID_QBIX_MIGRATION_RU.md). Для новых версий используются универсальные скрипты `tooling/build_release.ps1` и `docs/android-qa/verify-release.ps1`; скрипты `1.0.2` оставлены для исторической сборки старого ID.
 
 ## Требования к сборочной среде
 
@@ -17,10 +17,10 @@
 | applicationId | `com.qbix.qdone` |
 | namespace | `com.volkoweb.qdone` (внутренний namespace и имена Android-компонентов сохранены) |
 | Название приложения | `QDone` |
-| Версия | `1.0.3` (`versionName`), pubspec `1.0.3+66` |
-| versionCode | Universal `66`; ARM64 split `2066` (`66 + 2000`, Flutter 3.38.4) |
+| Версия | `1.0.4` (`versionName`), pubspec `1.0.4+67` |
+| versionCode | Universal `67`; ARM64 split `2067` (`67 + 2000`, Flutter 3.38.4) |
 | minSdk / targetSdk | 24 / 36 |
-| KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; модель 0.16 и контракт не менялись; веса в APK отсутствуют |
+| KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; стабильная модель 0.16 и контракт не менялись; веса в APK отсутствуют |
 | Release-манифест | `INTERNET` удалён; label `QDone` без слова Preview |
 | Production-сертификат SHA-256 | `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ 1.0.0) |
 
@@ -35,7 +35,7 @@ QDONE_RELEASE_KEY_PASSWORD
 
 Для автоматической сверки отпечатка можно также задать `QDONE_RELEASE_CERT_SHA256`. Не коммитьте keystore, пароли, `.properties` с секретами и резервные копии ключа. На сборочной машине владельца файл ключа и локальный `release-signing.env.ps1` лежат в папке `C:\Users\Кирилл\.qdone-release\` (вне репозитория); для переноса на другой компьютер создайте резервную копию ключа и пароля в защищённом месте.
 
-Ключ 1.0.0 — production-ключ (RSA 4096, `SHA256withRSA`, срок 10 000 дней), которым подписан и 1.0.3. Он не совпадает с сертификатами QDone 0.5.x и Preview-сборок. ID `com.qbix.qdone` устанавливается отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview: автоматического обновления поверх старого ID нет, перенос данных — внешним экспортом/импортом JSON по [инструкции](ANDROID_QBIX_MIGRATION_RU.md). Внутри нового ID `com.qbix.qdone` последующие версии обновляются поверх с тем же ключом.
+Ключ 1.0.0 — production-ключ (RSA 4096, `SHA256withRSA`, срок 10 000 дней), которым подписан и 1.0.4. Он не совпадает с сертификатами QDone 0.5.x и Preview-сборок. ID `com.qbix.qdone` устанавливается отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview: автоматического обновления поверх старого ID нет, перенос данных — внешним экспортом/импортом JSON по [инструкции](ANDROID_QBIX_MIGRATION_RU.md). Внутри нового ID `com.qbix.qdone` последующие версии, включая 1.0.4, обновляются поверх с тем же ключом и сохраняют данные.
 
 ## Команда сборки
 
@@ -48,13 +48,13 @@ PowerShell из корня релизного checkout:
 
 Скрипт `tooling/build_release.ps1`:
 
-1. Читает `MAJOR.MINOR.PATCH+CODE` из `pubspec.yaml` (`1.0.3+66`).
+1. Читает `MAJOR.MINOR.PATCH+CODE` из `pubspec.yaml` (`1.0.4+67`).
 2. Требует все четыре переменные `QDONE_RELEASE_*` и существующий keystore.
 3. Выставляет `ORG_GRADLE_PROJECT_qdoneKeeperLite=true` и `ORG_GRADLE_PROJECT_qdoneProductionRelease=true`, удаляет Preview-флаги.
 4. Выполняет `flutter pub get --enforce-lockfile`, `flutter analyze`, `flutter test`.
 5. Передаёт Gradle явные свойства `--android-project-arg=qdoneKeeperLite=true` и `--android-project-arg=qdoneProductionRelease=true`.
-6. Собирает Universal (`android-arm,android-arm64,android-x64`) с `--build-name=1.0.3 --build-number=66` и ARM64 split (`--split-per-abi --target-platform=android-arm64`).
-7. Копирует APK в `dist/qdone-1.0.3/` под именами `QDone-1.0.3-universal.apk` и `QDone-1.0.3-arm64-v8a.apk`.
+6. Собирает Universal (`android-arm,android-arm64,android-x64`) с `--build-name=1.0.4 --build-number=67` и ARM64 split (`--split-per-abi --target-platform=android-arm64`).
+7. Копирует APK в `dist/qdone-1.0.4/` под именами `QDone-1.0.4-universal.apk` и `QDone-1.0.4-arm64-v8a.apk`.
 8. Запускает `docs/android-qa/verify-release.ps1` и сохраняет `SHA256SUMS.txt`.
 
 Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneProductionRelease=true` требует production-подпись, KEEPER Lite и запрещает Preview-флаги. Без этих переменных локальная debug-сборка может использовать debug-подпись; она не предназначена для распространения.
@@ -64,24 +64,30 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 Отдельно, без установки на устройство:
 
 ```powershell
-.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.3 `
-  -Version 1.0.3 -BaseCode 66 `
+.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.4 `
+  -Version 1.0.4 -BaseCode 67 `
   -ExpectedCertSha256 48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631
 ```
 
 Скрипт проверяет:
 
 - `apksigner verify --verbose --print-certs` и совпадение сертификата обоих APK с ожидаемым отпечатком;
-- `applicationId=com.qbix.qdone`, `versionName=1.0.3`, `versionCode` `66`/`2066`;
+- `applicationId=com.qbix.qdone`, `versionName=1.0.4`, `versionCode` `67`/`2067`;
 - метку приложения и launcher-alias `QDone` (без `Preview`), внутренние компоненты namespace `com.volkoweb.qdone`;
 - `minSdk=24`, `targetSdk=36`, `debuggable=false`;
 - отсутствие `android.permission.INTERNET` в release-манифесте;
 - наличие ABI и нативных библиотек, включая `libonnxruntime.so` и `libonnxruntime4j_jni.so`, для каждого заявленного ABI;
 - отсутствие в APK файлов `.onnx`, `.qkeeper`, `contract.json`, `tokenizer.json`, `BASE_MODEL_CARD.md`, `manifest.txt`, `manifest.sig`.
 
-Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`).
+Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`). Выравнивание проверяется отдельно для каждого APK: `zipalign -c -v 4 QDone-1.0.4-*.apk` (команда должна завершиться успешно).
 
-## Артефакты выпуска 1.0.3 (27.12.2026)
+## Артефакты выпуска 1.0.4 (28.12.2026)
+
+- `QDone-1.0.4-universal.apk`: 123 562 918 байт, код `67`, SHA-256 `7221f7e928b2d6de24022b31b4d08d19155d510a83fd2b03a23a269561444c4a`.
+- `QDone-1.0.4-arm64-v8a.apk`: 44 006 157 байт, код `2067`, SHA-256 `ca6e1c5ce9b30d66b1c9c0443c5d05e723552785c6642cdcc5bc895c58b0f312`.
+- Итоги — в `dist/qdone-1.0.4/SHA256SUMS.txt`. Оба APK: `com.qbix.qdone`, `1.0.4`, коды `67`/`2067`, подпись `CN=QDone Release, O=QBiX, C=RU`, SHA-256 `48932ef2…019631`; `libonnxruntime.so`/`libonnxruntime4j_jni.so` во всех ABI Universal и в ARM64; `INTERNET` отсутствует; веса, `.qkeeper` и ключи не включены; `zipalign -c -v 4` — успешно.
+
+## Артефакты выпуска 1.0.3 (27.12.2026, история)
 
 - `QDone-1.0.3-universal.apk`: 123 366 138 байт, код `66`, SHA-256 `4a244d5f2c414c43254a7c32212937782871e1e96a66f85244c1b9d682bb4777`.
 - `QDone-1.0.3-arm64-v8a.apk`: 43 940 453 байта, код `2066`, SHA-256 `79ad15cf6ac1a0ae748ad3d908c48b14305144bb4feb74d3222313027fe65b21`.
@@ -90,5 +96,5 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 ## Артефакты и Git
 
 - Папка `dist/` не коммитится; готовые APK, `SHA256SUMS.txt` и документация выпуска прикладываются к GitHub Release отдельно.
-- Релиз 1.0.3 выпускается из `main` обычным push без переписывания истории; тег `v1.0.3` — аннотированный. Релизы 1.0.0–1.0.2 и их теги сохраняются.
+- Релиз 1.0.4 выпускается из `main` обычным push без переписывания истории; тег `v1.0.4` — аннотированный. Релизы 1.0.0–1.0.3 и их теги сохраняются.
 - Preview-ветка `preview/qdone-0.6` остаётся отдельной ветвью разработки с пакетом `com.volkoweb.qdone.preview.v3`.
