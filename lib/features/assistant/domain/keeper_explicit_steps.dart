@@ -15,8 +15,10 @@ final class KeeperExplicitSteps {
     r'(?:^|\s)(\d{1,2})([.)])\s+(?=[а-яёa-z«"\uFFFC])',
     caseSensitive: false,
   );
+  // A full stop after a digit may close a numbered marker, not a list.
+  // Leave this ambiguous form to the strict numbered-item validation.
   static final _suffix = RegExp(
-    r'(?:[,;]\s*|\n\s*|\.\s+)(?=(?:дата|время|категория|место|приоритет|повтор|напоминание|название|заголовок)\s*:)',
+    r'(?:[,;]\s*|\n\s*|(?<!\d)\.\s+)(?=(?:дата|время|категория|место|приоритет|повтор|напоминание|название|заголовок)\s*:)',
     caseSensitive: false,
   );
   static final _nestedField = RegExp(
