@@ -114,6 +114,50 @@ class NotificationService {
     );
   }
 
+  static const _scheduleChannel = MethodChannel(
+    'dexterous.com/flutter/local_notifications',
+  );
+
+  /// Serializes whole passes across foreground, widget and WorkManager
+  /// Flutter engines sharing the native plugin ledger. The native lease is
+  /// automatically dropped when a worker's engine is destroyed.
+  Future<T> withScheduleLease<T>(Future<T> Function() work) async {
+    if (!Platform.isAndroid) return work();
+    final token = await _scheduleChannel.invokeMethod<int>(
+      'qdoneAcquireScheduleLease',
+    );
+    if (token == null) {
+      throw StateError('Notification schedule lease unavailable');
+    }
+    try {
+      return await work();
+    } finally {
+      final released = await _scheduleChannel.invokeMethod<bool>(
+        'qdoneReleaseScheduleLease',
+        token,
+      );
+      if (released != true) {
+        throw StateError('Notification schedule lease lost');
+      }
+    }
+  }
+
+  /// Advisory native wake hint only; no task text or alarm commands. If this
+  /// optional hint cannot be persisted, periodic/boot reconciliation remains.
+  Future<void> setRefillHint(DateTime? nextGap) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _scheduleChannel.invokeMethod<bool>(
+        'qdoneSetRefillHint',
+        nextGap?.millisecondsSinceEpoch ?? 0,
+      );
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
   static const _settingsChannel = MethodChannel('qdone/notification_settings');
 
   /// OS-version and per-install prompt history. Read only in the foreground,

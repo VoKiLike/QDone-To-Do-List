@@ -277,6 +277,116 @@ void main() {
   );
 
   test(
+    'post-fire refresh tops up a dense repeat without replay or mass rearm',
+    () async {
+      final due = minuteFromNow(const Duration(minutes: 2));
+      await mutations.addTask(
+        title: 'Плотная серия',
+        dueDate: due,
+        dueTime: TimeOfDay.fromDateTime(due),
+        reminderTimes: [due],
+        recurrenceRule: const RecurrenceRule(
+          type: RecurrenceType.custom,
+          intervalUnit: RecurrenceIntervalUnit.minutes,
+          isEnabled: true,
+        ),
+      );
+      expect(alarms.pending, hasLength(48));
+      expect(alarms.refillHint, isNotNull);
+      final fired = alarms.pending.values.reduce(
+        (a, b) => a.scheduledAt.isBefore(b.scheduledAt) ? a : b,
+      );
+      final initialAttempts = alarms.attempts.length;
+      alarms.pending.remove(fired.id);
+      clock = fired.scheduledAt.add(const Duration(seconds: 1));
+      final prefs = await SharedPreferences.getInstance();
+      final afterFire = NotificationScheduler(
+        notificationService: alarms,
+        taskRepository: repository,
+        settingsRepository: LocalSettingsRepository(
+          SettingsLocalDataSource(prefs),
+        ),
+        database: database,
+        clock: () => clock,
+        rearmOnFirstPass: false,
+      );
+      expect((await afterFire.reconcile()).scheduledCount, 48);
+      expect(alarms.pending, hasLength(48));
+      expect(alarms.pending.keys, isNot(contains(fired.id)));
+      expect(alarms.cancelled, isNot(contains(fired.id)));
+      expect(alarms.attempts, hasLength(initialAttempts + 1));
+      expect(
+        alarms.pending.values.map((n) => n.scheduledAt),
+        contains(due.add(const Duration(minutes: 48))),
+      );
+      await afterFire.reconcile();
+      expect(alarms.attempts, hasLength(initialAttempts + 1));
+    },
+  );
+
+  test(
+    'reserve protects second reminder series without sacrificing independent tasks',
+    () async {
+      final due = minuteFromNow(const Duration(hours: 4));
+      final early = due.subtract(const Duration(hours: 3));
+      await mutations.addTask(
+        title: 'Два сигнала повтора',
+        dueDate: due,
+        dueTime: TimeOfDay.fromDateTime(due),
+        reminderTimes: [early, due],
+        recurrenceRule: const RecurrenceRule(
+          type: RecurrenceType.custom,
+          intervalUnit: RecurrenceIntervalUnit.minutes,
+          isEnabled: true,
+        ),
+      );
+      final morning = minuteFromNow(const Duration(hours: 8));
+      await mutations.addTask(
+        title: 'Отдельная задача',
+        dueDate: morning,
+        dueTime: TimeOfDay.fromDateTime(morning),
+        reminderTimes: [morning],
+      );
+      expect(alarms.pending, hasLength(48));
+      final owner = (await repository.readAll()).singleWhere(
+        (task) => task.title == 'Два сигнала повтора',
+      );
+      final dueSeries = owner.reminders.singleWhere((r) => r.dateTime == due);
+      final installed = await database.notificationSchedule();
+      expect(
+        installed.any(
+          (r) => r.reminderId == dueSeries.id && r.scheduledAt == due,
+        ),
+        isTrue,
+      );
+      expect(
+        alarms.pending.values.any(
+          (n) => n.title == 'Отдельная задача' && n.scheduledAt == morning,
+        ),
+        isTrue,
+      );
+      expect(alarms.refillHint, isNotNull);
+      expect(
+        alarms.refillHint!.isBefore(morning),
+        isTrue,
+        reason: 'near omitted lead determines the hint, not far reserved alarm',
+      );
+    },
+  );
+
+  test(
+    'sparse queue and disabled permissions publish no refill hint',
+    () async {
+      await add('Одна задача');
+      expect(alarms.refillHint, isNull);
+      alarms.allowed = false;
+      await scheduler.reconcile();
+      expect(alarms.refillHint, isNull);
+      expect(alarms.pending, isEmpty);
+    },
+  );
+
+  test(
     'fresh process re-arms a future ledger entry without clearing the shade',
     () async {
       await add('Грядущая');
@@ -496,10 +606,16 @@ class _AndroidAlarms extends NotificationService {
   String smallIcon = 'ic_stat_qdone';
   int capabilityChecks = 0;
   int clearCalls = 0;
+  DateTime? refillHint;
   _Gate? _nextInstall;
   _Gate? failReadingOnce;
 
   _Gate pauseNextInstall() => _nextInstall = _Gate();
+
+  @override
+  Future<void> setRefillHint(DateTime? nextGap) async {
+    refillHint = nextGap;
+  }
 
   @override
   Future<void> ensureInitialized() async {}

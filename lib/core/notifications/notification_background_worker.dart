@@ -17,6 +17,8 @@ const String qdoneNotificationWorkerName =
     'qdone.notification_schedule.reconcile';
 const String qdoneNotificationWorkerUniqueName =
     'qdone.notification_schedule.periodic';
+const String qdoneNotificationFiredWorkerUniqueName =
+    'qdone.notification_schedule.fired';
 
 @pragma('vm:entry-point')
 void qdoneNotificationCallbackDispatcher() {
@@ -24,6 +26,7 @@ void qdoneNotificationCallbackDispatcher() {
     if (taskName != qdoneNotificationWorkerName) {
       return true;
     }
+    final afterFire = inputData?['refillSource'] == 'postFire';
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
     final preferences = await SharedPreferences.getInstance();
@@ -43,13 +46,19 @@ void qdoneNotificationCallbackDispatcher() {
         ),
         database: database,
         adjustRefill: const NotificationBackgroundWorker().setCadence,
+        // Existing future PendingIntents are known from the just-fired native
+        // ledger. Install only missing/changed entries. Boot/periodic workers
+        // still re-arm the whole future ledger to repair OS loss.
+        rearmOnFirstPass: !afterFire,
       );
       final status = await scheduler.reconcile();
       // Workmanager maps false to Android's backoff/retry. Do not retry
       // merely because the user disabled notifications or denied permission.
-      return status.failedCount == 0;
+      // Event-triggered optimization has a bounded single attempt. The
+      // periodic watchdog remains responsible for retry/backoff on rejection.
+      return afterFire || status.failedCount == 0;
     } catch (_) {
-      return false;
+      return afterFire;
     } finally {
       await database.close();
     }
@@ -80,6 +89,9 @@ class NotificationBackgroundWorker {
     }
     if (!enabled) {
       await Workmanager().cancelByUniqueName(qdoneNotificationWorkerUniqueName);
+      await Workmanager().cancelByUniqueName(
+        qdoneNotificationFiredWorkerUniqueName,
+      );
       return;
     }
     // A cold start must not overwrite an existing dense-queue cadence.
