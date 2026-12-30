@@ -228,6 +228,72 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('large orb and anchored footer with expanding transcript', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 680);
+    addTearDown(tester.view.reset);
+    final frames = ValueNotifier(spoken);
+    addTearDown(frames.dispose);
+    Widget view(String text, {double width = 366, double textScale = 1}) =>
+        _fixture(
+          theme: AppTheme.indigo(),
+          frames: frames,
+          phase: KeeperVoicePanelPhase.recording,
+          transcript: text,
+          partial: '',
+          width: width,
+          textScale: textScale,
+        );
+    final box = find.byKey(const ValueKey('keeper-voice-transcript-box'));
+    final orb = find.byKey(const ValueKey('keeper-voice-paint-region'));
+    final status = find.byKey(const ValueKey('keeper-voice-status'));
+    final controls = find.byKey(const ValueKey('keeper-voice-controls'));
+    await tester.pumpWidget(view('Проверить задачи.'));
+    await tester.pumpAndSettle();
+    final initialOrb = tester.getRect(orb);
+    final initialTranscript = tester.getRect(box);
+    final initialStatus = tester.getRect(status);
+    final initialControls = tester.getRect(controls);
+    expect(initialOrb.width, greaterThan(265));
+    expect(initialControls.bottom, greaterThan(640));
+    expect(initialStatus.top, lessThan(40));
+
+    await tester.pumpWidget(
+      view(List.filled(20, 'Проверить задачи.').join(' ')),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(status).top, initialStatus.top);
+    expect(tester.getRect(controls).bottom, initialControls.bottom);
+    expect(tester.getRect(box).height, greaterThan(initialTranscript.height));
+    expect(tester.getRect(box).top, lessThan(initialTranscript.top));
+    expect(
+      tester.getRect(orb).bottom,
+      lessThanOrEqualTo(tester.getRect(box).top),
+    );
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(320, 520);
+    await tester.pumpWidget(
+      view(
+        List.filled(40, 'Сообщение для проверки большой диктовки.').join(' '),
+        width: 320,
+        textScale: 1.5,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(orb).bottom,
+      lessThanOrEqualTo(tester.getRect(box).top),
+    );
+    expect(tester.getRect(controls).bottom, lessThan(520));
+    expect(find.text('Готово').hitTestable(), findsOneWidget);
+    expect(find.text('Отмена').hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   group('component renders', () {
     setUpAll(() async {
       final text = FontLoader('QDoneText')
@@ -247,6 +313,7 @@ void main() {
     final states = [
       ('light-recording', AppTheme.light(), KeeperVoicePanelPhase.recording),
       ('indigo-recording', AppTheme.indigo(), KeeperVoicePanelPhase.recording),
+      ('graphite-recording', AppTheme.dark(), KeeperVoicePanelPhase.recording),
       (
         'turquoise-recording',
         AppTheme.turquoise(),
@@ -262,7 +329,7 @@ void main() {
     for (final state in states) {
       testWidgets(state.$1, (tester) async {
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(400, 440);
+        tester.view.physicalSize = const Size(390, 680);
         addTearDown(tester.view.reset);
         final frames = ValueNotifier(spoken);
         addTearDown(frames.dispose);

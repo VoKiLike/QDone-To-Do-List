@@ -55,20 +55,21 @@ class FixtureVoice extends VoiceInput {
     if (done) event('state', {'state': 'idle'}, session: session);
   }
 
-  void spectrum(double phase) => event('audio', {
-    'level': .78,
+  void spectrum(double phase, {double level = .78}) => event('audio', {
+    'level': level,
     'bands': List.generate(
       20,
       (i) =>
-          .18 +
-          .70 *
-              (math.sin(.82 * i + phase) * .55 +
-                      math.cos(.17 * i - phase) * .45)
-                  .abs(),
+          level *
+          (.18 +
+              .70 *
+                  (math.sin(.82 * i + phase) * .55 +
+                          math.cos(.17 * i - phase) * .45)
+                      .abs()),
     ),
     'wave': List.generate(
       32,
-      (i) => math.sin(i * .83 + phase) * math.cos(i * .19 - phase) * .9,
+      (i) => math.sin(i * .83 + phase) * math.cos(i * .19 - phase) * level,
     ),
   });
 }

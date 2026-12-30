@@ -68,141 +68,171 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
     final fontScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final confirmed = transcript.trim();
     final evolving = partial.trim();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final compact = bounds.maxWidth < 320 || fontScale > 1.3;
-          final orbSize = math.min(
-            compact ? 116.0 : 164.0,
-            math.max(0.0, bounds.maxWidth - 24),
-          );
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    recording ? Icons.mic_rounded : Icons.mic_none_rounded,
-                    size: 15,
-                    color: recording ? t.primary : t.subdued,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        _status,
-                        style: type.labelMedium?.copyWith(color: t.foreground),
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final width = bounds.maxWidth.isFinite ? bounds.maxWidth : 340.0;
+        // A tight parent gives the recording studio its own workspace.
+        // Fall back to an intrinsically compact region in standalone hosts.
+        final height = bounds.hasBoundedHeight
+            ? bounds.maxHeight
+            : math.max(380.0, math.min(540.0, width * 1.48));
+        final transcriptLimit = math.max(
+          44.0,
+          math.min(108.0 * math.min(fontScale, 2.0), height * 0.29),
+        );
+        final status = Row(
+          children: [
+            Icon(
+              recording ? Icons.mic_rounded : Icons.mic_none_rounded,
+              size: 16,
+              color: recording ? t.primary : t.subdued,
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _status,
+                  key: const ValueKey('keeper-voice-status'),
+                  style: type.labelMedium?.copyWith(color: t.foreground),
+                ),
+              ),
+            ),
+            Text(
+              _clock,
+              key: const ValueKey('keeper-voice-clock'),
+              style: type.labelMedium?.copyWith(
+                color: t.subdued,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        );
+        final transcriptBox = Container(
+          key: const ValueKey('keeper-voice-transcript-box'),
+          width: double.infinity,
+          constraints: BoxConstraints(
+            minHeight: math.min(
+              44.0 * math.min(fontScale, 2.0),
+              transcriptLimit,
+            ),
+            maxHeight: transcriptLimit,
+          ),
+          decoration: BoxDecoration(
+            color: t.elevatedSurface.withValues(alpha: 0.81),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: t.line.withValues(alpha: 0.40)),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: SingleChildScrollView(
+            reverse: true,
+            child: confirmed.isEmpty && evolving.isEmpty
+                ? Text(
+                    _emptyHint,
+                    style: type.bodyMedium?.copyWith(color: t.subdued),
+                  )
+                : Text.rich(
+                    TextSpan(
+                      style: type.bodyMedium?.copyWith(
+                        height: 1.42,
+                        color: t.foreground,
                       ),
-                    ),
-                  ),
-                  Text(
-                    _clock,
-                    style: type.labelMedium?.copyWith(
-                      color: t.subdued,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox.square(
-                dimension: orbSize,
-                child: RepaintBoundary(
-                  key: const ValueKey('keeper-voice-paint-region'),
-                  child: _SpectrumInk(
-                    spectrum: spectrum,
-                    phase: phase,
-                    tokens: t,
-                  ),
-                ),
-              ),
-              Container(
-                width: double.infinity,
-                constraints: BoxConstraints(
-                  minHeight: 40 * math.min(fontScale, 2.0),
-                  maxHeight: 66 * math.min(fontScale, 2.0),
-                ),
-                decoration: BoxDecoration(
-                  color: t.elevatedSurface.withValues(alpha: 0.79),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.line.withValues(alpha: 0.40)),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                child: confirmed.isEmpty && evolving.isEmpty
-                    ? Text(
-                        _emptyHint,
-                        style: type.bodyMedium?.copyWith(color: t.subdued),
-                      )
-                    : SingleChildScrollView(
-                        reverse: true,
-                        child: Text.rich(
+                      children: [
+                        if (confirmed.isNotEmpty) TextSpan(text: confirmed),
+                        if (confirmed.isNotEmpty && evolving.isNotEmpty)
+                          const TextSpan(text: ' '),
+                        if (evolving.isNotEmpty)
                           TextSpan(
-                            style: type.bodyMedium?.copyWith(
-                              height: 1.42,
-                              color: t.foreground,
-                            ),
-                            children: [
-                              if (confirmed.isNotEmpty)
-                                TextSpan(text: confirmed),
-                              if (confirmed.isNotEmpty && evolving.isNotEmpty)
-                                const TextSpan(text: ' '),
-                              if (evolving.isNotEmpty)
-                                TextSpan(
-                                  text: evolving,
-                                  style: TextStyle(color: t.subdued),
-                                ),
-                            ],
+                            text: evolving,
+                            style: TextStyle(color: t.subdued),
                           ),
-                          key: const ValueKey('keeper-voice-transcript'),
+                      ],
+                    ),
+                    key: const ValueKey('keeper-voice-transcript'),
+                  ),
+          ),
+        );
+        final controls = OverflowBar(
+          key: const ValueKey('keeper-voice-controls'),
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.center,
+          children: [
+            TextButton(
+              key: const ValueKey('keeper-voice-cancel'),
+              onPressed: onCancel,
+              style: TextButton.styleFrom(
+                foregroundColor: t.subdued,
+                textStyle: type.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                minimumSize: const Size(48, 48),
+              ),
+              child: const Text('Отмена'),
+            ),
+            TextButton.icon(
+              key: const ValueKey('keeper-voice-finish'),
+              onPressed: recording ? onFinish : null,
+              style: TextButton.styleFrom(
+                foregroundColor: t.primary,
+                disabledForegroundColor: t.subdued.withValues(alpha: 0.48),
+                disabledIconColor: t.subdued.withValues(alpha: 0.48),
+                textStyle: type.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                minimumSize: const Size(48, 48),
+              ),
+              icon: const Icon(Icons.check_rounded, size: 18),
+              label: const Text('Готово'),
+            ),
+          ],
+        );
+        final studio = SizedBox(
+          width: width,
+          height: math.max(height, 260.0 * math.min(fontScale, 1.2)),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 7, bottom: 4),
+                child: status,
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, remaining) {
+                    final size = math.max(
+                      0.0,
+                      math.min(
+                        math.min(330.0, width * 0.9),
+                        remaining.maxHeight - 8,
+                      ),
+                    );
+                    return Center(
+                      child: SizedBox.square(
+                        dimension: size,
+                        child: RepaintBoundary(
+                          key: const ValueKey('keeper-voice-paint-region'),
+                          child: _SpectrumInk(
+                            spectrum: spectrum,
+                            phase: phase,
+                            tokens: t,
+                          ),
                         ),
                       ),
+                    );
+                  },
+                ),
               ),
-              const SizedBox(height: 4),
-              // Use the ordinary themed control feedback rather than a second
-              // oversized glowing CTA that competes with the waveform.
-              OverflowBar(
-                alignment: MainAxisAlignment.spaceBetween,
-                overflowAlignment: OverflowBarAlignment.center,
-                children: [
-                  TextButton(
-                    key: const ValueKey('keeper-voice-cancel'),
-                    onPressed: onCancel,
-                    style: TextButton.styleFrom(
-                      foregroundColor: t.subdued,
-                      textStyle: type.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      minimumSize: const Size(48, 48),
-                    ),
-                    child: const Text('Отмена'),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('keeper-voice-finish'),
-                    onPressed: recording ? onFinish : null,
-                    style: TextButton.styleFrom(
-                      foregroundColor: t.primary,
-                      disabledForegroundColor: t.subdued.withValues(
-                        alpha: 0.48,
-                      ),
-                      disabledIconColor: t.subdued.withValues(alpha: 0.48),
-                      textStyle: type.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      minimumSize: const Size(48, 48),
-                    ),
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: const Text('Готово'),
-                  ),
-                ],
-              ),
+              transcriptBox,
+              const SizedBox(height: 3),
+              controls,
             ],
-          );
-        },
-      ),
+          ),
+        );
+        // A very small viewport (split screen/large text) can still reach
+        // both controls, without clipping or letting the orb overlap them.
+        return height < 260.0 * math.min(fontScale, 1.2)
+            ? SingleChildScrollView(child: studio)
+            : studio;
+      },
     );
   }
 }
@@ -407,38 +437,98 @@ class _SpectrumPainter extends CustomPainter {
   final KeeperVoicePanelPhase phase;
   final bool reduced;
 
-  static const _rayCount = 88;
+  static const _rayCount = 112;
   static final _directions = List<Offset>.generate(_rayCount, (i) {
     final a = i * 2 * math.pi / _rayCount;
     return Offset(math.cos(a), math.sin(a));
   }, growable: false);
+  static final _bandPositions = List<double>.generate(_rayCount, (i) {
+    final a = i * 2 * math.pi / _rayCount;
+    // The full frequency range is folded around the circumference, so
+    // changes in adjacent frequency bins produce coherent islands of light.
+    return (0.5 + 0.5 * math.cos(a - math.pi * 0.13)) *
+        (_SpectrumState.bandCount - 1);
+  }, growable: false);
+  static final _profiles = List<double>.generate(_rayCount, (i) {
+    final u = i * 2 * math.pi / _rayCount;
+    return 0.46 +
+        0.54 * math.pow(0.5 + 0.5 * math.cos(u * 5 + 0.45), 0.65).toDouble();
+  }, growable: false);
+
   Size? _lastSize;
   Paint? _halo;
   Paint? _core;
+  Paint? _rim;
+  Paint? _waveInk;
+  List<Color> _rayColors = const [];
   final _stroke = Paint()
     ..isAntiAlias = true
     ..strokeCap = StrokeCap.round
     ..style = PaintingStyle.stroke;
+  final _dot = Paint()..isAntiAlias = true;
 
   void _prepare(Size size, Offset center, double radius, double orbit) {
     if (_lastSize == size) return;
     _lastSize = size;
+    final light = tokens.isLight;
+    final c1 = tokens.primary;
+    final c2 = tokens.secondary;
+    final c3 = tokens.tertiary;
+    final voidInk = light
+        ? Color.lerp(tokens.foreground, tokens.primary, 0.28)!
+        : tokens.canvas;
+    final coreTint = Color.lerp(voidInk, c2, light ? 0.17 : 0.24)!;
+    final palette = <Color>[c1, c2, c3, c1, c2, c1];
+    _rayColors = List<Color>.generate(_rayCount, (i) {
+      final x = i / _rayCount * (palette.length - 1);
+      final j = x.floor();
+      final color = Color.lerp(palette[j], palette[j + 1], x - j)!;
+      return Color.lerp(color, tokens.foreground, light ? 0.1 : 0.19)!;
+    }, growable: false);
+
     _halo = Paint()
       ..shader = RadialGradient(
         colors: [
-          tokens.primary.withValues(alpha: 0),
-          tokens.primary.withValues(alpha: tokens.isLight ? 0.10 : 0.17),
-          tokens.secondary.withValues(alpha: tokens.isLight ? 0.045 : 0.075),
-          tokens.secondary.withValues(alpha: 0),
+          c2.withValues(alpha: 0),
+          c2.withValues(alpha: light ? 0.06 : 0.12),
+          c1.withValues(alpha: light ? 0.13 : 0.23),
+          c3.withValues(alpha: light ? 0.04 : 0.09),
+          c2.withValues(alpha: 0),
         ],
-        stops: const [0, 0.46, 0.68, 1],
+        stops: const [0, 0.37, 0.53, 0.75, 1],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
     _core = Paint()
       ..shader = RadialGradient(
-        center: const Alignment(-0.2, -0.3),
-        radius: 0.92,
-        colors: [tokens.elevatedSurface, tokens.surface, tokens.canvas],
-        stops: const [0, 0.60, 1],
+        center: const Alignment(-0.3, -0.45),
+        radius: 1.02,
+        colors: [coreTint, voidInk, Color.lerp(voidInk, Colors.black, 0.09)!],
+        stops: const [0, 0.62, 1],
+      ).createShader(Rect.fromCircle(center: center, radius: orbit));
+    _rim = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.35
+      ..shader = SweepGradient(
+        colors: palette
+            .map(
+              (c) => Color.lerp(
+                c,
+                light ? Colors.white : tokens.foreground,
+                light ? 0.35 : 0.3,
+              )!,
+            )
+            .toList(growable: false),
+      ).createShader(Rect.fromCircle(center: center, radius: orbit));
+    _waveInk = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 1.65
+      ..shader = LinearGradient(
+        colors: [
+          Color.lerp(c2, Colors.white, light ? 0.75 : 0.55)!,
+          light ? Colors.white : tokens.foreground,
+          Color.lerp(c1, Colors.white, light ? 0.72 : 0.48)!,
+        ],
       ).createShader(Rect.fromCircle(center: center, radius: orbit));
   }
 
@@ -447,62 +537,65 @@ class _SpectrumPainter extends CustomPainter {
     if (size.isEmpty) return;
     final center = size.center(Offset.zero);
     final radius = math.min(size.width, size.height) / 2;
-    final orbit = radius * 0.48;
+    final orbit = radius * 0.435;
     _prepare(size, center, radius, orbit);
     final recording = phase == KeeperVoicePanelPhase.recording;
-    // Microphone telemetry is linear PCM amplitude: ordinary speech is
-    // well below full scale. A gentle display-only companding curve gives
-    // quiet voices a visible response while a small noise floor preserves
-    // the still appearance of silence.
+    // Display companding of actual PCM. Quiet speech is visible, silence is
+    // still. No synthetic oscillation or looping effect on a silent mic.
     final activity = recording
-        ? (math.sqrt(math.max(0, ink.level - 0.006)) * 2.2).clamp(0.0, 1.0)
+        ? (math.sqrt(math.max(0, ink.level - 0.006)) * 2.5).clamp(0.0, 1.0)
         : 0.0;
 
     canvas.drawCircle(center, radius, _halo!);
 
     if (!reduced) {
       for (var i = 0; i < _rayCount; i++) {
-        final u = i * 2 * math.pi / _rayCount;
-        final arc = (math.sin(u - math.pi / 6) + 1) / 2;
-        final band = arc * (_SpectrumState.bandCount - 1);
+        final band = _bandPositions[i];
         final j = band.floor();
         final k = math.min(_SpectrumState.bandCount - 1, j + 1);
         final b = recording
             ? ink.bands[j] + (ink.bands[k] - ink.bands[j]) * (band - j)
             : 0.0;
-        // A restrained fan at rest; energy changes separated groups of
-        // strands, never the radius of the actual orb.
-        final contour = 0.75 + 0.25 * math.cos(u * 3 + 0.4).abs();
-        final signal =
-            (math.sqrt(b) * 1.65).clamp(0.0, 1.0) * (0.12 + activity * 0.88);
-        final from = orbit + radius * 0.06;
-        final length = radius * (0.075 + 0.36 * signal) * contour;
+        final strength = math.pow(b, 0.37).toDouble() * 1.75;
+        final signal = strength.clamp(0.0, 1.0) * activity;
+        final start = radius * 0.49;
+        final length = radius * (0.047 + 0.44 * signal * _profiles[i]);
+        final arc = _directions[i];
+        final middle = center + arc * (start + length * 0.69);
+        final end = center + arc * (start + length);
+        final hue = _rayColors[i];
+
         _stroke
-          ..strokeWidth = i % 4 == 0 ? 1.0 : 0.75
-          ..color = Color.lerp(
-            tokens.secondary,
-            tokens.primary,
-            arc,
-          )!.withValues(alpha: (0.22 + 0.56 * signal).clamp(0, 1));
-        canvas.drawLine(
-          center + _directions[i] * from,
-          center + _directions[i] * (from + length),
-          _stroke,
-        );
+          ..strokeWidth = i % 4 == 0 ? 1.45 : 0.95
+          ..color = hue.withValues(alpha: 0.21 + 0.69 * signal);
+        canvas.drawLine(center + arc * start, middle, _stroke);
+
+        _stroke
+          ..strokeWidth = i % 4 == 0 ? 0.95 : 0.70
+          ..color = hue.withValues(alpha: 0.095 + 0.57 * signal);
+        canvas.drawLine(middle, end, _stroke);
+
+        // A few very fine, speech-driven terminal highlights break the
+        // radial silhouette without adding moving decorative particles.
+        if (i % 7 == 0 && signal > 0.55) {
+          _dot.color = hue.withValues(alpha: 0.34 + signal * 0.40);
+          canvas.drawCircle(end + arc * 2, 0.8, _dot);
+        }
       }
+      _stroke
+        ..strokeWidth = 0.7
+        ..color = tokens.primary.withValues(alpha: 0.17 + activity * 0.20);
+      canvas.drawCircle(center, orbit + radius * 0.022, _stroke);
     }
 
     canvas.drawCircle(center, orbit, _core!);
+    canvas.drawCircle(center, orbit, _rim!);
     _stroke
-      ..color = Color.lerp(
-        tokens.line,
-        tokens.primary,
-        0.65,
-      )!.withValues(alpha: tokens.isLight ? 0.86 : 0.8)
-      ..strokeWidth = 0.9;
-    canvas.drawCircle(center, orbit, _stroke);
+      ..strokeWidth = 0.65
+      ..color = Colors.white.withValues(alpha: 0.10);
+    canvas.drawCircle(center, orbit * 0.94, _stroke);
 
-    // Keep an authentic level indicator if the OS requests reduced motion.
+    // Reduced motion retains a stationary themed core and quantized level.
     if (reduced) {
       final span = orbit * 1.18;
       for (var i = 0; i < 5; i++) {
@@ -510,7 +603,7 @@ class _SpectrumPainter extends CustomPainter {
         final active = recording && activity * 5 > i;
         final height = orbit * (0.24 + i * 0.075);
         _stroke
-          ..color = tokens.primary.withValues(alpha: active ? 0.92 : 0.20)
+          ..color = Colors.white.withValues(alpha: active ? 0.9 : 0.20)
           ..strokeWidth = 2.2;
         canvas.drawLine(
           Offset(x, center.dy - height / 2),
@@ -520,10 +613,20 @@ class _SpectrumPainter extends CustomPainter {
       }
       return;
     }
+
+    final halfWidth = orbit * 0.79;
+    // Minimal fixed measurement ticks, recessed behind the live waveform.
     _stroke
-      ..color = tokens.line.withValues(alpha: 0.42)
-      ..strokeWidth = 0.6;
-    final halfWidth = orbit * 0.78;
+      ..color = Colors.white.withValues(alpha: 0.11)
+      ..strokeWidth = 0.65;
+    for (var i = 1; i < 9; i++) {
+      final x = center.dx - halfWidth + 2 * halfWidth * i / 9;
+      canvas.drawLine(
+        Offset(x, center.dy - orbit * 0.21),
+        Offset(x, center.dy + orbit * 0.21),
+        _stroke,
+      );
+    }
     canvas.drawLine(
       center - Offset(halfWidth, 0),
       center + Offset(halfWidth, 0),
@@ -533,12 +636,11 @@ class _SpectrumPainter extends CustomPainter {
     final path = Path();
     for (var i = 0; i < ink.waveform.length; i++) {
       final x = i / (ink.waveform.length - 1);
-      // Taper only the ends; the actual signed input determines the trace.
       final envelope = math.sin(math.pi * x);
-      final y = recording ? (ink.waveform[i] * 1.65).clamp(-1.0, 1.0) : 0.0;
+      final y = recording ? (ink.waveform[i] * 2.15).clamp(-1.0, 1.0) : 0.0;
       final p = Offset(
         center.dx + (x * 2 - 1) * halfWidth,
-        center.dy - y * orbit * 0.58 * envelope,
+        center.dy - y * orbit * 0.66 * envelope,
       );
       if (i == 0) {
         path.moveTo(p.dx, p.dy);
@@ -546,14 +648,13 @@ class _SpectrumPainter extends CustomPainter {
         path.lineTo(p.dx, p.dy);
       }
     }
+    // A wide translucent under-stroke gives the waveform depth, without
+    // a saveLayer, image filter, or any expensive glow/shader animation.
     _stroke
-      ..color = Color.lerp(
-        tokens.primary,
-        tokens.foreground,
-        0.32,
-      )!.withValues(alpha: 0.94)
-      ..strokeWidth = 1.15;
+      ..color = tokens.primary.withValues(alpha: 0.15 + activity * 0.17)
+      ..strokeWidth = 4;
     canvas.drawPath(path, _stroke);
+    canvas.drawPath(path, _waveInk!);
   }
 
   @override

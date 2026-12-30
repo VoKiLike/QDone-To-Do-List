@@ -1504,9 +1504,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                   ),
               ],
             ),
-            body: (context, top) => Column(
-              children: [
-                if (!_voiceActive || _thread.turns.isNotEmpty)
+            body: (context, top) {
+              final chat = Column(
+                children: [
                   Expanded(
                     child: _thread.turns.isEmpty
                         ? ChatWelcome(
@@ -1595,144 +1595,155 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                             },
                           ),
                   ),
-                if (_problem != null)
-                  Material(
-                    color: t.mutedSurface,
-                    child: ListTile(
-                      dense: true,
-                      title: Semantics(
-                        liveRegion: true,
-                        child: Text(_problem!),
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Скрыть сообщение',
-                        onPressed: () => setState(() => _problem = null),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ),
-                  ),
-                if (_voiceActive)
-                  Flexible(
-                    flex: 2,
-                    child: Align(
-                      alignment: _thread.turns.isEmpty
-                          ? Alignment.center
-                          : Alignment.bottomCenter,
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                        child: KeeperVoiceSpectrumPanel(
-                          spectrum: _voiceSpectrum,
-                          transcript: _voiceCommitted,
-                          partial: _voicePartial,
-                          phase: _voicePhase,
-                          onFinish: _finishVoice,
-                          onCancel: _cancelVoice,
-                          elapsed: _voiceClock.elapsed,
+                  if (_problem != null)
+                    Material(
+                      color: t.mutedSurface,
+                      child: ListTile(
+                        dense: true,
+                        title: Semantics(
+                          liveRegion: true,
+                          child: Text(_problem!),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Скрыть сообщение',
+                          onPressed: () => setState(() => _problem = null),
+                          icon: const Icon(Icons.close),
                         ),
                       ),
                     ),
-                  ),
-                Offstage(
-                  offstage: _voiceActive,
-                  child: ExcludeFocus(
-                    excluding: _voiceActive,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                      child: Material(
-                        color: t.elevatedSurface,
-                        shape: QDoneShape.of(
-                          context,
-                          radius: 25,
-                          cut: 24,
-                          side: BorderSide(color: t.line),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: QDoneMastheadScrollExclusion(
-                                  child: TextField(
-                                    key: const ValueKey('assistant-note'),
-                                    controller: _text,
-                                    focusNode: _focus,
-                                    readOnly: generating || _voiceActive,
-                                    minLines: 1,
-                                    maxLines: compact ? 1 : 3,
-                                    maxLength: TaskSuggestion.maxInputLength,
-                                    keyboardType: TextInputType.multiline,
-                                    textInputAction: TextInputAction.newline,
-                                    style: type.bodyMedium,
-                                    onChanged: (s) {
-                                      _visibilityRevision++;
-                                      _voiceAutoThread = null;
-                                      final typed = s.trim().isNotEmpty;
-                                      if (typed != _typed) {
-                                        setState(() => _typed = typed);
-                                      }
-                                    },
-                                    decoration: const InputDecoration(
-                                      hintText: 'Запишите задачу…',
-                                      counterText: '',
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      filled: false,
-                                      contentPadding: EdgeInsets.symmetric(
-                                        vertical: 11,
-                                      ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    child: Material(
+                      color: t.elevatedSurface,
+                      shape: QDoneShape.of(
+                        context,
+                        radius: 25,
+                        cut: 24,
+                        side: BorderSide(color: t.line),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: QDoneMastheadScrollExclusion(
+                                child: TextField(
+                                  key: const ValueKey('assistant-note'),
+                                  controller: _text,
+                                  focusNode: _focus,
+                                  readOnly: generating || _voiceActive,
+                                  minLines: 1,
+                                  maxLines: compact ? 1 : 3,
+                                  maxLength: TaskSuggestion.maxInputLength,
+                                  keyboardType: TextInputType.multiline,
+                                  textInputAction: TextInputAction.newline,
+                                  style: type.bodyMedium,
+                                  onChanged: (s) {
+                                    _visibilityRevision++;
+                                    _voiceAutoThread = null;
+                                    final typed = s.trim().isNotEmpty;
+                                    if (typed != _typed) {
+                                      setState(() => _typed = typed);
+                                    }
+                                  },
+                                  decoration: const InputDecoration(
+                                    hintText: 'Запишите задачу…',
+                                    counterText: '',
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    contentPadding: EdgeInsets.symmetric(
+                                      vertical: 11,
                                     ),
                                   ),
                                 ),
                               ),
-                              if (_voiceAvailable)
-                                SizedBox.square(
-                                  dimension: 48,
-                                  child: IconButton(
-                                    key: const ValueKey('assistant-mic'),
-                                    tooltip: _voiceActive
-                                        ? 'Завершить запись'
-                                        : 'Голосовой ввод',
-                                    color: _voiceActive
-                                        ? AppColors.primaryFor(context)
-                                        : t.foreground,
-                                    onPressed: _voiceActive
-                                        ? (_voicePhase ==
-                                                  KeeperVoicePanelPhase
-                                                      .recording
-                                              ? _finishVoice
-                                              : null)
-                                        : (_reviewing ||
-                                                  generating ||
-                                                  !_voiceVisible
-                                              ? null
-                                              : () => _startVoice()),
-                                    icon: Icon(
-                                      _voiceActive
-                                          ? Icons.stop_circle_outlined
-                                          : Icons.mic_none_rounded,
-                                    ),
+                            ),
+                            if (_voiceAvailable)
+                              SizedBox.square(
+                                dimension: 48,
+                                child: IconButton(
+                                  key: const ValueKey('assistant-mic'),
+                                  tooltip: _voiceActive
+                                      ? 'Завершить запись'
+                                      : 'Голосовой ввод',
+                                  color: _voiceActive
+                                      ? AppColors.primaryFor(context)
+                                      : t.foreground,
+                                  onPressed: _voiceActive
+                                      ? (_voicePhase ==
+                                                KeeperVoicePanelPhase.recording
+                                            ? _finishVoice
+                                            : null)
+                                      : (_reviewing ||
+                                                generating ||
+                                                !_voiceVisible
+                                            ? null
+                                            : () => _startVoice()),
+                                  icon: Icon(
+                                    _voiceActive
+                                        ? Icons.stop_circle_outlined
+                                        : Icons.mic_none_rounded,
                                   ),
                                 ),
-                              ChatSendArrow(
-                                key: const ValueKey('assistant-send'),
-                                stopping: generating,
-                                onPressed: generating
-                                    ? _cancel
-                                    : (_typed && !_reviewing && !_voiceActive
-                                          ? _send
-                                          : null),
                               ),
-                            ],
+                            ChatSendArrow(
+                              key: const ValueKey('assistant-send'),
+                              stopping: generating,
+                              onPressed: generating
+                                  ? _cancel
+                                  : (_typed && !_reviewing && !_voiceActive
+                                        ? _send
+                                        : null),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Offstage(
+                    offstage: _voiceActive,
+                    child: TickerMode(
+                      enabled: !_voiceActive,
+                      child: ExcludeFocus(excluding: _voiceActive, child: chat),
+                    ),
+                  ),
+                  if (_voiceActive)
+                    // The pinned masthead's glass extends 36 logical pixels
+                    // below its measured header (opaque in high contrast).
+                    // Outer SafeArea already reserves the shell dock, including
+                    // the floating glass navigation.
+                    LayoutBuilder(
+                      builder: (context, viewport) {
+                        final reservedTop = (top + 36)
+                            .clamp(0.0, viewport.maxHeight)
+                            .toDouble();
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(16, reservedTop, 16, 0),
+                          child: QDoneMastheadScrollExclusion(
+                            child: KeeperVoiceSpectrumPanel(
+                              spectrum: _voiceSpectrum,
+                              transcript: _voiceCommitted,
+                              partial: _voicePartial,
+                              phase: _voicePhase,
+                              onFinish: _finishVoice,
+                              onCancel: _cancelVoice,
+                              elapsed: _voiceClock.elapsed,
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              );
+            },
           );
         },
       ),

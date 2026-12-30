@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
@@ -96,16 +97,23 @@ void main() {
       await loader.load();
     }
   });
-  for (final (palette, scale, full) in [
-    (AppThemeMode.indigo, 1.0, true),
-    (AppThemeMode.light, 1.0, false),
-    (AppThemeMode.turquoise, 1.0, false),
-    (AppThemeMode.dark, 1.5, false),
+  for (final (palette, scale, full, viewport) in [
+    (AppThemeMode.indigo, 1.0, true, const Size(390, 844)),
+    (AppThemeMode.light, 1.0, false, const Size(390, 844)),
+    (AppThemeMode.turquoise, 1.0, false, const Size(390, 844)),
+    (AppThemeMode.dark, 1.5, false, const Size(390, 844)),
+    (AppThemeMode.dark, 1.5, false, const Size(320, 640)),
   ]) {
     testWidgets(
-      'Real QDone shell · ${palette.name} · text $scale · local voice preview',
+      'Real QDone shell · ${palette.name} · text $scale · ${viewport.width.round()}×${viewport.height.round()} · local voice preview',
       (t) async {
-        t.view.physicalSize = const Size(390, 844);
+        t.view.physicalSize = viewport;
+        if (viewport.width < 350) {
+          t.view.padding = const FakeViewPadding(top: 24, bottom: 22);
+          t.view.viewPadding = const FakeViewPadding(top: 24, bottom: 22);
+          addTearDown(t.view.resetPadding);
+          addTearDown(t.view.resetViewPadding);
+        }
         t.view.devicePixelRatio = 1;
         t.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(t.view.resetPhysicalSize);
@@ -166,6 +174,30 @@ void main() {
           asr.spectrum(.3);
           await frames(t);
           if (full) await snap(t, key, '02-first-words');
+          Rect rect(String key) => t.getRect(noted(key));
+          final status = rect('keeper-voice-status');
+          final header = t.getRect(
+            find.byKey(const ValueKey('assistant-model-settings')),
+          );
+          final dock = rect('frost-feathered-glass');
+          final firstActions = rect('keeper-voice-finish');
+          final firstText = rect('keeper-voice-transcript-box');
+          final firstOrb = rect('keeper-voice-paint-region');
+          // Measure real shell geometry: title retains separation from status,
+          // action targets are reachable and never enter the lower glass layer.
+          expect(status.top, greaterThanOrEqualTo(header.bottom - 1));
+          expect(firstActions.bottom, lessThanOrEqualTo(dock.top + 1));
+          expect(firstActions.height, greaterThanOrEqualTo(48));
+          expect(firstOrb.top, greaterThanOrEqualTo(status.bottom));
+          expect(firstOrb.bottom, lessThanOrEqualTo(firstText.top + 1));
+          if (viewport.height >= 844 && scale == 1) {
+            expect(firstOrb.width, greaterThanOrEqualTo(220));
+            expect(
+              (firstOrb.center.dx - viewport.width / 2).abs(),
+              lessThan(8),
+            );
+          }
+
           asr.transcript(
             committed: 'Подготовить план занятия',
             partial: 'завтра в десять',
@@ -186,8 +218,71 @@ void main() {
             key,
             full
                 ? '03-recording-indigo'
-                : '07-recording-${palette.name}-${scale}x',
+                : '07-recording-${palette.name}-${scale}x${viewport.width < 350 ? '-narrow' : ''}',
           );
+          // Transcript grows upward and can scroll, never pushes visible actions under glass.
+          final long =
+              'Подготовить подробный план занятия, собрать материалы, проверить сценарии и расписать задания ученикам. Потом сверить встречи, отправить список задач и согласовать время на следующую неделю.';
+          asr.transcript(
+            committed: long,
+            partial: 'Приоритет высокий, категория работа.',
+          );
+          asr.spectrum(.9);
+          await frames(t, 5);
+          final longText = rect('keeper-voice-transcript-box');
+          final longActions = rect('keeper-voice-finish');
+          expect(
+            (longActions.bottom - firstActions.bottom).abs(),
+            lessThanOrEqualTo(1),
+          );
+          expect(longText.top, lessThan(firstText.top));
+          expect(longText.height, greaterThan(firstText.height));
+          expect(longText.bottom, lessThanOrEqualTo(longActions.top + 2));
+          expect(
+            rect('keeper-voice-paint-region').bottom,
+            lessThanOrEqualTo(longText.top + 1),
+          );
+          final longScroll = find.descendant(
+            of: noted('keeper-voice-transcript-box'),
+            matching: find.byType(Scrollable),
+          );
+          expect(longScroll, findsOneWidget);
+          final scroll = t.state<ScrollableState>(longScroll).position;
+          expect(scroll.maxScrollExtent, greaterThan(0));
+          scroll.jumpTo(scroll.maxScrollExtent);
+          await frames(t, 2);
+          expect(scroll.pixels, scroll.maxScrollExtent);
+          scroll.jumpTo(0);
+          await frames(t, 2);
+          expect(await repo.readAll(), isEmpty);
+          expect(t.takeException(), isNull);
+          if (full || viewport.width < 350) {
+            await snap(
+              t,
+              key,
+              full ? '11-overflow-transcript' : '10-narrow-long-transcript',
+            );
+          }
+          if (full) {
+            asr.transcript(
+              committed:
+                  'Подготовить план занятия и собрать материалы для практики',
+              partial: 'завтра в десять, приоритет высокий',
+            );
+            await frames(t, 5);
+            expect(
+              rect('keeper-voice-transcript-box').height,
+              greaterThan(firstText.height),
+            );
+            await snap(t, key, '09-long-transcript');
+          }
+          // Return to the shorter utterance for the original manual-send flow.
+          asr.transcript(
+            committed: 'Подготовить план занятия',
+            partial: 'завтра в десять',
+          );
+          asr.spectrum(1.6);
+          await frames(t, 5);
           if (!full) {
             final id = asr.id;
             router.go('/menu');
@@ -209,14 +304,22 @@ void main() {
             return;
           }
           if (Platform.environment['QDONE_VOICE_MOTION_FRAMES'] == '1') {
-            for (var i = 0; i < 32; i++) {
-              asr.spectrum(1.6 + i * .24);
-              await t.pump(const Duration(milliseconds: 62));
+            for (var i = 0; i < 96; i++) {
+              final syllable =
+                  (.1 + .85 * math.pow(math.sin(i * .22).abs(), .8)).toDouble();
+              final pause =
+                  i >= 18 && i < 26 || i >= 45 && i < 53 || i >= 80 && i < 86;
+              asr.spectrum(1.6 + i * .27, level: pause ? .08 : syllable);
+              await t.pump(const Duration(milliseconds: 42));
               await snap(
                 t,
                 key,
                 'motion/frame-${i.toString().padLeft(3, '0')}',
               );
+            }
+            if (Platform.environment['QDONE_VOICE_MOTION_ONLY'] == '1') {
+              await press(t, 'keeper-voice-cancel');
+              return;
             }
           }
           await press(t, 'keeper-voice-finish');
