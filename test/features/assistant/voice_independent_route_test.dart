@@ -60,6 +60,10 @@ const _source = 'Подготовить план занятия завтра в 
 Future<void> snap(WidgetTester t, GlobalKey k, String name) async {
   final dir = Platform.environment['QDONE_VOICE_SCREENSHOTS'];
   if (dir == null || dir.isEmpty) return;
+  if (Platform.environment['QDONE_VOICE_MOTION_ONLY'] == '1' &&
+      !name.startsWith('motion/')) {
+    return;
+  }
   final only = Platform.environment['QDONE_VOICE_SCREENSHOT_ONLY'];
   if (only != null && only != name) return;
   await t.pump();
@@ -77,6 +81,34 @@ Future<void> snap(WidgetTester t, GlobalKey k, String name) async {
       image.dispose();
     }
   });
+}
+
+Future<ByteData> orbInk(WidgetTester t) async {
+  final orb = t.renderObject<RenderRepaintBoundary>(
+    noted('keeper-voice-paint-region'),
+  );
+  return (await t.runAsync(() async {
+    final image = await orb.toImage(pixelRatio: .5);
+    try {
+      return (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    } finally {
+      image.dispose();
+    }
+  }))!;
+}
+
+int changedPixels(ByteData a, ByteData b) {
+  expect(a.lengthInBytes, b.lengthInBytes);
+  var changes = 0;
+  for (var i = 0; i < a.lengthInBytes; i += 4) {
+    final delta =
+        (a.getUint8(i) - b.getUint8(i)).abs() +
+        (a.getUint8(i + 1) - b.getUint8(i + 1)).abs() +
+        (a.getUint8(i + 2) - b.getUint8(i + 2)).abs() +
+        (a.getUint8(i + 3) - b.getUint8(i + 3)).abs();
+    if (delta > 12) changes++;
+  }
+  return changes;
 }
 
 void main() {
@@ -283,6 +315,38 @@ void main() {
           );
           asr.spectrum(1.6);
           await frames(t, 5);
+          if (full && Platform.environment['QDONE_VOICE_MOTION_ONLY'] != '1') {
+            // Probe the actual painter (not a synthetic chart), varying one
+            // peak at constant amplitude and then dropping to true silence.
+            asr.spectralPeak(.0, 4);
+            await frames(t, 12);
+            final silence = await orbInk(t);
+            await snap(t, key, '12-silence');
+            asr.spectralPeak(.14, 4);
+            await frames(t, 12);
+            final low = await orbInk(t);
+            await snap(t, key, '13-soft-voice');
+            asr.spectralPeak(.84, 4);
+            await frames(t, 12);
+            final left = await orbInk(t);
+            await snap(t, key, '14-local-peak-a');
+            asr.spectralPeak(.84, 19);
+            await frames(t, 12);
+            final right = await orbInk(t);
+            await snap(t, key, '15-local-peak-b');
+            expect(changedPixels(silence, low), greaterThan(30));
+            expect(changedPixels(low, left), greaterThan(30));
+            expect(changedPixels(left, right), greaterThan(30));
+            asr.spectralPeak(0, 0);
+            await frames(t, 18);
+            final rested = await orbInk(t);
+            expect(
+              changedPixels(silence, rested),
+              lessThan(changedPixels(silence, left)),
+            );
+            expect(await repo.readAll(), isEmpty);
+            expect(predictor.entered.isCompleted, isFalse);
+          }
           if (!full) {
             final id = asr.id;
             router.go('/menu');
@@ -304,21 +368,39 @@ void main() {
             return;
           }
           if (Platform.environment['QDONE_VOICE_MOTION_FRAMES'] == '1') {
-            for (var i = 0; i < 96; i++) {
+            final start =
+                int.tryParse(
+                  Platform.environment['QDONE_VOICE_MOTION_START'] ?? '0',
+                ) ??
+                0;
+            final end =
+                int.tryParse(
+                  Platform.environment['QDONE_VOICE_MOTION_END'] ?? '96',
+                ) ??
+                96;
+            for (var i = 0; i < end; i++) {
               final syllable =
                   (.1 + .85 * math.pow(math.sin(i * .22).abs(), .8)).toDouble();
               final pause =
                   i >= 18 && i < 26 || i >= 45 && i < 53 || i >= 80 && i < 86;
-              asr.spectrum(1.6 + i * .27, level: pause ? .08 : syllable);
-              await t.pump(const Duration(milliseconds: 42));
-              await snap(
-                t,
-                key,
-                'motion/frame-${i.toString().padLeft(3, '0')}',
+              asr.spectralPeak(
+                pause ? 0.0 : syllable,
+                11.5 + 10 * math.sin(i * .12),
+                phase: 1.6 + i * .27,
               );
+              await t.pump(const Duration(milliseconds: 42));
+              if (i >= start) {
+                await snap(
+                  t,
+                  key,
+                  'motion/frame-${i.toString().padLeft(3, '0')}',
+                );
+              }
             }
             if (Platform.environment['QDONE_VOICE_MOTION_ONLY'] == '1') {
               await press(t, 'keeper-voice-cancel');
+              expect(composer(t).text, isEmpty);
+              expect(await repo.readAll(), isEmpty);
               return;
             }
           }

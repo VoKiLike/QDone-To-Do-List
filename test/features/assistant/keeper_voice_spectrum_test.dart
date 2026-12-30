@@ -90,6 +90,67 @@ Future<ByteData> _pixels(WidgetTester tester) async {
 }
 
 void main() {
+  test('uniform bands yield a round corona, and silence stays still', () {
+    final shape = KeeperVoiceRayShape();
+    for (final level in [0.0, 0.02, 0.11, 0.22]) {
+      shape.update(level, List.filled(24, 0.16));
+      expect(shape.lengths.length, KeeperVoiceRayShape.rayCount);
+      expect(
+        shape.lengths.reduce(math.max) - shape.lengths.reduce(math.min),
+        lessThan(1e-8),
+      );
+      expect(
+        shape.intensities.reduce(math.max) - shape.intensities.reduce(math.min),
+        lessThan(1e-8),
+      );
+    }
+    shape.update(0.003, List.generate(24, (i) => i / 24));
+    expect(shape.activity, 0);
+    expect(shape.lengths.every((x) => (x - 0.047).abs() < 1e-8), isTrue);
+    expect(shape.intensities.every((x) => x == 0), isTrue);
+  });
+
+  test('quiet speech is visible and strong speech expands the corona', () {
+    final shape = KeeperVoiceRayShape();
+    final bands = List.filled(24, 0.023);
+    shape.update(0.02, bands);
+    final whisper = shape.lengths.first;
+    expect(whisper, greaterThan(0.09));
+    expect(shape.intensities.first, greaterThan(0.10));
+    shape.update(0.12, bands);
+    final ordinary = shape.lengths.first;
+    expect(ordinary, greaterThan(whisper + 0.08));
+    shape.update(0.22, bands);
+    expect(shape.lengths.first, greaterThan(ordinary + 0.05));
+    expect(shape.lengths.every((x) => x <= 0.47), isTrue);
+  });
+
+  test(
+    'spectral peaks move to actual frequency sectors, not five fixed lobes',
+    () {
+      final shape = KeeperVoiceRayShape();
+      List<double> at(int band) => List<double>.generate(
+        24,
+        (i) => 0.007 + 0.34 * math.exp(-math.pow((i - band) / 1.5, 2)),
+      );
+      int maxIndex() => shape.lengths.indexOf(shape.lengths.reduce(math.max));
+      shape.update(0.18, at(3));
+      final low = List<double>.of(shape.lengths);
+      final lowPeak = maxIndex();
+      expect(low.reduce(math.max) - low.reduce(math.min), greaterThan(0.10));
+      shape.update(0.18, at(19));
+      final highPeak = maxIndex();
+      final distance = (lowPeak - highPeak).abs();
+      expect(
+        math.min(distance, KeeperVoiceRayShape.rayCount - distance),
+        greaterThan(12),
+      );
+      expect(shape.lengths[highPeak], greaterThan(low[highPeak] + 0.07));
+      expect(low[lowPeak], greaterThan(shape.lengths[lowPeak] + 0.07));
+      expect(shape.lengths.every((x) => x.isFinite && x <= 0.47), isTrue);
+    },
+  );
+
   testWidgets('only recording enables finish, and cancel remains available', (
     tester,
   ) async {

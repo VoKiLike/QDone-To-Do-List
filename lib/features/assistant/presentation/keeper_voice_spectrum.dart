@@ -428,6 +428,79 @@ class _SpectrumState extends ChangeNotifier {
   }
 }
 
+/// Converts the current smoothed microphone spectrum into a circular
+/// baseline and local frequency-driven excursions. There is deliberately no
+/// fixed angular lobe, rotating phase, or synthetic pulse: with equal bands
+/// the outline is round, and with silence the entire corona rests.
+@visibleForTesting
+class KeeperVoiceRayShape {
+  static const rayCount = 112;
+  static const _bandCount = _SpectrumState.bandCount;
+
+  static final _primary = List<double>.generate(rayCount, (i) {
+    final a = i * 2 * math.pi / rayCount;
+    return (0.5 + 0.5 * math.cos(a - math.pi * 0.13)) * (_bandCount - 1);
+  }, growable: false);
+  static final _secondary = List<double>.generate(rayCount, (i) {
+    final a = i * 2 * math.pi / rayCount;
+    return (0.5 + 0.5 * math.cos(a + math.pi * 0.28)) * (_bandCount - 1);
+  }, growable: false);
+
+  final lengths = List<double>.filled(rayCount, 0.047);
+  final intensities = List<double>.filled(rayCount, 0);
+  final _energy = List<double>.filled(_bandCount, 0);
+  double activity = 0;
+
+  void update(double level, List<double> bands) {
+    final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
+    activity = (math.sqrt(math.max(0, safeLevel - 0.006)) * 2.15).clamp(
+      0.0,
+      1.0,
+    );
+    var mean = 0.0;
+    // Soft spectral compression retains differences between loud frequency
+    // bins instead of hard clipping them to identical values.
+    for (var i = 0; i < _bandCount; i++) {
+      final raw = i < bands.length && bands[i].isFinite
+          ? bands[i].clamp(0.0, 1.0)
+          : 0.0;
+      final root = math.sqrt(raw);
+      final energy = root / (root + 0.22);
+      _energy[i] = energy;
+      mean += energy;
+    }
+    mean /= _bandCount;
+    for (var i = 0; i < rayCount; i++) {
+      // A folded frequency sweep avoids a seam at 360 degrees. A quieter
+      // second fold breaks mirror symmetry, but never changes a flat band.
+      final energy =
+          0.82 * _sample(_primary[i]) + 0.18 * _sample(_secondary[i]);
+      final contrast = energy - mean;
+      final localPeak = math.max(0.0, contrast * 2.15).clamp(0.0, 1.0);
+      final localDip = math.min(0.0, contrast);
+      // RMS drives the ordinary circular expansion. Only above-average
+      // local frequency energy can extend particular clusters of strands.
+      // Keep troughs shallow so the corona remains recognizably circular.
+      lengths[i] =
+          (0.047 +
+                  activity *
+                      (0.25 +
+                          0.048 * mean +
+                          0.22 * localPeak +
+                          0.045 * localDip))
+              .clamp(0.047, 0.47);
+      intensities[i] =
+          activity * (0.46 + 0.40 * energy + 0.12 * localPeak).clamp(0.0, 1.0);
+    }
+  }
+
+  double _sample(double band) {
+    final j = band.floor();
+    final k = math.min(_bandCount - 1, j + 1);
+    return _energy[j] + (_energy[k] - _energy[j]) * (band - j);
+  }
+}
+
 class _SpectrumPainter extends CustomPainter {
   _SpectrumPainter(this.ink, this.tokens, this.phase, {required this.reduced})
     : super(repaint: ink);
@@ -437,23 +510,12 @@ class _SpectrumPainter extends CustomPainter {
   final KeeperVoicePanelPhase phase;
   final bool reduced;
 
-  static const _rayCount = 112;
+  static const _rayCount = KeeperVoiceRayShape.rayCount;
   static final _directions = List<Offset>.generate(_rayCount, (i) {
     final a = i * 2 * math.pi / _rayCount;
     return Offset(math.cos(a), math.sin(a));
   }, growable: false);
-  static final _bandPositions = List<double>.generate(_rayCount, (i) {
-    final a = i * 2 * math.pi / _rayCount;
-    // The full frequency range is folded around the circumference, so
-    // changes in adjacent frequency bins produce coherent islands of light.
-    return (0.5 + 0.5 * math.cos(a - math.pi * 0.13)) *
-        (_SpectrumState.bandCount - 1);
-  }, growable: false);
-  static final _profiles = List<double>.generate(_rayCount, (i) {
-    final u = i * 2 * math.pi / _rayCount;
-    return 0.46 +
-        0.54 * math.pow(0.5 + 0.5 * math.cos(u * 5 + 0.45), 0.65).toDouble();
-  }, growable: false);
+  final _shape = KeeperVoiceRayShape();
 
   Size? _lastSize;
   Paint? _halo;
@@ -540,26 +602,18 @@ class _SpectrumPainter extends CustomPainter {
     final orbit = radius * 0.435;
     _prepare(size, center, radius, orbit);
     final recording = phase == KeeperVoicePanelPhase.recording;
-    // Display companding of actual PCM. Quiet speech is visible, silence is
-    // still. No synthetic oscillation or looping effect on a silent mic.
-    final activity = recording
-        ? (math.sqrt(math.max(0, ink.level - 0.006)) * 2.5).clamp(0.0, 1.0)
-        : 0.0;
+    // Actual, smoothed PCM and frequency bins drive the entire corona.
+    // The painter's buffers and angular maps are reused between frames.
+    _shape.update(recording ? ink.level : 0, recording ? ink.bands : const []);
+    final activity = _shape.activity;
 
     canvas.drawCircle(center, radius, _halo!);
 
     if (!reduced) {
       for (var i = 0; i < _rayCount; i++) {
-        final band = _bandPositions[i];
-        final j = band.floor();
-        final k = math.min(_SpectrumState.bandCount - 1, j + 1);
-        final b = recording
-            ? ink.bands[j] + (ink.bands[k] - ink.bands[j]) * (band - j)
-            : 0.0;
-        final strength = math.pow(b, 0.37).toDouble() * 1.75;
-        final signal = strength.clamp(0.0, 1.0) * activity;
+        final signal = _shape.intensities[i];
         final start = radius * 0.49;
-        final length = radius * (0.047 + 0.44 * signal * _profiles[i]);
+        final length = radius * _shape.lengths[i];
         final arc = _directions[i];
         final middle = center + arc * (start + length * 0.69);
         final end = center + arc * (start + length);
