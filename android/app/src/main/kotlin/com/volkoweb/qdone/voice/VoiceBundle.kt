@@ -43,7 +43,7 @@ internal object VoiceBundle {
         return names.mapIndexed { index, name ->
             alive()
             val row = rows.getJSONObject(index)
-            require(row.getString("filename") == name && row.getString("asset") == "$name.gz")
+            require(row.getString("filename") == name && row.getString("asset") == "$name.qgz")
             val size = row.getLong("uncompressed_bytes")
             val packed = row.getLong("compressed_bytes")
             val expect = row.getString("uncompressed_sha256")
@@ -64,7 +64,7 @@ internal object VoiceBundle {
                 val rawDigest = hash()
                 val zipDigest = hash()
                 try {
-                    asset("$name.gz").use { asset ->
+                    asset("$name.qgz").use { asset ->
                         val count = Count(asset, packed)
                         val digested = DigestInputStream(count, zipDigest)
                         GZIPInputStream(digested, buffer.size).use { gzip ->

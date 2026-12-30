@@ -22,7 +22,7 @@ class VoiceBundleTest {
     private fun manifest(size: Int = raw.size, zipHash: String = sha(packed)): String {
         val rows = JSONArray()
         for (f in listOf("en-ru-uk.tzf", "silero_vad.onnx")) rows.put(JSONObject().put("filename", f)
-            .put("asset", "$f.gz").put("uncompressed_bytes", size).put("compressed_bytes", packed.size)
+            .put("asset", "$f.qgz").put("uncompressed_bytes", size).put("compressed_bytes", packed.size)
             .put("compressed_sha256", zipHash).put("uncompressed_sha256", sha(raw)))
         return JSONObject().put("schema_version", 1).put("hf_revision", "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239")
             .put("files", rows).toString()

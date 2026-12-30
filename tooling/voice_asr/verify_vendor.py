@@ -13,13 +13,13 @@ ASSETS = ROOT / "android/app/src/main/assets/voice_asr"
 COMMIT = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 HF = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
 EXPECTED = {
-    "en-ru-uk.tzf.gz": (
+    "en-ru-uk.tzf.qgz": (
         33400935,
         "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
         38257705,
         "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
     ),
-    "silero_vad.onnx.gz": (
+    "silero_vad.onnx.qgz": (
         1936861,
         "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
         2204103,
@@ -75,7 +75,7 @@ def verify(extract):
         extract.mkdir(parents=True, exist_ok=True)
     for entry in manifest["files"]:
         name = entry["asset"]
-        require(name in EXPECTED and name not in names and entry["filename"] == name[:-3],
+        require(name in EXPECTED and name not in names and entry["filename"] == name[:-4],
                 f"Unexpected asset name: {name}")
         names.add(name)
         metadata = tuple(entry[k] for k in (

@@ -6,3 +6,4 @@ Speech activity detection uses Silero VAD (Copyright (c) 2020-present Silero Tea
 Silero source and license: https://github.com/snakers4/silero-vad/blob/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/LICENSE
 Model authors report training primarily on YODAS v3 (ESPnet), CC BY 3.0; see upstream model card for dataset attribution.
 The upstream runtime source and compressed weight files are unmodified. QDone supplies its own separate platform integration.
+TinyASR voice input was integrated into QDone by the QBiX Team.

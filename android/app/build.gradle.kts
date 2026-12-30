@@ -77,7 +77,9 @@ android {
             version = "3.22.1"
         }
     }
-    androidResources.noCompress += "gz"
+    // Keep the pre-compressed TinyASR/Silero assets byte-for-byte; .qgz avoids
+    // AGP/aapt treating them as Android .gz assets and unpacking them.
+    androidResources.noCompress += "qgz"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

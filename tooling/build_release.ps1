@@ -37,8 +37,24 @@ $env:ORG_GRADLE_PROJECT_qdoneProductionRelease = 'true'
 Remove-Item Env:ORG_GRADLE_PROJECT_qdonePreview -ErrorAction SilentlyContinue
 Remove-Item Env:ORG_GRADLE_PROJECT_qdonePreviewV3 -ErrorAction SilentlyContinue
 function Run-Flutter {
-    & flutter @args
-    if ($LASTEXITCODE -ne 0) { throw "Flutter command failed with exit code $LASTEXITCODE." }
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & flutter @args
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    if ($exitCode -ne 0) { throw "Flutter command failed with exit code $exitCode." }
+}
+function Clear-FlutterNativeAssetCache {
+    # Flutter 3.38 keeps an install_code_assets stamp in .dart_tool/flutter_build
+    # while the Android native-asset .so files live under build/native_assets.
+    # Switching build targets (Universal -> ARM64) can leave a stale stamp that
+    # skips copying libsqlite3.so into the APK. Reset both caches per target.
+    foreach ($path in @('.dart_tool/flutter_build', 'build/native_assets')) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
 }
 Run-Flutter pub get --enforce-lockfile
 Run-Flutter analyze
@@ -49,8 +65,10 @@ $gradleProperties = @(
     '--android-project-arg=qdoneProductionRelease=true'
 )
 $common = @('--release', "--build-name=$Version", "--build-number=$BaseCode") + $gradleProperties
+Clear-FlutterNativeAssetCache
 Run-Flutter build apk @common '--target-platform=android-arm,android-arm64,android-x64'
 Copy-Item 'build/app/outputs/flutter-apk/app-release.apk' (Join-Path $OutputDirectory "QDone-$Version-universal.apk") -Force
+Clear-FlutterNativeAssetCache
 $split = @('--release', '--split-per-abi', "--build-name=$Version", "--build-number=$BaseCode", '--target-platform=android-arm64') + $gradleProperties
 Run-Flutter build apk @split
 Copy-Item 'build/app/outputs/flutter-apk/app-arm64-v8a-release.apk' (Join-Path $OutputDirectory "QDone-$Version-arm64-v8a.apk") -Force

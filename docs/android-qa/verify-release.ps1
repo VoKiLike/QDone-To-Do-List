@@ -33,6 +33,7 @@ $inspect = Join-Path $PSScriptRoot 'inspect-apk.py'
 $abiSets = [ordered]@{'universal'='armeabi-v7a,arm64-v8a,x86_64'; 'arm64-v8a'='arm64-v8a'}
 # Flutter 3.38.4 adds 2000 to the base versionCode for the arm64-v8a split.
 $versionCodes = @{'universal'=$BaseCode; 'arm64-v8a'=($BaseCode + 2000)}
+if ($versionCodes['arm64-v8a'] -le $versionCodes['universal']) { throw 'ARM64 versionCode must be higher than Universal for upgrades.' }
 $expected = $ExpectedCertSha256.Replace(':', '').Trim().ToLowerInvariant()
 if ($expected -notmatch '^[0-9a-f]{64}$') { throw 'ExpectedCertSha256 must be 64 hex digits.' }
 $referenceFingerprint = $null
@@ -51,6 +52,9 @@ foreach ($label in $abiSets.Keys) {
     $json = (& $py $inspect $file --expect-id com.qbix.qdone --expect-name $Version --expect-code $versionCodes[$label] --expect-abis $abiSets[$label] --require-aot --require-offline) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "ID, version, native libraries or ABI check failed: $label." }
     $meta = $json | ConvertFrom-Json
+    $permissions = @($meta.declaredPermissions)
+    if ($permissions -contains 'android.permission.SYSTEM_ALERT_WINDOW') { throw "Forbidden SYSTEM_ALERT_WINDOW permission for $label." }
+    if ($permissions -notcontains 'android.permission.RECORD_AUDIO') { throw "Missing RECORD_AUDIO permission for $label." }
     if ($meta.label -ne 'QDone') { throw "Unexpected app label for ${label}: $($meta.label)" }
     if ($meta.minSdkVersion -ne 24 -or $meta.targetSdkVersion -ne 36) {
         throw "Unexpected Android SDK bounds for $label."
@@ -77,18 +81,40 @@ foreach ($label in $abiSets.Keys) {
         $prop = $meta.nativeLibraries.PSObject.Properties[$abi]
         if (-not $prop) { throw "Missing ABI inventory for $abi ($label)." }
         $libs = @($prop.Value)
-        foreach ($required in @('libapp.so', 'libflutter.so', 'libsqlite3.so', 'libonnxruntime.so', 'libonnxruntime4j_jni.so')) {
+        $requiredLibs = @('libapp.so', 'libflutter.so', 'libsqlite3.so', 'libonnxruntime.so', 'libonnxruntime4j_jni.so')
+        if ($abi -eq 'arm64-v8a') { $requiredLibs += 'libqdone_voice.so' }
+        foreach ($required in $requiredLibs) {
             if ($libs -notcontains $required) { throw "Missing $required for $abi ($label)." }
         }
     }
     $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
     try {
+        $voiceAssets = @('en-ru-uk.tzf.qgz', 'silero_vad.onnx.qgz', 'manifest.json', 'NOTICE.txt', 'TinyASR-LICENSE.txt', 'Silero-VAD-LICENSE.txt')
+        $allowedVoicePacks = @('en-ru-uk.tzf.qgz', 'silero_vad.onnx.qgz')
+        $seenVoice = @{}
         foreach ($entry in $zip.Entries) {
             if ($entry.FullName -match '(?i)\.(onnx|qkeeper)$' -or $forbidden -contains $entry.Name) {
                 throw "Forbidden model or key asset in ${label}: $($entry.FullName)"
             }
+            if ($entry.FullName -match '(?i)\.qgz$' -and $allowedVoicePacks -notcontains $entry.Name) {
+                throw "Unexpected compressed model asset in ${label}: $($entry.FullName)"
+            }
+            foreach ($name in $voiceAssets) {
+                if ($entry.FullName -match "(^|/)voice_asr/$([regex]::Escape($name))$") { $seenVoice[$name] = $true }
+            }
+        }
+        foreach ($name in $voiceAssets) {
+            if (-not $seenVoice.ContainsKey($name)) { throw "Missing voice asset for ${label}: $name" }
         }
     } finally { $zip.Dispose() }
+}
+$zipalign = Get-ChildItem (Join-Path $sdk 'build-tools') -Filter 'zipalign.exe' -Recurse -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 -ExpandProperty FullName
+if (-not $zipalign) { throw 'No zipalign.exe found.' }
+foreach ($label in $abiSets.Keys) {
+    $file = Join-Path $root "QDone-${Version}-${label}.apk"
+    & $zipalign -c -v 4 $file | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "zipalign verification failed: $label." }
 }
 if ($referenceFingerprint -ne $expected) {
     throw "Signing certificate SHA-256 is $referenceFingerprint, expected $expected."

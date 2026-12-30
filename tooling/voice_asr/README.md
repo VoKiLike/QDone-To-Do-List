@@ -17,10 +17,13 @@
 - Официальные веса
   [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239),
   revision 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239, Apache 2.0. Только
-  `en-ru-uk.tzf.gz` (в сессии выбрать язык `ru`) и
-  `silero_vad.onnx.gz` (MIT). Веса не переквантованы и не переобучены.
-- `android/app/src/main/assets/voice_asr/` содержит оба gzip-файла, необходимые
-  лицензии и NOTICE. Никакой загрузки из Интернета на смартфоне; не включать
+  `en-ru-uk.tzf` (в сессии выбрать язык `ru`) и
+  `silero_vad.onnx` (MIT). Веса не переквантованы и не переобучены.
+- `android/app/src/main/assets/voice_asr/` содержит оба gzip-файла как
+  `en-ru-uk.tzf.qgz` и `silero_vad.onnx.qgz`, необходимые лицензии и NOTICE.
+  Расширение `.qgz` сохраняет исходные сжатые байты и SHA-256 и не даёт
+  Android Gradle Plugin автоматически распаковать их при сборке APK.
+  Никакой загрузки из Интернета на смартфоне; не включать
   tinylid, tinypar, float32 checkpoints или приватный KEEPER в APK.
 
 | Файл | В gzip-ресурсе, байт | После распаковки, байт |
