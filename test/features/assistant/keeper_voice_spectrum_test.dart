@@ -89,98 +89,102 @@ Future<ByteData> _pixels(WidgetTester tester) async {
   return bytes!;
 }
 
+Future<void> _feedSpeech(
+  WidgetTester tester,
+  ValueNotifier<KeeperVoiceSpectrumFrame> frames,
+  int ticks,
+) async {
+  for (var i = 0; i < ticks; i++) {
+    // Same voiced telemetry, fresh native frame identity.
+    frames.value = KeeperVoiceSpectrumFrame(
+      level: spoken.level,
+      bands: spoken.bands,
+      waveform: spoken.waveform,
+    );
+    await tester.pump(const Duration(milliseconds: 42));
+  }
+}
+
 void main() {
-  test('uniform bands yield a round corona, and silence stays still', () {
+  test('silence is round and the active envelope is exactly v2', () {
     final shape = KeeperVoiceRayShape();
-    for (final level in [0.0, 0.02, 0.11, 0.22]) {
-      shape.update(level, List.filled(24, 0.16));
-      expect(shape.lengths.length, KeeperVoiceRayShape.rayCount);
-      expect(
-        shape.lengths.reduce(math.max) - shape.lengths.reduce(math.min),
-        lessThan(1e-8),
-      );
-      expect(
-        shape.intensities.reduce(math.max) - shape.intensities.reduce(math.min),
-        lessThan(1e-8),
-      );
+    final bands = List.filled(24, 0.16);
+    shape.update(0.18, bands);
+    final energy = math.sqrt(bands.first) / (math.sqrt(bands.first) + 0.22);
+    final gain = shape.activity * (0.91 + 0.09 * energy);
+    expect(shape.lengths.length, KeeperVoiceRayShape.rayCount);
+    for (var i = 0; i < shape.lengths.length; i++) {
+      final u = i * 2 * math.pi / shape.lengths.length;
+      final v2 =
+          0.46 + 0.54 * math.pow(0.5 + 0.5 * math.cos(u * 5 + 0.45), 0.65);
+      expect(shape.lengths[i], closeTo(0.047 + 0.44 * gain * v2, 1e-10));
     }
-    shape.update(0.003, List.generate(24, (i) => i / 24));
+    shape.update(0.003, List.generate(24, (i) => i / 24), angle: 1.4);
     expect(shape.activity, 0);
     expect(shape.lengths.every((x) => (x - 0.047).abs() < 1e-8), isTrue);
     expect(shape.intensities.every((x) => x == 0), isTrue);
   });
 
-  test('quiet speech is visible and strong speech expands the corona', () {
+  test('whisper is visible and strong speech expands all petals', () {
     final shape = KeeperVoiceRayShape();
     final bands = List.filled(24, 0.023);
     shape.update(0.02, bands);
-    final whisper = shape.lengths.first;
-    expect(whisper, greaterThan(0.09));
-    expect(shape.intensities.first, greaterThan(0.10));
+    final whisper = shape.lengths.reduce(math.max);
+    expect(whisper, greaterThan(0.13));
+    expect(shape.intensities.reduce(math.max), greaterThan(0.10));
     shape.update(0.12, bands);
-    final ordinary = shape.lengths.first;
-    expect(ordinary, greaterThan(whisper + 0.08));
+    final ordinary = shape.lengths.reduce(math.max);
+    expect(ordinary, greaterThan(whisper + 0.10));
     shape.update(0.22, bands);
-    expect(shape.lengths.first, greaterThan(ordinary + 0.05));
-    expect(shape.lengths.every((x) => x <= 0.47), isTrue);
+    expect(shape.lengths.reduce(math.max), greaterThan(ordinary + 0.08));
+    expect(shape.lengths.every((x) => x <= 0.487), isTrue);
   });
 
   test(
-    'spectral peaks move to actual frequency sectors, not five fixed lobes',
+    'the same five petals rotate about the center and wrap at 360 degrees',
     () {
       final shape = KeeperVoiceRayShape();
-      List<double> at(int band) => List<double>.generate(
-        24,
-        (i) => 0.007 + 0.34 * math.exp(-math.pow((i - band) / 1.5, 2)),
-      );
-      int maxIndex() => shape.lengths.indexOf(shape.lengths.reduce(math.max));
-      shape.update(0.18, at(3));
-      final low = List<double>.of(shape.lengths);
-      final lowPeak = maxIndex();
-      expect(low.reduce(math.max) - low.reduce(math.min), greaterThan(0.10));
-      shape.update(0.18, at(19));
-      final highPeak = maxIndex();
-      final distance = (lowPeak - highPeak).abs();
-      expect(
-        math.min(distance, KeeperVoiceRayShape.rayCount - distance),
-        greaterThan(12),
-      );
-      expect(shape.lengths[highPeak], greaterThan(low[highPeak] + 0.07));
-      expect(low[lowPeak], greaterThan(shape.lengths[lowPeak] + 0.07));
-      expect(shape.lengths.every((x) => x.isFinite && x <= 0.47), isTrue);
+      final bands = List.filled(24, 0.16);
+      shape.update(0.18, bands);
+      final initial = List<double>.of(shape.lengths);
+      int peaks(List<double> xs) => List<int>.generate(xs.length, (i) => i)
+          .where(
+            (i) =>
+                xs[i] > xs[(i + 1) % xs.length] &&
+                xs[i] > xs[(i + xs.length - 1) % xs.length],
+          )
+          .length;
+      expect(peaks(initial), 5);
+      shape.update(0.18, bands, angle: math.pi / 5);
+      final rotated = List<double>.of(shape.lengths);
+      expect(peaks(rotated), 5);
+      expect(rotated[0], lessThan(initial[0] - 0.10));
+      shape.update(0.18, bands, angle: 2 * math.pi);
+      for (var i = 0; i < initial.length; i++) {
+        expect(shape.lengths[i], closeTo(initial[i], 1e-10));
+      }
     },
   );
 
-  test('multiple spectral clusters open independent soft petals', () {
+  test('frequency changes accent the flower without dragging one side out', () {
     final shape = KeeperVoiceRayShape();
-    List<double> at({required double low, required double high}) =>
-        List<double>.generate(
-          24,
-          (i) =>
-              0.007 +
-              low * math.exp(-math.pow((i - 3) / 1.5, 2)) +
-              high * math.exp(-math.pow((i - 19) / 1.5, 2)),
-        );
-    shape.update(0.18, at(low: 0.34, high: 0));
-    final lower = List<double>.of(shape.lengths);
-    final lowPetal = lower.indexOf(lower.reduce(math.max));
-    shape.update(0.18, at(low: 0, high: 0.34));
-    final upper = List<double>.of(shape.lengths);
-    final highPetal = upper.indexOf(upper.reduce(math.max));
-
-    final combinedInput = at(low: 0.34, high: 0.34);
-    shape.update(0.18, combinedInput);
-    final combined = List<double>.of(shape.lengths);
-    expect(combined[lowPetal], greaterThan(upper[lowPetal] + 0.05));
-    expect(combined[highPetal], greaterThan(lower[highPetal] + 0.05));
-    for (var i = 0; i < combined.length; i++) {
-      final next = (i + 1) % combined.length;
-      // Smooth shoulders and the seam at 360 degrees, even with separate
-      // strong frequency groups lively enough to open several petals.
-      expect((combined[i] - combined[next]).abs(), lessThan(0.06));
+    List<double> at(int band) => List<double>.generate(
+      24,
+      (i) => 0.007 + 0.34 * math.exp(-math.pow((i - band) / 1.5, 2)),
+    );
+    shape.update(0.18, at(3));
+    final a = List<double>.of(shape.lengths);
+    shape.update(0.18, at(19));
+    final b = List<double>.of(shape.lengths);
+    final difference = List.generate(
+      a.length,
+      (i) => (a[i] - b[i]).abs(),
+    ).reduce(math.max);
+    expect(difference, greaterThan(0.005));
+    expect(difference, lessThan(0.04));
+    for (var i = 0; i < b.length; i++) {
+      expect((b[i] - b[(i + 1) % b.length]).abs(), lessThan(0.06));
     }
-    shape.update(0.18, combinedInput);
-    expect(shape.lengths, orderedEquals(combined));
   });
 
   testWidgets('only recording enables finish, and cancel remains available', (
@@ -236,8 +240,7 @@ void main() {
         ),
       );
       final quiet = await tester.runAsync(() => _pixels(tester));
-      frames.value = spoken;
-      await tester.pumpAndSettle();
+      await _feedSpeech(tester, frames, 8);
       final active = await tester.runAsync(() => _pixels(tester));
       expect(quiet!.buffer.asUint8List(), isNot(active!.buffer.asUint8List()));
       expect(
@@ -252,6 +255,39 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('fresh steady audio rotates; missing telemetry returns to rest', (
+    tester,
+  ) async {
+    final frames = ValueNotifier(const KeeperVoiceSpectrumFrame());
+    addTearDown(frames.dispose);
+    await tester.pumpWidget(
+      _fixture(
+        theme: AppTheme.indigo(),
+        frames: frames,
+        phase: KeeperVoicePanelPhase.recording,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final quiet = await tester.runAsync(() => _pixels(tester));
+    await _feedSpeech(tester, frames, 8);
+    final first = await tester.runAsync(() => _pixels(tester));
+    // Keep an identical amplitude and waveform while the decorative mask
+    // turns. A true frame-to-frame pixel difference proves visible rotation.
+    await _feedSpeech(tester, frames, 36);
+    final rotated = await tester.runAsync(() => _pixels(tester));
+    expect(first!.buffer.asUint8List(), isNot(rotated!.buffer.asUint8List()));
+    // A microphone stall (no silence event!) must eventually stop the ticker
+    // and return to exactly the quiet rendering.
+    await tester.pumpAndSettle();
+    expect(tester.binding.transientCallbackCount, 0);
+    final rested = await tester.runAsync(() => _pixels(tester));
+    expect(
+      rested!.buffer.asUint8List(),
+      orderedEquals(quiet!.buffer.asUint8List()),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('covered, muted and finishing views do not keep ticker alive', (
     tester,
@@ -349,6 +385,8 @@ void main() {
     final initialTranscript = tester.getRect(box);
     final initialStatus = tester.getRect(status);
     final initialControls = tester.getRect(controls);
+    final ink = find.descendant(of: orb, matching: find.byType(CustomPaint));
+    final initialPainter = tester.widget<CustomPaint>(ink).painter;
     expect(initialOrb.width, greaterThan(265));
     expect(initialControls.bottom, greaterThan(640));
     expect(initialStatus.top, lessThan(40));
@@ -359,6 +397,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(status).top, initialStatus.top);
     expect(tester.getRect(controls).bottom, initialControls.bottom);
+    expect(tester.widget<CustomPaint>(ink).painter, same(initialPainter));
     expect(tester.getRect(box).height, greaterThan(initialTranscript.height));
     expect(tester.getRect(box).top, lessThan(initialTranscript.top));
     expect(
@@ -439,7 +478,11 @@ void main() {
                 : '',
           ),
         );
-        await tester.pumpAndSettle();
+        if (state.$3 == KeeperVoicePanelPhase.recording) {
+          await _feedSpeech(tester, frames, 8);
+        } else {
+          await tester.pumpAndSettle();
+        }
         await expectLater(
           find.byKey(const ValueKey('voice-spectrum-golden')),
           matchesGoldenFile('goldens/keeper-voice-${state.$1}.png'),

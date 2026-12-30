@@ -61,11 +61,12 @@ Future<void> snap(WidgetTester t, GlobalKey k, String name) async {
   final dir = Platform.environment['QDONE_VOICE_SCREENSHOTS'];
   if (dir == null || dir.isEmpty) return;
   if (Platform.environment['QDONE_VOICE_MOTION_ONLY'] == '1' &&
-      !name.startsWith('motion/')) {
+      !name.startsWith('motion/') &&
+      !name.startsWith('rotation/')) {
     return;
   }
   final only = Platform.environment['QDONE_VOICE_SCREENSHOT_ONLY'];
-  if (only != null && only != name) return;
+  if (only != null && !only.split(',').contains(name)) return;
   await t.pump();
   final b = k.currentContext!.findRenderObject()! as RenderRepaintBoundary;
   await t.runAsync(() async {
@@ -109,6 +110,32 @@ int changedPixels(ByteData a, ByteData b) {
     if (delta > 12) changes++;
   }
   return changes;
+}
+
+/// Native audio telemetry arrives continuously, not as a one-off sample.
+Future<void> sustainSpectrum(
+  WidgetTester t,
+  FixtureVoice voice,
+  double phase, {
+  int count = 5,
+}) async {
+  for (var i = 0; i < count; i++) {
+    voice.spectrum(phase);
+    await t.pump(const Duration(milliseconds: 80));
+  }
+}
+
+Future<void> sustainPeak(
+  WidgetTester t,
+  FixtureVoice voice,
+  double level,
+  double center, {
+  int count = 12,
+}) async {
+  for (var i = 0; i < count; i++) {
+    voice.spectralPeak(level, center);
+    await t.pump(const Duration(milliseconds: 80));
+  }
 }
 
 void main() {
@@ -218,8 +245,7 @@ void main() {
           asr.recording();
           await frames(t);
           asr.transcript(partial: 'Подготовить');
-          asr.spectrum(.3);
-          await frames(t);
+          await sustainSpectrum(t, asr, .3);
           if (full) await snap(t, key, '02-first-words');
           Rect rect(String key) => t.getRect(noted(key));
           final status = rect('keeper-voice-status');
@@ -249,8 +275,7 @@ void main() {
             committed: 'Подготовить план занятия',
             partial: 'завтра в десять',
           );
-          asr.spectrum(1.6);
-          await frames(t, 4);
+          await sustainSpectrum(t, asr, 1.6);
           final live = t
               .widget<Text>(noted('keeper-voice-transcript'))
               .textSpan!
@@ -280,7 +305,10 @@ void main() {
           expect(asr.cancels, isEmpty);
           expect(predictor.entered.isCompleted, isFalse);
           expect(await repo.readAll(), isEmpty);
-          if (full) await snap(t, key, '16-copied-transcript');
+          if (full) {
+            await sustainSpectrum(t, asr, 1.6, count: 3);
+            await snap(t, key, '16-copied-transcript');
+          }
           // Transcript grows upward and can scroll, never pushes visible actions under glass.
           final long =
               'Подготовить подробный план занятия, собрать материалы, проверить сценарии и расписать задания ученикам. Потом сверить встречи, отправить список задач и согласовать время на следующую неделю.';
@@ -288,8 +316,7 @@ void main() {
             committed: long,
             partial: 'Приоритет высокий, категория работа.',
           );
-          asr.spectrum(.9);
-          await frames(t, 5);
+          await sustainSpectrum(t, asr, .9);
           final longText = rect('keeper-voice-transcript-box');
           final longActions = rect('keeper-voice-finish');
           expect(
@@ -335,6 +362,7 @@ void main() {
               rect('keeper-voice-transcript-box').height,
               greaterThan(firstText.height),
             );
+            await sustainSpectrum(t, asr, .9, count: 5);
             await snap(t, key, '09-long-transcript');
           }
           // Return to the shorter utterance for the original manual-send flow.
@@ -342,33 +370,34 @@ void main() {
             committed: 'Подготовить план занятия',
             partial: 'завтра в десять',
           );
-          asr.spectrum(1.6);
-          await frames(t, 5);
+          await sustainSpectrum(t, asr, 1.6);
           if (full && Platform.environment['QDONE_VOICE_MOTION_ONLY'] != '1') {
             // Probe the actual painter (not a synthetic chart), varying one
             // peak at constant amplitude and then dropping to true silence.
-            asr.spectralPeak(.0, 4);
-            await frames(t, 12);
+            await sustainPeak(t, asr, 0, 4);
             final silence = await orbInk(t);
             await snap(t, key, '12-silence');
-            asr.spectralPeak(.14, 4);
-            await frames(t, 12);
+            await sustainPeak(t, asr, .14, 4);
             final low = await orbInk(t);
             await snap(t, key, '13-soft-voice');
-            asr.spectralPeak(.84, 4);
-            await frames(t, 12);
+            await sustainPeak(t, asr, .84, 4);
             final left = await orbInk(t);
             await snap(t, key, '14-local-peak-a');
-            asr.spectralPeak(.84, 19);
-            await frames(t, 12);
+            await sustainPeak(t, asr, .84, 19);
             final right = await orbInk(t);
             await snap(t, key, '15-local-peak-b');
             expect(changedPixels(silence, low), greaterThan(30));
             expect(changedPixels(low, left), greaterThan(30));
             expect(changedPixels(left, right), greaterThan(30));
-            asr.spectralPeak(0, 0);
-            await frames(t, 18);
+            // Fixed audio input must still visibly rotate, silence eventually rests.
+            await sustainPeak(t, asr, .84, 19, count: 15);
+            final rotated = await orbInk(t);
+            expect(changedPixels(right, rotated), greaterThan(30));
+            await sustainPeak(t, asr, 0, 0, count: 18);
             final rested = await orbInk(t);
+            await frames(t, 8);
+            final restedLater = await orbInk(t);
+            expect(changedPixels(rested, restedLater), lessThan(8));
             expect(
               changedPixels(silence, rested),
               lessThan(changedPixels(silence, left)),
@@ -394,6 +423,24 @@ void main() {
             await frames(t, 8);
             expect(composer(t).text, isEmpty);
             expect(asr.starts.length, 1);
+            return;
+          }
+          if (Platform.environment['QDONE_VOICE_ROTATION'] == '1') {
+            // Five actual whole-page samples over sustained voice. A shorter
+            // 4-sec video separately illustrates speech bursts and pauses.
+            for (var i = 0; i < 200; i++) {
+              asr.spectralPeak(.88, 6, harmonic: 16, phase: .7);
+              await t.pump(const Duration(milliseconds: 80));
+              if (i % 50 == 0 || i == 199) {
+                await snap(
+                  t,
+                  key,
+                  'rotation/frame-${i.toString().padLeft(3, '0')}',
+                );
+              }
+            }
+            await press(t, 'keeper-voice-cancel');
+            expect(await repo.readAll(), isEmpty);
             return;
           }
           if (Platform.environment['QDONE_VOICE_MOTION_FRAMES'] == '1') {

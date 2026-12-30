@@ -14,6 +14,7 @@ import 'package:qdone/core/notifications/notification_background_worker.dart';
 import 'package:qdone/core/notifications/notification_scheduler.dart';
 import 'package:qdone/core/notifications/notification_service.dart';
 import 'package:qdone/features/home_widget/data/home_widget_sync_service.dart';
+import 'package:qdone/features/assistant/presentation/voice_widget_popup.dart';
 import 'package:qdone/features/home_widget/data/widget_storage_contract.dart';
 import 'package:qdone/features/home_widget/data/widget_commit_signal.dart';
 import 'package:qdone/features/settings/data/local_settings_repository.dart';
@@ -23,6 +24,12 @@ import 'package:qdone/features/tasks/data/datasources/task_local_data_source.dar
 import 'package:qdone/features/tasks/data/repositories/local_task_repository.dart';
 import 'package:qdone/features/tasks/domain/services/task_mutation_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+@pragma('vm:entry-point')
+void qdoneVoicePopupMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const VoiceWidgetPopupApp());
+}
 
 @pragma('vm:entry-point')
 Future<void> qdoneWidgetCallback(Uri? uri) async {

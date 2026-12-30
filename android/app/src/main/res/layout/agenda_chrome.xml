@@ -29,6 +29,13 @@
                     android:layout_gravity="center" android:duplicateParentState="true" android:importantForAccessibility="no"
                     android:scaleType="fitCenter" android:src="@drawable/qdone_widget_graphite_launch" />
             </FrameLayout>
+            <FrameLayout android:layout_width="48dp" android:layout_height="48dp"
+                android:importantForAccessibility="yes" android:id="@+id/widget_mic"
+                android:clickable="true" android:focusable="true" android:contentDescription="@string/widget_voice_open">
+                <ImageView android:id="@+id/widget_mic_ink" android:layout_width="24dp" android:layout_height="24dp"
+                    android:layout_gravity="center" android:duplicateParentState="true" android:importantForAccessibility="no"
+                    android:scaleType="fitCenter" android:src="@drawable/qdone_widget_graphite_voice" />
+            </FrameLayout>
             <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:importantForAccessibility="yes" android:id="@+id/widget_open_menu" android:clickable="true" android:focusable="true" android:contentDescription="@string/widget_menu">
                 <ImageView android:id="@+id/widget_open_menu_ink" android:layout_width="24dp" android:layout_height="24dp"
                     android:layout_gravity="center" android:duplicateParentState="true" android:importantForAccessibility="no"

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="48dp"
+    android:minHeight="48dp"
+    android:minResizeWidth="48dp"
+    android:minResizeHeight="48dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:description="@string/widget_voice_description"
+    android:previewLayout="@layout/qdone_voice_widget_compact"
+    android:initialLayout="@layout/qdone_voice_widget_compact"
+    android:updatePeriodMillis="0"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

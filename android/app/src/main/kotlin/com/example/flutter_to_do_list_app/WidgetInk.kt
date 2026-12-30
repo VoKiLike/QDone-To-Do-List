@@ -55,6 +55,13 @@ internal data class WidgetInk(val frameAlpha: Int, val backingAlpha: Int) {
 /** An older asynchronous list refresh cannot roll back newer preferences.
  * The snapshot carries fallback settings for migrations and cold starts. */
 internal data class WidgetDisplayPrefs(val transparency: Double, val showOverdue: Boolean, val theme: String? = null) {
+    fun resolvedTheme(fallback: String, systemLight: Boolean): String =
+        when (val selected = theme ?: fallback) {
+            "system" -> if (systemLight) "light" else "dark"
+            "light", "indigo", "turquoise", "dark" -> selected
+            else -> "dark"
+        }
+
     companion object {
         fun read(saved: String?, snapshot: String?): WidgetDisplayPrefs =
             fromDocument(saved, WidgetDaySnapshot.document(snapshot))

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:minWidth="48dp" android:minHeight="48dp">
+    <ImageView android:id="@+id/voice_widget_frame"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:src="@drawable/qdone_widget_graphite_frame" android:scaleType="fitXY"
+        android:importantForAccessibility="no" />
+    <FrameLayout android:id="@+id/voice_widget_tap"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:clickable="true" android:focusable="true" android:importantForAccessibility="yes"
+        android:contentDescription="@string/widget_voice_open"
+        android:background="@drawable/qdone_widget_graphite_action">
+        <FrameLayout android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_gravity="center" android:duplicateParentState="true" android:importantForAccessibility="noHideDescendants">
+            <ImageView android:id="@+id/voice_widget_mark_back" android:layout_width="36dp" android:layout_height="36dp"
+                android:layout_gravity="center" android:scaleType="fitXY" android:src="@drawable/qdone_widget_mark_back"
+                android:importantForAccessibility="no" />
+            <ImageView android:id="@+id/voice_widget_mark" android:layout_width="30dp" android:layout_height="30dp"
+                android:layout_gravity="center" android:scaleType="fitCenter"
+                android:src="@drawable/qdone_widget_q_mark" android:importantForAccessibility="no" />
+            <FrameLayout android:layout_width="22dp" android:layout_height="22dp"
+                android:layout_gravity="bottom|end" android:duplicateParentState="true">
+                <ImageView android:id="@+id/voice_widget_badge_back" android:layout_width="match_parent"
+                    android:layout_height="match_parent" android:src="@drawable/qdone_widget_voice_disc"
+                    android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/voice_widget_mic" android:layout_width="15dp" android:layout_height="15dp"
+                    android:layout_gravity="center" android:src="@drawable/qdone_widget_graphite_voice"
+                    android:scaleType="fitCenter" android:duplicateParentState="true" android:importantForAccessibility="no" />
+            </FrameLayout>
+        </FrameLayout>
+    </FrameLayout>
+</FrameLayout>

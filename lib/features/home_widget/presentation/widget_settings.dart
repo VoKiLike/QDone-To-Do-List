@@ -9,6 +9,7 @@ import 'package:qdone/core/widgets/glass_panel.dart';
 import 'package:qdone/core/widgets/neon_controls.dart';
 import 'package:qdone/core/widgets/qdone_settings_feedback.dart';
 import 'package:qdone/core/theme/qdone_shape.dart';
+import 'package:qdone/features/assistant/data/voice_input.dart';
 import 'package:qdone/features/settings/domain/user_settings.dart';
 import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
 
@@ -25,11 +26,16 @@ class WidgetSettings extends ConsumerStatefulWidget {
 class _WidgetSettingsState extends ConsumerState<WidgetSettings>
     with WidgetsBindingObserver {
   static const _channel = MethodChannel('qdone/widget_host');
+  static const _voiceChannel = MethodChannel('qdone/voice_widget');
   bool _busy = false;
   int _refreshTurns = 0;
   double? _dragTransparency;
   int? _installed;
   bool _canPin = false;
+  int? _voiceInstalled;
+  bool _canPinVoice = false;
+  bool? _voiceAvailable;
+  bool? _microphoneAllowed;
   String _launcherLabel = 'QDone';
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -59,8 +65,21 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
         setState(() {
           _installed = result['installed'] as int?;
           _canPin = result['canPin'] == true;
+          _voiceInstalled = result['voiceInstalled'] as int?;
+          _canPinVoice = result['canPinVoice'] == true;
           _launcherLabel = result['appLabel'] as String? ?? 'QDone';
         });
+        if (_voiceInstalled != null) {
+          const voice = AndroidVoiceInput();
+          final available = await voice.availability();
+          final allowed = await voice.hasPermission();
+          if (mounted) {
+            setState(() {
+              _voiceAvailable = available;
+              _microphoneAllowed = allowed;
+            });
+          }
+        }
       }
     } on PlatformException {
       // Existing widget settings remain usable if a launcher rejects the call.
@@ -288,6 +307,69 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
                   ),
                 ],
               ),
+              if (_voiceInstalled != null) ...[
+                const SizedBox(height: 18),
+                Divider(color: colors.line.withValues(alpha: 0.6)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.mic_none_rounded, color: colors.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'QDone Voice',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Диктовка с рабочего экрана. Размер можно менять, палитра и прозрачность общие.',
+                  style: TextStyle(color: colors.subdued),
+                ),
+                if (_voiceInstalled! > 0)
+                  Text(
+                    'Добавлено на рабочий экран',
+                    style: TextStyle(color: colors.primary),
+                  ),
+                const SizedBox(height: 6),
+                Text(
+                  _voiceAvailable == false
+                      ? 'Голосовой ввод недоступен на этом устройстве.'
+                      : _microphoneAllowed == true
+                      ? 'Микрофон: разрешён'
+                      : _microphoneAllowed == false
+                      ? 'Микрофон: разрешение не выдано'
+                      : 'Проверяем доступ к микрофону…',
+                  style: TextStyle(color: colors.subdued),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('widget-voice-pin'),
+                      onPressed: _busy || _voiceAvailable == false
+                          ? null
+                          : () => _requestPin(voice: true),
+                      icon: const Icon(Icons.add_to_home_screen_outlined),
+                      label: Text(
+                        _canPinVoice
+                            ? 'Добавить QDone Voice'
+                            : 'Как добавить Voice',
+                      ),
+                    ),
+                    if (_voiceAvailable != false && _microphoneAllowed == false)
+                      TextButton(
+                        key: const ValueKey('widget-voice-permission'),
+                        onPressed: _busy ? null : _requestVoicePermission,
+                        child: const Text('Разрешить микрофон'),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ],
         ),
@@ -338,38 +420,58 @@ class _WidgetSettingsState extends ConsumerState<WidgetSettings>
     }
   }
 
-  Future<void> _requestPin() async {
-    if (!_canPin) {
-      await _showManualInstructions();
+  Future<void> _requestPin({bool voice = false}) async {
+    if (!(voice ? _canPinVoice : _canPin)) {
+      await _showManualInstructions(voice: voice);
       return;
     }
     setState(() => _busy = true);
     try {
-      await _publish();
+      if (!voice) await _publish();
       if (!mounted) return;
-      final requested = await _channel.invokeMethod<bool>('requestPin');
+      final requested = await _channel.invokeMethod<bool>(
+        'requestPin',
+        voice ? const {'kind': 'voice'} : null,
+      );
       if (requested == true) {
         _snack('Подтвердите добавление на домашний экран.');
       } else {
-        await _showManualInstructions();
+        await _showManualInstructions(voice: voice);
       }
     } catch (_) {
-      await _showManualInstructions();
+      await _showManualInstructions(voice: voice);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _showManualInstructions() async {
+  Future<void> _requestVoicePermission() async {
+    setState(() => _busy = true);
+    try {
+      await _voiceChannel.invokeMethod<bool>('requestPermission');
+      await _refreshHost();
+      if (_microphoneAllowed != true) {
+        _snack('Доступ можно разрешить в системных настройках QDone.');
+      }
+    } catch (_) {
+      _snack('Доступ можно разрешить в системных настройках QDone.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showManualInstructions({bool voice = false}) async {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Добавить виджет $_launcherLabel'),
+        title: Text(
+          'Добавить виджет ${voice ? 'QDone Voice' : _launcherLabel}',
+        ),
         content: Text(
           'На домашнем экране зажмите пустое место. На некоторых Huawei '
           'нужно свести два пальца. Откройте «Виджеты», найдите $_launcherLabel '
-          'и перетащите его на экран.',
+          'и перетащите ${voice ? 'QDone Voice' : 'его'} на экран.',
         ),
         actions: [
           TextButton(

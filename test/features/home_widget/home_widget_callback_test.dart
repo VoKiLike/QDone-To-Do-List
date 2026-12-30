@@ -85,6 +85,7 @@ void main() {
       expect(calls.map((call) => call.method), [
         'saveWidgetData',
         'updateWidget',
+        'updateWidget',
       ]);
       final snapshot =
           jsonDecode(calls.first.arguments['data'] as String) as Map;

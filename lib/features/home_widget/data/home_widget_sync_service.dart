@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:qdone/features/home_widget/data/widget_storage_contract.dart';
@@ -175,6 +176,14 @@ class HomeWidgetSyncService {
         ) !=
         true) {
       throw StateError('Widget update was not requested');
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (await HomeWidget.updateWidget(
+            qualifiedAndroidName: 'com.volkoweb.qdone.QDoneVoiceWidgetProvider',
+          ) !=
+          true) {
+        throw StateError('Voice widget update was not requested');
+      }
     }
   }
 

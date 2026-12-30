@@ -29,3 +29,32 @@ internal object WidgetListPolicy {
         return value
     }
 }
+
+
+/** Header width policy: two new/existing actions stay 48dp. The separate
+ * launch glyph duplicates the title's open action and yields first when tight.
+ * It must not reduce the title/open hit target or steal list-row space. */
+internal data class WidgetHeaderFit(val launch: Boolean, val identity: Boolean, val more: Boolean) {
+    companion object {
+        fun agenda(width: Int, fontScale: Float, wantMore: Boolean): WidgetHeaderFit {
+            val scaledTitle = kotlin.math.ceil(88f * fontScale.coerceAtLeast(1f)).toInt()
+            val more = wantMore && width >= 96 + 48 + scaledTitle
+            val fixed = 96 + if (more) 48 else 0 // microphone and settings
+            val identity = width >= 225 && fontScale < 1.45f &&
+                width - fixed >= scaledTitle + 30
+            val launch = width >= fixed + 48 + scaledTitle + if (identity) 30 else 0
+            return WidgetHeaderFit(launch, identity, more)
+        }
+    }
+}
+
+/** Launcher cells differ across brands: select by actual dp, not cell number. */
+internal enum class VoiceWidgetFit { ICON, LABEL, WIDE;
+    companion object {
+        fun forSize(width: Int, height: Int, fontScale: Float): VoiceWidgetFit {
+            val scale = fontScale.coerceAtLeast(1f)
+            if (height < 48 || width < 48 + 64 * scale) return ICON
+            return if (width >= 96 + 120 * scale && height >= 56 * scale) WIDE else LABEL
+        }
+    }
+}

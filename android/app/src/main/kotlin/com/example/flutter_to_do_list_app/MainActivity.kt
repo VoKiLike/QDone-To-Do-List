@@ -1,6 +1,12 @@
 package com.volkoweb.qdone
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import com.volkoweb.qdone.voice.VoiceInputHost
+import com.volkoweb.qdone.voice.VoiceNative
+import com.volkoweb.qdone.voice.VoiceWidgetActivity
+import com.volkoweb.qdone.voice.VoiceWidgetHandoff
 import android.app.Activity
 import android.app.ActivityManager.TaskDescription
 import android.appwidget.AppWidgetManager
@@ -20,6 +26,10 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var voiceInput: VoiceInputHost? = null
+    private var voiceWidgetBridge: MethodChannel? = null
+    private var widgetPermissionResult: MethodChannel.Result? = null
+    private var voiceMainResumed = false
+    private var handoffReady = false
     private var launcherIdentity: QDoneLauncherIcon? = null
     private val recents = RecentsIdentity<TaskDescription>(
         copy = { TaskDescription(it) },
@@ -39,12 +49,41 @@ class MainActivity : FlutterActivity() {
         val switched = recents.select(key)
         if (switched) runCatching {
             // Let the provider rebuild from its existing local snapshot. No Flutter/SQLite sync.
-            val component = ComponentName(this, QDoneWidgetProvider::class.java)
-            val manager = AppWidgetManager.getInstance(this)
+            refreshWidgetArtwork()
+        }.onFailure { Log.w("QDoneIdentity", "Widget art refresh deferred", it) }
+    }
+
+    private fun refreshWidgetArtwork() {
+        val manager = AppWidgetManager.getInstance(this)
+        for (type in listOf(QDoneWidgetProvider::class.java, QDoneVoiceWidgetProvider::class.java)) {
+            val component = ComponentName(this, type)
             val ids = manager.getAppWidgetIds(component)
             if (ids.isNotEmpty()) sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
                 .setComponent(component).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
-        }.onFailure { Log.w("QDoneIdentity", "Widget art refresh deferred", it) }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        runCatching { refreshWidgetArtwork() }
+    }
+
+    private fun claimVoiceHandoff(source: Intent?): Boolean {
+        if (source?.action != VoiceWidgetHandoff.ACTION ||
+            source.data != Uri.parse("qdone://assistant") ||
+            source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
+        // Only a live, one-shot nonce created inside VoiceWidgetActivity is
+        // trusted. External launcher intents can open a page but never send it text.
+        val claimed = runCatching {
+            VoiceWidgetHandoff.shared.claim(source.getStringExtra(VoiceWidgetHandoff.EXTRA_TOKEN))
+        }.getOrDefault(false)
+        source.removeExtra(VoiceWidgetHandoff.EXTRA_TOKEN)
+        if (claimed) handoffReady = true
+        return claimed
+    }
+
+    private fun notifyVoiceHandoff() {
+        if (handoffReady && voiceMainResumed) voiceWidgetBridge?.invokeMethod("onHandoff", null)
     }
 
     /** Flutter's Title widget writes an iconless TaskDescription after route and theme changes.
@@ -68,18 +107,26 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The system can restore a stopped MainActivity from saved state
+        // while dispatching a fresh widget handoff. Claiming is itself
+        // nonce-guarded/idempotent; a dead process has no nonce to replay.
+        claimVoiceHandoff(intent)
         if (savedInstanceState == null) routeNotification(intent)
         super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
+        claimVoiceHandoff(intent)
         routeNotification(intent)
         super.onNewIntent(intent)
+        notifyVoiceHandoff()
     }
 
     override fun onResume() {
         super.onResume()
+        voiceMainResumed = true
         voiceInput?.onResume()
+        notifyVoiceHandoff()
         val controller = launcherIdentity ?: return
         controller.restore { key ->
             if (!isFinishing && !isDestroyed) reflectChoice(key)
@@ -87,6 +134,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        voiceMainResumed = false
         voiceInput?.onPause()
         super.onPause()
         recents.refresh()
@@ -101,12 +149,21 @@ class MainActivity : FlutterActivity() {
         if (code == VoiceInputHost.REQUEST_MIC) {
             voiceInput?.onGrant(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         }
+        if (code == REQUEST_WIDGET_MIC) {
+            val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            widgetPermissionResult?.success(granted)
+            widgetPermissionResult = null
+        }
         super.onRequestPermissionsResult(code, permissions, results)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         voiceInput?.dispose()
         voiceInput = null
+        widgetPermissionResult?.success(false)
+        widgetPermissionResult = null
+        voiceWidgetBridge?.setMethodCallHandler(null)
+        voiceWidgetBridge = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -116,6 +173,35 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         voiceInput = VoiceInputHost(this, flutterEngine.dartExecutor.binaryMessenger)
+        voiceWidgetBridge = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VoiceWidgetActivity.CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "consumeHandoff" -> {
+                        if (!voiceMainResumed) result.success(null)
+                        else {
+                            val value = VoiceWidgetHandoff.shared.consume()
+                            handoffReady = false
+                            result.success(value)
+                        }
+                    }
+                    "requestPermission" -> {
+                        // Explicit settings action, independent of recording;
+                        // callback returns only permission status.
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                            result.success(true)
+                        else if (!voiceMainResumed || widgetPermissionResult != null ||
+                            voiceInput?.isIdle() != true || !VoiceNative.available)
+                            result.success(false)
+                        else {
+                            widgetPermissionResult = result
+                            try { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_WIDGET_MIC) }
+                            catch (_: RuntimeException) { widgetPermissionResult = null; result.success(false) }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         QDoneAbout.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
         configureWidgetHost(flutterEngine)
@@ -160,17 +246,24 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             val manager = AppWidgetManager.getInstance(this)
             val provider = ComponentName(this, QDoneWidgetProvider::class.java)
+            val voiceProvider = ComponentName(this, QDoneVoiceWidgetProvider::class.java)
             val canPin = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
             when (call.method) {
                 "status" -> result.success(mapOf(
                     "installed" to manager.getAppWidgetIds(provider).size,
+                    "voiceInstalled" to manager.getAppWidgetIds(voiceProvider).size,
                     "canPin" to canPin,
+                    "canPinVoice" to canPin,
                     "appLabel" to applicationInfo.loadLabel(packageManager).toString()
                 ))
-                "requestPin" -> result.success(
+                "requestPin", "requestPinVoice" -> result.success(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && canPin) {
-                        runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+                        runCatching {
+                            val target = if (call.method == "requestPinVoice" ||
+                                call.argument<String>("kind") == "voice") voiceProvider else provider
+                            manager.requestPinAppWidget(target, null, null)
+                        }.getOrDefault(false)
                     } else false
                 )
                 else -> result.notImplemented()
@@ -310,6 +403,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
+        const val REQUEST_WIDGET_MIC = 0x514E
         const val HAPTICS_CHANNEL = "qdone/haptics"
         const val FILES_CHANNEL = "qdone/files"
         const val TASK_TAP_VIBRATION_MS = 18L

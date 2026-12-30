@@ -7,4 +7,6 @@
     <string name="widget_check_shoulder" translatable="false">M8.25,3.5H14.5Q15.7,3.5 16.6,4.34L19.45,7.16Q20.5,8.24 20.5,9.44V15.7Q20.5,20.5 15.7,20.5H8.25Q3.5,20.5 3.5,15.7V8.25Q3.5,3.5 8.25,3.5Z</string>
     <!-- Google's Material Icons Round / action / done, original path. Apache 2.0. -->
     <string name="widget_material_done_round_path" translatable="false">M9 16.2l-3.5-3.5c-.39-.39-1.01-.39-1.4 0-.39.39-.39 1.01 0 1.4l4.19 4.19c.39.39 1.02.39 1.41 0L20.3 7.7c.39-.39.39-1.01 0-1.4-.39-.39-1.01-.39-1.4 0L9 16.2z</string>
+    <!-- QDone microphone silhouette: capsule, open cradle and short baseline. -->
+    <string name="widget_voice_mic_path" translatable="false">M12,2.7 C9.8,2.7 8.15,4.35 8.15,6.6 V12 C8.15,14.2 9.8,15.9 12,15.9 C14.2,15.9 15.85,14.2 15.85,12 V6.6 C15.85,4.35 14.2,2.7 12,2.7 Z M5,11 H7 V12 C7,14.8 9.2,17 12,17 C14.8,17 17,14.8 17,12 V11 H19 V12 C19,15.5 16.4,18.48 13,18.94 V21 H16 V22.5 H8 V21 H11 V18.94 C7.6,18.48 5,15.5 5,12 Z</string>
 </resources>

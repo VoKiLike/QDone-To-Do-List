@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import com.volkoweb.qdone.voice.VoiceWidgetActivity
 import es.antonborri.home_widget.HomeWidgetBackgroundIntent
 import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
@@ -60,16 +61,10 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             // palette. Do not parse three days of rows twice on a launcher tap.
             val doc = WidgetDaySnapshot.document(raw)
             val snapshot = WidgetDaySnapshot.fromDocument(doc, now.toLocalDate().toString())
-            val settings = runCatching {
-                context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                    .getString("flutter.qdone.settings.v1", null)
-            }.getOrNull()
-            val display = WidgetDisplayPrefs.fromDocument(settings, doc)
+            val display = displayPrefs(context, doc)
             val ink = WidgetInk.from(display.transparency)
-            val selected = display.theme ?: snapshot?.theme ?: doc?.optString("theme", "dark") ?: "dark"
-            val systemLight = (context.resources.configuration.uiMode and
-                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
-            val palette = WidgetPalette.forTheme(context, if (selected == "system" && systemLight) "light" else selected)
+            val palette = WidgetPalette.forTheme(context, resolvedTheme(context, display,
+                snapshot?.theme ?: doc?.optString("theme", "dark") ?: "dark"))
             val rows = snapshot?.rows?.let { values ->
                 (0 until values.length()).map { WidgetTask.fromJson(values.getJSONObject(it), now) }
                     .filter { display.showOverdue || !it.overdue }
@@ -77,7 +72,36 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             return State(snapshot, rows, ink, palette, now)
         }
 
-        private data class Metrics(val height: Int, val wide: Boolean, val largeText: Boolean, val table: Boolean)
+        private fun displayPrefs(context: Context, doc: JSONObject?): WidgetDisplayPrefs {
+            val settings = runCatching {
+                context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                    .getString("flutter.qdone.settings.v1", null)
+            }.getOrNull()
+            return WidgetDisplayPrefs.fromDocument(settings, doc)
+        }
+
+        private fun resolvedTheme(context: Context, display: WidgetDisplayPrefs, fallback: String): String {
+            val systemLight = (context.resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
+            return display.resolvedTheme(fallback, systemLight)
+        }
+
+        /** Voice widget, its foreground capture, and Plan/Focus use one color choice.
+         * Appearance is independent of task rows and never opens SQLite or the model. */
+        internal fun widgetAppearance(
+            context: Context,
+            widgetData: SharedPreferences = HomeWidgetPlugin.getData(context)
+        ): Pair<String, Double> {
+            val doc = WidgetDaySnapshot.document(
+                runCatching { widgetData.getString(SNAPSHOT_KEY, null) }.getOrNull()
+            )
+            val display = displayPrefs(context, doc)
+            return resolvedTheme(context, display, doc?.optString("theme", "dark") ?: "dark") to
+                display.transparency
+        }
+
+        private data class Metrics(val height: Int, val width: Int, val wide: Boolean,
+                                   val largeText: Boolean, val table: Boolean, val fontScale: Float)
 
         private fun metrics(context: Context, manager: AppWidgetManager, id: Int, state: State): Metrics {
             val options = manager.getAppWidgetOptions(id)
@@ -90,7 +114,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             val largeText = config.fontScale >= 1.45f
             val table = state.snapshot?.compact == false && !state.rows.isNullOrEmpty() &&
                 width >= 315 * config.fontScale.coerceAtLeast(1f) && height >= 133 && !largeText
-            return Metrics(height, width >= 225, largeText, table)
+            return Metrics(height, width, width >= 225, largeText, table, config.fontScale)
         }
 
         @Suppress("DEPRECATION")
@@ -103,9 +127,10 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
                 val m = metrics(context, manager, id, state)
                 val count = state.rows?.size ?: 0
                 val fit = WidgetLayoutFit.rows(m.height, count, state.snapshot?.compact == true)
+                val header = WidgetHeaderFit.agenda(m.width, m.fontScale, fit.scroll && m.table)
                 manager.updateAppWidget(id, buildViews(context, id, state.snapshot, state.rows,
                     fit, state.palette, state.now, m.wide, m.largeText, m.table,
-                    m.table && !fit.scroll && fit.fitsLegend(m.height), state.ink, identity))
+                    m.table && !fit.scroll && fit.fitsLegend(m.height), state.ink, identity, header))
                 if (fit.scroll && !WidgetListPolicy.inline(Build.VERSION.SDK_INT, count))
                     manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)
             }
@@ -125,7 +150,8 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             table: Boolean,
             labels: Boolean,
             ink: WidgetInk,
-            identity: Int?
+            identity: Int?,
+            header: WidgetHeaderFit
         ): RemoteViews {
             val views = RemoteViews(context.packageName,
                 if (fit.scroll) R.layout.qdone_widget_scroll else R.layout.qdone_widget)
@@ -152,11 +178,15 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             // states to its glyph; tint only the face so the narrow contrast edge survives.
             views.setImageViewResource(R.id.widget_launch_ink, palette.launchGlyph)
             views.setImageViewResource(R.id.widget_open_menu_ink, palette.settingsGlyph)
+            views.setImageViewResource(R.id.widget_mic_ink, palette.voiceGlyph)
+            views.setViewVisibility(R.id.widget_launch, if (header.launch) View.VISIBLE else View.GONE)
+            views.setOnClickPendingIntent(R.id.widget_mic,
+                VoiceWidgetActivity.pendingIntent(context, "agenda", widgetId))
             views.setTextColor(R.id.widget_headline, palette.text)
             views.setTextColor(R.id.widget_day_label, inkPalette.muted)
             views.setTextColor(R.id.widget_status_ink, palette.text)
             views.setTextColor(R.id.widget_more_ink, inkPalette.accent)
-            views.setViewVisibility(R.id.widget_identity, if (wide && !largeText) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_identity, if (header.identity) View.VISIBLE else View.GONE)
             val markInset = if (identity == null) (3 * context.resources.displayMetrics.density + 0.5f).toInt() else 0
             views.setViewPadding(R.id.widget_title, markInset, markInset, markInset, markInset)
             views.setViewVisibility(R.id.widget_title_back, if (identity == null) View.VISIBLE else View.GONE)
@@ -194,7 +224,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             }
 
             views.setViewVisibility(R.id.widget_status, View.GONE)
-            val showCount = fit.scroll && table
+            val showCount = header.more
             views.setViewVisibility(R.id.widget_more, if (showCount) View.VISIBLE else View.GONE)
             if (showCount) {
                 views.setTextViewText(R.id.widget_more_ink, "↕ ${rows.size}")
@@ -355,13 +385,13 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
             }
         }
 
-        private fun contrastPlate(views: RemoteViews, id: Int, fill: Int, alpha: Int) {
+        internal fun contrastPlate(views: RemoteViews, id: Int, fill: Int, alpha: Int) {
             views.setImageViewResource(id, R.drawable.qdone_widget_ink_plate)
             views.setInt(id, "setColorFilter", fill)
             views.setInt(id, "setImageAlpha", alpha)
         }
 
-        private fun background(views: RemoteViews, viewId: Int, drawable: Int, alpha: Int) {
+        internal fun background(views: RemoteViews, viewId: Int, drawable: Int, alpha: Int) {
             views.setImageViewResource(viewId, drawable)
             views.setInt(viewId, "setImageAlpha", alpha)
         }
@@ -412,7 +442,7 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         }
     }
 
-    private data class WidgetPalette(
+    internal data class WidgetPalette(
         val isLight: Boolean,
         val frame: Int,
         val fill: Int,
@@ -428,6 +458,13 @@ class QDoneWidgetProvider : HomeWidgetProvider() {
         val warning: Int,
         val success: Int
     ) {
+        val voiceGlyph: Int get() = when (launchGlyph) {
+            R.drawable.qdone_widget_light_launch -> R.drawable.qdone_widget_light_voice
+            R.drawable.qdone_widget_indigo_launch -> R.drawable.qdone_widget_indigo_voice
+            R.drawable.qdone_widget_turquoise_launch -> R.drawable.qdone_widget_turquoise_voice
+            else -> R.drawable.qdone_widget_graphite_voice
+        }
+
         fun readable(ink: WidgetInk): WidgetPalette {
             fun label(color: Int) = ink.readable(color, text, fill, frameLow, frameHigh)
             return copy(muted = label(muted), warning = label(warning), success = label(success), accent = label(accent))

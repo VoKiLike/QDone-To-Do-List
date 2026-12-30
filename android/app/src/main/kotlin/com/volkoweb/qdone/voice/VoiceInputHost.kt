@@ -2,6 +2,7 @@ package com.volkoweb.qdone.voice
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
@@ -21,7 +22,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * A short-lived capture thread keeps up with the microphone while ASR decodes.
  * Neither audio nor transcripts leave RAM here. */
 internal class VoiceInputHost(private val activity: Activity, messenger: BinaryMessenger) {
-    companion object { const val REQUEST_MIC = 0x514D }
+    companion object {
+        const val REQUEST_MIC = 0x514D
+        private val lease = VoiceSessionLease()
+    }
     private val context = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "QDone voice decoder") }
@@ -33,7 +37,7 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
     private var resumed = false
     private var closed = false
 
-    private class Session(val id: Long) {
+    private class Session(val id: Long, val requestPermission: Boolean) {
         @Volatile var cancelled = false
         @Volatile var stopping = false
         @Volatile var producerDone = false
@@ -54,6 +58,7 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
         }
     }
 
+    private fun unlocked() = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked != true
     private fun permitted() = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     private fun available() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) && VoiceNative.available
     private fun emit(s: Session, type: String, vararg fields: Pair<String, Any>) {
@@ -64,6 +69,9 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
     }
     private fun state(s: Session, value: String) = emit(s, "state", "state" to value)
     private fun end(s: Session, code: String? = null) {
+        // A permission request that did not start a worker owns no native handle.
+        // A launched worker holds the process lease until its model is closed.
+        if (!s.launched) lease.release(s)
         if (current !== s) return
         if (code != null) {
             emit(s, "error", "code" to code, "message" to when (code) {
@@ -82,7 +90,10 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
     private fun cancel(s: Session) { s.stopMic(true); end(s) }
     init {
         events.setStreamHandler(object : EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, channel: EventChannel.EventSink) { sink = channel }
+            override fun onListen(arguments: Any?, channel: EventChannel.EventSink) {
+                sink = channel
+                current?.takeUnless { it.launched || it.waitingGrant }?.let(::begin)
+            }
             override fun onCancel(arguments: Any?) { current?.let(::cancel); sink = null }
         })
         methods.setMethodCallHandler { call, result ->
@@ -96,17 +107,22 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
                         if (current != null || requestedFor != null) {
                             result.error("busy", "Диктовка уже открыта.", null); return@setMethodCallHandler
                         }
-                        if (!resumed || sink == null || !available()) {
+                        if (!resumed || !unlocked() || !available()) {
                             result.error("unavailable", "Голосовой ввод сейчас недоступен.", null); return@setMethodCallHandler
                         }
-                        val s = Session(id); current = s; state(s, "preparing")
-                        if (permitted()) launch(s)
-                        else if (call.argument<Boolean>("requestPermission") != false) {
-                            requestedFor = s
-                            s.waitingGrant = true
-                            try { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC) }
-                            catch (_: RuntimeException) { requestedFor = null; end(s, "permission_denied") }
-                        } else end(s, "permission_denied")
+                        val s = Session(id, call.argument<Boolean>("requestPermission") != false)
+                        if (!lease.acquire(s)) {
+                            result.error("busy", "Предыдущая диктовка ещё завершается.", null)
+                            return@setMethodCallHandler
+                        }
+                        current = s
+                        if (sink != null) begin(s)
+                        else main.postDelayed({
+                            // Different Flutter channels may attach in either
+                            // order on a cold engine. No permission request or
+                            // recording until an actual event listener exists.
+                            if (current === s && sink == null) end(s, "unavailable")
+                        }, 5000L)
                     } else {
                         current?.takeIf { it.id == id }?.let { s ->
                             if (call.method == "cancel" || !s.recording) cancel(s)
@@ -119,6 +135,21 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
             }
         }
     }
+
+    private fun begin(s: Session) {
+        if (closed || current !== s || s.cancelled || s.launched || s.waitingGrant) return
+        if (!resumed || !unlocked() || sink == null) { end(s, "unavailable"); return }
+        state(s, "preparing")
+        if (permitted()) launch(s)
+        else if (s.requestPermission) {
+            requestedFor = s
+            s.waitingGrant = true
+            try { activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC) }
+            catch (_: RuntimeException) { requestedFor = null; end(s, "permission_denied") }
+        } else end(s, "permission_denied")
+    }
+
+    fun isIdle() = current == null && requestedFor == null
 
     fun onGrant(granted: Boolean) {
         val s = requestedFor ?: return
@@ -211,7 +242,7 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
             // Creation, first start, and synchronous stop on lifecycle loss share one lock.
             synchronized(s.lock) {
                 if (s.cancelled) return
-                check(permitted())
+                check(unlocked() && permitted())
                 val minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 check(minimum > 0)
                 val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
@@ -240,14 +271,21 @@ internal class VoiceInputHost(private val activity: Activity, messenger: BinaryM
           catch (_: LinkageError) { error = "model_unavailable" }
           catch (_: OutOfMemoryError) { error = "model_unavailable" }
         finally {
-            s.stopMic(false)
-            // AudioRecord.stop unblocks a pending read. No session or clip survives teardown.
-            if (reader != null) reader?.join()
-            else synchronized(s.lock) { s.microphone?.release(); s.microphone = null }
-            s.audio.clear()
-            if (handle != 0L) VoiceNative.close(handle)
-            val terminal = error
-            main.post { if (!s.cancelled) end(s, terminal) }
+            try {
+                s.stopMic(false)
+                // AudioRecord.stop unblocks a pending read. No session or clip survives
+                // teardown. New owners cannot acquire the lease while cleanup runs.
+                if (reader != null) reader?.join()
+                else synchronized(s.lock) { s.microphone?.release(); s.microphone = null }
+                s.audio.clear()
+            } finally {
+                // In the event of a native close failure, fail closed: do not
+                // grant a second owner while the previous handle could be alive.
+                if (handle != 0L) VoiceNative.close(handle)
+                lease.release(s)
+                val terminal = error
+                main.post { if (!s.cancelled) end(s, terminal) }
+            }
         }
     }
 }

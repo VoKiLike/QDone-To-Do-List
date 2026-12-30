@@ -28,6 +28,7 @@ import 'package:qdone/features/assistant/presentation/edit_chat_draft.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/services.dart';
 import 'package:qdone/features/assistant/data/voice_input.dart';
+import 'package:qdone/features/assistant/data/voice_widget_bridge.dart';
 import 'package:qdone/features/assistant/presentation/keeper_voice_spectrum.dart';
 
 /// Null means no weights or runtime, not a secretly hosted model.
@@ -52,6 +53,10 @@ final localChatModelProvider = Provider.autoDispose<LocalConversationModel?>(
 );
 final voiceInputProvider = Provider<VoiceInput>(
   (_) => const AndroidVoiceInput(),
+);
+
+final voiceWidgetBridgeProvider = Provider<VoiceWidgetBridge>(
+  (_) => const AndroidVoiceWidgetBridge(),
 );
 
 final voiceAvailabilityProvider = FutureProvider.autoDispose<bool>((ref) async {
@@ -134,6 +139,7 @@ class LocalAssistantPage extends ConsumerWidget {
           : -1,
       motionStyle: settings.keeperMotionStyle,
       voiceInput: ref.watch(voiceInputProvider),
+      voiceWidgetBridge: ref.watch(voiceWidgetBridgeProvider),
       autoStartVoice: settings.autoStartVoice,
     );
   }
@@ -162,6 +168,7 @@ class AssistantWorkspace extends StatefulWidget {
     this.motionStyle = KeeperMotionStyle.qbix,
     this.clock = DateTime.now,
     this.voiceInput = const AndroidVoiceInput(),
+    this.voiceWidgetBridge,
     this.autoStartVoice = false,
     this.voiceVisible = true,
   });
@@ -206,6 +213,7 @@ class AssistantWorkspace extends StatefulWidget {
   final KeeperMotionStyle motionStyle;
   final DateTime Function() clock;
   final VoiceInput voiceInput;
+  final VoiceWidgetBridge? voiceWidgetBridge;
   final bool autoStartVoice;
   final bool voiceVisible;
   @override
@@ -224,6 +232,161 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   String? _problem;
   bool _reviewing = false;
   bool _typed = false;
+
+  // Handoff is a user-authorized text submission from the private widget
+  // popup, not a model command. Native owns the one-shot process-local token.
+  StreamSubscription<void>? _widgetHandoffEvents;
+  bool _handoffRequested = false;
+  bool _handoffScheduled = false;
+  bool _handoffPolling = false;
+  bool _historyOpen = false;
+  String? _queuedHandoff;
+  final Map<String, ({ChatThread thread, TextEditingValue value})>
+  _protectedComposers = {};
+  bool get _handoffSafe => mounted && _voiceVisible && !_pendingOrEditing;
+  bool get _pendingOrEditing =>
+      _pending != null || _reviewing || _voiceActive || _historyOpen;
+  bool get _handoffCapacity =>
+      _store.summaries.length < LocalChatStore.maxThreads &&
+      (_text.text.isEmpty ||
+          _protectedComposers.containsKey(_thread.id) ||
+          _protectedComposers.length < LocalChatStore.maxThreads);
+  bool get _handoffModelReady =>
+      widget.model != null ||
+      (widget.availability != null &&
+          widget.availability != KeeperAvailability.ready);
+
+  void _listenWidgetHandoff() {
+    final bridge = widget.voiceWidgetBridge;
+    if (bridge == null) return;
+    _widgetHandoffEvents = bridge.handoffs.listen(
+      (_) => _wakeHandoff(),
+      onError: (Object _) {},
+    );
+    _wakeHandoff();
+  }
+
+  void _wakeHandoff() {
+    if (widget.voiceWidgetBridge == null) return;
+    _handoffRequested = true;
+    _scheduleHandoff();
+  }
+
+  void _scheduleHandoff() {
+    if (!_handoffRequested && _queuedHandoff == null) return;
+    if (!_handoffSafe ||
+        !_handoffModelReady ||
+        _handoffScheduled ||
+        _handoffPolling) {
+      return;
+    }
+    // Never consume another native token while the queue is occupied.
+    if (_queuedHandoff != null && !_handoffCapacity) return;
+    _handoffScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handoffScheduled = false;
+      if (mounted) unawaited(_drainHandoff());
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  Future<void> _drainHandoff() async {
+    final bridge = widget.voiceWidgetBridge;
+    if (bridge == null ||
+        !_handoffSafe ||
+        !_handoffModelReady ||
+        _handoffPolling) {
+      return;
+    }
+    _handoffPolling = true;
+    try {
+      if (_queuedHandoff == null && _handoffRequested) {
+        _handoffRequested = false;
+        final received = await bridge.consumeHandoff();
+        if (!mounted || !identical(bridge, widget.voiceWidgetBridge)) return;
+        if (received != null) {
+          final trimmed = received.trim();
+          if (trimmed.isEmpty ||
+              received.length > TaskSuggestion.maxInputLength) {
+            setState(
+              () => _problem =
+                  'Голосовая запись недоступна или превышает предел сообщения.',
+            );
+            return;
+          }
+          // If the route/visibility changed during the platform call, keep
+          // the consumed text in RAM until the next eligible assistant frame.
+          _queuedHandoff = trimmed;
+        }
+      }
+      final input = _queuedHandoff;
+      if (input == null || !_handoffSafe || !_handoffModelReady) return;
+      if (!_handoffCapacity) {
+        setState(
+          () => _problem =
+              'Голосовая запись ожидает. Освободите место в истории диалогов.',
+        );
+        return;
+      }
+      // A fresh history prevents a standalone widget message from being
+      // interpreted as an implicit correction to an existing draft/review.
+      // Preserve unrelated unsent text and selection in memory, retrievable
+      // by the explicit return action or normal history selection.
+      _visibilityRevision++;
+      _voiceAutoThread = null;
+      if (_thread.turns.isNotEmpty || _text.text.isNotEmpty) {
+        _bookmarkComposer();
+        _switch(ChatThread.empty());
+      }
+      _queuedHandoff = null;
+      // Text is now visible/editable; the explicit «В Кипер» tap already
+      // authorized submitting it. No task mutation or implicit save path.
+      _useText(input);
+      if (widget.model == null) {
+        setState(
+          () => _problem =
+              'Кипер недоступен. Голосовая запись осталась в поле ввода.',
+        );
+      } else {
+        unawaited(_send());
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _problem = 'Не удалось получить голосовую запись.');
+      }
+    } finally {
+      _handoffPolling = false;
+      if (mounted) {
+        _scheduleHandoff();
+        if (_queuedHandoff == null && !_handoffRequested) _tryAutoVoice();
+      }
+    }
+  }
+
+  void _bookmarkComposer() {
+    if (_text.text.isEmpty) return;
+    _protectedComposers[_thread.id] = (
+      thread: _thread,
+      value: _text.value.copyWith(composing: TextRange.empty),
+    );
+  }
+
+  void _returnProtectedComposer() {
+    if (_pendingOrEditing || _protectedComposers.isEmpty) return;
+    final id = _protectedComposers.keys.first;
+    final target = _protectedComposers[id]!;
+    ChatThread? thread;
+    try {
+      thread = _store.load(id);
+    } on FormatException catch (error) {
+      setState(() => _problem = error.message);
+      return;
+    }
+    // An empty unsent conversation has no history row yet.
+    thread ??= target.thread;
+    _bookmarkComposer();
+    _switch(thread);
+  }
 
   static int _nextVoiceSession = 0;
   int? _voiceSession;
@@ -272,7 +435,14 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
 
   void _tryAutoVoice() {
     final request = _voiceAutoThread;
-    if (request == null || !_voiceVisible || !_voiceAvailable) return;
+    if (request == null ||
+        !_voiceVisible ||
+        !_voiceAvailable ||
+        _handoffPolling ||
+        _queuedHandoff != null ||
+        _handoffRequested) {
+      return;
+    }
     _voiceAutoThread = null;
     if (!widget.autoStartVoice ||
         request != _thread.id ||
@@ -290,6 +460,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
       if (!await widget.voiceInput.hasPermission()) return;
       if (!mounted ||
           revision != _visibilityRevision ||
+          _handoffPolling ||
+          _handoffRequested ||
+          _queuedHandoff != null ||
           _thread.id != thread ||
           !_voiceVisible ||
           _text.text.isNotEmpty ||
@@ -525,12 +698,19 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
       _problem = e.message;
     }
     _consume();
+    _listenWidgetHandoff();
   }
 
   @override
   void didUpdateWidget(AssistantWorkspace old) {
     super.didUpdateWidget(old);
     if (old.newChatRequest != widget.newChatRequest) _consume();
+    if (!identical(old.voiceWidgetBridge, widget.voiceWidgetBridge)) {
+      unawaited(_widgetHandoffEvents?.cancel());
+      _widgetHandoffEvents = null;
+      _listenWidgetHandoff();
+    }
+    _scheduleHandoff();
     if (!identical(old.voiceInput, widget.voiceInput)) {
       _visibilityRevision++;
       _voiceAutoThread = null;
@@ -572,10 +752,14 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
       if (wasVisible) _visibilityRevision++;
       if (!activePage) _voiceAutoThread = null;
       _cancelVoice();
-    } else if (_voiceAutoThread != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tryAutoVoice();
-      });
+    } else {
+      if (!wasVisible) _wakeHandoff();
+      if (_voiceAutoThread != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _tryAutoVoice();
+        });
+      }
+      _scheduleHandoff();
     }
   }
 
@@ -596,6 +780,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_widgetHandoffEvents?.cancel());
+    _queuedHandoff = null;
+    _protectedComposers.clear();
     final voiceId = _voiceSession;
     _voiceSession = null;
     if (voiceId != null) {
@@ -649,18 +836,24 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         unawaited(const KeeperBridge().release());
       }
     }
+    if (state == AppLifecycleState.resumed) _wakeHandoff();
   }
 
   void _switch(ChatThread thread) {
     _voiceAutoThread = null;
     _cancelVoice();
     _cancel();
-    _text.clear();
+    final protected = _protectedComposers.remove(thread.id);
+    if (protected != null) {
+      _text.value = protected.value;
+    } else {
+      _text.clear();
+    }
     _focus.unfocus();
     setState(() {
       _thread = thread;
       _clearSavedAction();
-      _typed = false;
+      _typed = _text.text.trim().isNotEmpty;
       _problem = null;
     });
     unawaited(_record(_store.select(thread.turns.isEmpty ? null : thread.id)));
@@ -1344,7 +1537,17 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
       false;
 
   Future<void> _history() async {
-    if (_reviewing) return;
+    if (_reviewing || _historyOpen) return;
+    _historyOpen = true;
+    try {
+      await _showHistory();
+    } finally {
+      _historyOpen = false;
+      if (mounted) _scheduleHandoff();
+    }
+  }
+
+  Future<void> _showHistory() async {
     _visibilityRevision++;
     _voiceAutoThread = null;
     _cancelVoice();
@@ -1401,13 +1604,17 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     if (action.delete) {
       final title = items.firstWhere((t) => t.id == action.id).label;
       if (!await _confirmDelete(title) || !mounted) return;
+      _protectedComposers.remove(action.id);
       if (action.id == _thread.id) _switch(ChatThread.empty());
       await _record(_store.delete(action.id));
     } else {
       if (action.id == _thread.id) return;
       try {
         final thread = _store.load(action.id);
-        if (thread != null) _switch(thread);
+        if (thread != null) {
+          if (_protectedComposers.containsKey(thread.id)) _bookmarkComposer();
+          _switch(thread);
+        }
       } on FormatException catch (e) {
         setState(() => _problem = e.message);
       }
@@ -1416,6 +1623,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
 
   @override
   Widget build(BuildContext context) {
+    _scheduleHandoff();
     final t = AppColors.tokens(context);
     final type = Theme.of(context).textTheme;
     final generating = _pending != null;
@@ -1595,6 +1803,40 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                             },
                           ),
                   ),
+                  if (_protectedComposers.isNotEmpty)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: const ValueKey('assistant-widget-return-draft'),
+                        onPressed: _pendingOrEditing
+                            ? null
+                            : _returnProtectedComposer,
+                        icon: const Icon(Icons.replay_rounded, size: 17),
+                        label: Text(
+                          _protectedComposers.length == 1
+                              ? 'Вернуть прежний ввод'
+                              : 'Вернуть прежний ввод (${_protectedComposers.length})',
+                        ),
+                      ),
+                    ),
+                  if (_queuedHandoff != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: const ValueKey('assistant-widget-cancel-handoff'),
+                        onPressed: () {
+                          setState(() {
+                            _queuedHandoff = null;
+                            _problem = null;
+                          });
+                          _scheduleHandoff();
+                        },
+                        icon: const Icon(Icons.close, size: 17),
+                        label: const Text(
+                          'Отменить ожидающую голосовую запись',
+                        ),
+                      ),
+                    ),
                   if (_problem != null)
                     Material(
                       color: t.mutedSurface,

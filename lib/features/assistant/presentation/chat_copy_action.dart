@@ -11,10 +11,12 @@ class ChatCopyAction extends StatefulWidget {
     required this.text,
     this.tooltip = 'Скопировать сообщение',
     this.failureMessage = 'Не удалось скопировать сообщение',
+    this.onCopy,
   });
   final String text;
   final String tooltip;
   final String failureMessage;
+  final Future<bool> Function(String)? onCopy;
 
   @override
   State<ChatCopyAction> createState() => _ChatCopyActionState();
@@ -27,8 +29,13 @@ class _ChatCopyActionState extends State<ChatCopyAction> {
   Future<void> _copy() async {
     final snapshot = widget.text;
     try {
-      await Clipboard.setData(ClipboardData(text: snapshot));
-    } on PlatformException {
+      final copy = widget.onCopy;
+      if (copy == null) {
+        await Clipboard.setData(ClipboardData(text: snapshot));
+      } else if (!await copy(snapshot)) {
+        throw PlatformException(code: 'copy_failed');
+      }
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(
           context,

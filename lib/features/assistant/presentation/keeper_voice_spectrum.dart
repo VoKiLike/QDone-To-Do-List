@@ -34,6 +34,7 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
     required this.onFinish,
     required this.onCancel,
     this.elapsed = Duration.zero,
+    this.onCopy,
   });
 
   final ValueListenable<KeeperVoiceSpectrumFrame> spectrum;
@@ -43,6 +44,7 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
   final VoidCallback onFinish;
   final VoidCallback onCancel;
   final Duration elapsed;
+  final Future<bool> Function(String)? onCopy;
 
   String get _status => switch (phase) {
     KeeperVoicePanelPhase.starting => 'Подготовка микрофона',
@@ -168,6 +170,7 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
                 ChatCopyAction(
                   key: const ValueKey('keeper-voice-copy'),
                   text: visibleTranscript,
+                  onCopy: onCopy,
                   tooltip: 'Скопировать текст диктовки',
                   failureMessage: 'Не удалось скопировать текст диктовки',
                 )
@@ -287,6 +290,7 @@ class _SpectrumInkState extends State<_SpectrumInk>
   bool _enabled = false;
   bool _reduced = false;
   AppLifecycleState? _lifecycle;
+  _SpectrumPainter? _painter;
 
   @override
   void initState() {
@@ -342,6 +346,7 @@ class _SpectrumInkState extends State<_SpectrumInk>
   void _sync() {
     if (!_visible || widget.phase != KeeperVoicePanelPhase.recording) {
       _stopTicker();
+      _ink.angle = 0;
       _ink.target(const KeeperVoiceSpectrumFrame());
       _ink.step(1, snap: true);
     } else {
@@ -365,7 +370,8 @@ class _SpectrumInkState extends State<_SpectrumInk>
     final dt = elapsed - _last;
     if (dt.inMicroseconds < 16666) return;
     _last = elapsed;
-    final changed = _ink.step(math.min(0.1, dt.inMicroseconds / 1e6));
+    final seconds = dt.inMicroseconds / 1e6;
+    final changed = _ink.step(math.min(0.1, seconds), elapsed: seconds);
     if (!changed) _stopTicker();
   }
 
@@ -379,21 +385,32 @@ class _SpectrumInkState extends State<_SpectrumInk>
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _SpectrumPainter(
-      _ink,
-      widget.tokens,
-      widget.phase,
-      reduced: _reduced,
-    ),
-    child: const SizedBox.expand(),
-  );
+  Widget build(BuildContext context) {
+    final previous = _painter;
+    // The timer and partial transcription rebuild the containing panel.
+    // Preserve cached geometry and shader handles across those updates;
+    // only a new palette, phase or accessibility mode changes the painter.
+    if (previous == null ||
+        previous.tokens != widget.tokens ||
+        previous.phase != widget.phase ||
+        previous.reduced != _reduced) {
+      _painter = _SpectrumPainter(
+        _ink,
+        widget.tokens,
+        widget.phase,
+        reduced: _reduced,
+      );
+    }
+    return CustomPaint(painter: _painter, child: const SizedBox.expand());
+  }
 }
 
 class _SpectrumState extends ChangeNotifier {
   static const bandCount = 24;
   static const sampleCount = 48;
   double level = 0;
+  double angle = 0;
+  double _sampleAge = 0;
   double _levelTarget = 0;
   final bands = List<double>.filled(bandCount, 0);
   final waveform = List<double>.filled(sampleCount, 0);
@@ -420,21 +437,33 @@ class _SpectrumState extends ChangeNotifier {
   }
 
   void target(KeeperVoiceSpectrumFrame frame) {
+    _sampleAge = 0;
     _levelTarget = _bounded(frame.level, 0);
     _resample(frame.bands, _bandTarget, 0);
     _resample(frame.waveform, _waveTarget, -1);
   }
 
-  bool step(double dt, {bool snap = false}) {
+  bool step(double dt, {bool snap = false, double? elapsed}) {
+    if (!snap) {
+      _sampleAge += elapsed ?? dt;
+      // The audio channel normally delivers at 25 Hz. Never keep a stale
+      // loud sample spinning if capture stalls or the stream stops.
+      if (_sampleAge > 0.25) {
+        _levelTarget = 0;
+        _bandTarget.fillRange(0, bandCount, 0);
+        _waveTarget.fillRange(0, sampleCount, 0);
+      }
+    }
     var moving = false;
     var updated = false;
     double approach(double a, double b, {bool fast = false}) {
       final delta = b - a;
       final rise = b.abs() > a.abs();
       final time = fast ? 0.035 : (rise ? 0.045 : 0.12);
-      final next = snap || delta.abs() < 0.002
+      final interpolated = snap || delta.abs() < 0.002
           ? b
           : a + delta * (1 - math.exp(-dt / time));
+      final next = (interpolated - b).abs() < 0.002 ? b : interpolated;
       moving |= (next - b).abs() >= 0.002;
       updated |= next != a;
       return next;
@@ -447,142 +476,91 @@ class _SpectrumState extends ChangeNotifier {
     for (var i = 0; i < waveform.length; i++) {
       waveform[i] = approach(waveform[i], _waveTarget[i], fast: true);
     }
+    if (!snap && _sampleAge <= 0.25 && level > 0.006) {
+      final voice = KeeperVoiceRayShape.displayActivity(level);
+      if (voice > 0.01) {
+        // A slow native carousel: 360 degrees in roughly 12–16 seconds of
+        // ordinary voiced audio, slowing during a whisper and stopping in
+        // silence. Only the lobe envelope moves; the waveform is live PCM.
+        angle = (angle + dt * (0.25 + 0.28 * voice)) % (2 * math.pi);
+        moving = true;
+        updated = true;
+      }
+    }
     if (updated) notifyListeners();
     return moving;
   }
 }
 
-/// Circular baseline plus independently deformable petals. The five broad
-/// windows only group spectral energy: each petal's height and centroid come
-/// from the microphone spectrum, not a phase clock or a fixed star profile.
-/// Equal bands remain round and silence rests without a synthetic pulse.
+/// The original v2 five-lobed envelope, with a speech-gated angle supplied
+/// by the repaint state. RMS scales the whole flower, and actual spectral
+/// energy adds only a restrained local accent, never a lopsided second shape.
 @visibleForTesting
 class KeeperVoiceRayShape {
   static const rayCount = 112;
   static const _bandCount = _SpectrumState.bandCount;
-  static const _petalCount = 5;
-  static const _sector = rayCount / _petalCount;
 
-  static final _primary = List<double>.generate(rayCount, (i) {
-    final a = i * 2 * math.pi / rayCount;
-    return (0.5 + 0.5 * math.cos(a - math.pi * 0.13)) * (_bandCount - 1);
+  // Precomputed sin/cos let us rotate the same v2 silhouette using only two
+  // trigonometric evaluations per frame. The lobe profile itself is unchanged.
+  static final _cosine = List<double>.generate(rayCount, (i) {
+    final u = i * 2 * math.pi / rayCount;
+    return math.cos(u * 5 + 0.45);
   }, growable: false);
-  static final _secondary = List<double>.generate(rayCount, (i) {
-    final a = i * 2 * math.pi / rayCount;
-    return (0.5 + 0.5 * math.cos(a + math.pi * 0.28)) * (_bandCount - 1);
+  static final _sine = List<double>.generate(rayCount, (i) {
+    final u = i * 2 * math.pi / rayCount;
+    return math.sin(u * 5 + 0.45);
+  }, growable: false);
+  static final _bandPositions = List<double>.generate(rayCount, (i) {
+    final u = i * 2 * math.pi / rayCount;
+    return (0.5 + 0.5 * math.cos(u - math.pi * 0.13)) * (_bandCount - 1);
   }, growable: false);
 
   final lengths = List<double>.filled(rayCount, 0.047);
   final intensities = List<double>.filled(rayCount, 0);
   final _energy = List<double>.filled(_bandCount, 0);
-  final _angularEnergy = List<double>.filled(rayCount, 0);
-  final _petalCenters = List<double>.filled(_petalCount, 0);
-  final _petalHeights = List<double>.filled(_petalCount, 0);
   double activity = 0;
 
-  void update(double level, List<double> bands) {
+  static double displayActivity(double level) {
     final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
-    activity = (math.sqrt(math.max(0, safeLevel - 0.006)) * 2.15).clamp(
-      0.0,
-      1.0,
-    );
+    return (math.sqrt(math.max(0, safeLevel - 0.006)) * 2.15).clamp(0.0, 1.0);
+  }
+
+  void update(double level, List<double> bands, {double angle = 0}) {
+    activity = displayActivity(level);
     if (activity == 0) {
       lengths.fillRange(0, rayCount, 0.047);
       intensities.fillRange(0, rayCount, 0);
       return;
     }
     var mean = 0.0;
-    // Soft spectral compression retains differences between loud frequency
-    // bins instead of hard clipping them to identical values.
     for (var i = 0; i < _bandCount; i++) {
       final raw = i < bands.length && bands[i].isFinite
           ? bands[i].clamp(0.0, 1.0)
           : 0.0;
       final root = math.sqrt(raw);
-      final energy = root / (root + 0.22);
-      _energy[i] = energy;
-      mean += energy;
+      _energy[i] = root / (root + 0.22);
+      mean += _energy[i];
     }
     mean /= _bandCount;
-    // Two folded sweeps avoid a seam and a rigid mirror symmetry.
+    final phase = (angle.isFinite ? angle : 0.0) * 5;
+    final c = math.cos(phase);
+    final s = math.sin(phase);
     for (var i = 0; i < rayCount; i++) {
-      _angularEnergy[i] =
-          0.82 * _sample(_primary[i]) + 0.18 * _sample(_secondary[i]);
-    }
-    // Each broad, overlapping window follows its own positive spectral
-    // contrast. The local energy centroid can shift its peak within the
-    // window. A weak window recedes into the circular baseline instead of
-    // producing one of five permanently protruding points.
-    for (var p = 0; p < _petalCount; p++) {
-      final center = (p + 0.35) * _sector;
-      var weightSum = 0.0;
-      var mass = 0.0;
-      var moment = 0.0;
-      var peak = 0.0;
-      for (var i = 0; i < rayCount; i++) {
-        final distance = _circularDistance(i.toDouble(), center);
-        final weight = _softWindow(distance / (_sector * 0.68));
-        if (weight == 0) continue;
-        final positive = math.max(0.0, _angularEnergy[i] - mean);
-        final weighted = positive * weight;
-        weightSum += weight;
-        mass += weighted;
-        moment += weighted * distance;
-        peak = math.max(peak, weighted);
-      }
-      final shift = mass < 1e-8
-          ? 0.0
-          : (moment / mass).clamp(-_sector * 0.23, _sector * 0.23);
-      _petalCenters[p] = center + shift;
-      final prominence = 0.68 * peak + 0.32 * mass / weightSum;
-      _petalHeights[p] = (prominence * 4.1).clamp(0.0, 1.0);
-    }
-    for (var i = 0; i < rayCount; i++) {
-      final energy = _angularEnergy[i];
-      final contrast = energy - mean;
-      final localPeak = math.max(0.0, contrast * 2.15).clamp(0.0, 1.0);
-      final localDip = math.min(0.0, contrast);
-      var unlit = 1.0;
-      for (var p = 0; p < _petalCount; p++) {
-        final distance = _circularDistance(i.toDouble(), _petalCenters[p]);
-        final envelope = _softWindow(distance / (_sector * 0.69));
-        // A smooth union lets adjacent strong petals merge naturally and
-        // avoids adding two full-height peaks at the same ray.
-        unlit *= 1 - envelope * _petalHeights[p];
-      }
-      final wave = 1 - unlit;
-      lengths[i] =
-          (0.047 +
-                  activity *
-                      (0.25 +
-                          0.048 * mean +
-                          0.12 * localPeak +
-                          0.20 * wave +
-                          0.045 * localDip))
-              .clamp(0.047, 0.47);
-      intensities[i] =
+      final band = _bandPositions[i];
+      final j = band.floor();
+      final k = math.min(_bandCount - 1, j + 1);
+      final local = _energy[j] + (_energy[k] - _energy[j]) * (band - j);
+      // Exact v2 envelope at angle zero, evaluated about the fixed center.
+      final cosine = (_cosine[i] * c + _sine[i] * s).clamp(-1.0, 1.0);
+      final petal = 0.46 + 0.54 * math.pow(0.5 + 0.5 * cosine, 0.65).toDouble();
+      // Keep local spectral emphasis intentionally small: the five petals
+      // retain their familiar shape and grow together with the actual RMS.
+      final signal =
           activity *
-          (0.46 + 0.40 * energy + 0.09 * localPeak + 0.07 * wave).clamp(
-            0.0,
-            1.0,
-          );
+          (0.91 + 0.09 * mean + 0.085 * (local - mean)).clamp(0.0, 1.0);
+      lengths[i] = (0.047 + 0.44 * signal * petal).clamp(0.047, 0.487);
+      intensities[i] = signal * (0.68 + 0.32 * petal).clamp(0.0, 1.0);
     }
-  }
-
-  // Polynomial windows have soft shoulders and no per-frame trigonometry.
-  static double _softWindow(double x) {
-    if (x.abs() >= 1) return 0;
-    final shoulder = 1 - x * x;
-    return shoulder * shoulder;
-  }
-
-  static double _circularDistance(double x, double center) =>
-      (x - center + rayCount / 2) % rayCount - rayCount / 2;
-
-  double _sample(double band) {
-    final j = band.floor();
-    final k = math.min(_bandCount - 1, j + 1);
-    return _energy[j] + (_energy[k] - _energy[j]) * (band - j);
   }
 }
 
@@ -604,7 +582,9 @@ class _SpectrumPainter extends CustomPainter {
 
   Size? _lastSize;
   Paint? _halo;
+  Paint? _radialWash;
   Paint? _core;
+  Paint? _glassSheen;
   Paint? _rim;
   Paint? _waveInk;
   List<Color> _rayColors = const [];
@@ -644,12 +624,35 @@ class _SpectrumPainter extends CustomPainter {
         ],
         stops: const [0, 0.37, 0.53, 0.75, 1],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
+    // Cached, very faint radial depth between the rim and the outer rays.
+    // This is a fixed gradient, not a sampled backdrop or blur filter.
+    _radialWash = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          c2.withValues(alpha: 0),
+          c1.withValues(alpha: light ? 0.045 : 0.08),
+          c3.withValues(alpha: light ? 0.025 : 0.05),
+          c2.withValues(alpha: 0),
+        ],
+        stops: const [0.39, 0.48, 0.68, 0.98],
+      ).createShader(Rect.fromCircle(center: center, radius: radius));
     _core = Paint()
       ..shader = RadialGradient(
         center: const Alignment(-0.3, -0.45),
         radius: 1.02,
         colors: [coreTint, voidInk, Color.lerp(voidInk, Colors.black, 0.09)!],
         stops: const [0, 0.62, 1],
+      ).createShader(Rect.fromCircle(center: center, radius: orbit));
+    _glassSheen = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.49, -0.62),
+        radius: 1.04,
+        colors: [
+          Colors.white.withValues(alpha: light ? 0.095 : 0.12),
+          c2.withValues(alpha: light ? 0.035 : 0.07),
+          Colors.white.withValues(alpha: 0),
+        ],
+        stops: const [0, 0.38, 1],
       ).createShader(Rect.fromCircle(center: center, radius: orbit));
     _rim = Paint()
       ..style = PaintingStyle.stroke
@@ -687,14 +690,37 @@ class _SpectrumPainter extends CustomPainter {
     final orbit = radius * 0.435;
     _prepare(size, center, radius, orbit);
     final recording = phase == KeeperVoicePanelPhase.recording;
-    // Actual, smoothed PCM and frequency bins drive the entire corona.
-    // The painter's buffers and angular maps are reused between frames.
-    _shape.update(recording ? ink.level : 0, recording ? ink.bands : const []);
+    // Actual, smoothed PCM controls amplitude and local spectral accents.
+    // The five-lobed decorative mask turns about the fixed center while
+    // there is fresh, voiced audio. Reuse geometry buffers between frames.
+    _shape.update(
+      recording ? ink.level : 0,
+      recording ? ink.bands : const [],
+      angle: reduced ? 0 : ink.angle,
+    );
     final activity = _shape.activity;
 
     canvas.drawCircle(center, radius, _halo!);
+    canvas.drawCircle(center, radius, _radialWash!);
 
     if (!reduced) {
+      // Faint fixed radial filaments lend the moving foreground a sense of
+      // depth. Their visibility follows voice level, and silence has none.
+      if (activity > 0) {
+        for (var i = 0; i < _rayCount; i += 4) {
+          final arc = _directions[i];
+          _stroke
+            ..strokeWidth = 0.55
+            ..color = _rayColors[i].withValues(
+              alpha: activity * (tokens.isLight ? 0.06 : 0.09),
+            );
+          canvas.drawLine(
+            center + arc * (radius * 0.46),
+            center + arc * (radius * 0.93),
+            _stroke,
+          );
+        }
+      }
       for (var i = 0; i < _rayCount; i++) {
         final signal = _shape.intensities[i];
         final start = radius * 0.49;
@@ -728,11 +754,24 @@ class _SpectrumPainter extends CustomPainter {
     }
 
     canvas.drawCircle(center, orbit, _core!);
+    canvas.drawCircle(center, orbit, _glassSheen!);
     canvas.drawCircle(center, orbit, _rim!);
     _stroke
       ..strokeWidth = 0.65
       ..color = Colors.white.withValues(alpha: 0.10);
     canvas.drawCircle(center, orbit * 0.94, _stroke);
+    // A restrained glass reflection and inner filaments sit inside the
+    // colored edge, with no additional compositing layer or image filter.
+    _stroke
+      ..strokeWidth = 0.9
+      ..color = Colors.white.withValues(alpha: 0.27);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: orbit * 0.966),
+      -2.72,
+      0.94,
+      false,
+      _stroke,
+    );
 
     // Reduced motion retains a stationary themed core and quantized level.
     if (reduced) {
@@ -751,6 +790,18 @@ class _SpectrumPainter extends CustomPainter {
         );
       }
       return;
+    }
+
+    _stroke
+      ..strokeWidth = 0.58
+      ..color = Colors.white.withValues(alpha: 0.075 + activity * 0.055);
+    for (var i = 0; i < _rayCount; i += 7) {
+      final arc = _directions[i];
+      canvas.drawLine(
+        center + arc * (orbit * 0.865),
+        center + arc * (orbit * 0.92),
+        _stroke,
+      );
     }
 
     final halfWidth = orbit * 0.79;

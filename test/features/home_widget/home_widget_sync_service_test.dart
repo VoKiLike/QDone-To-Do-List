@@ -16,90 +16,166 @@ import 'package:qdone/features/tasks/domain/repositories/task_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('widget publications remain ordered and a failed redraw releases the next', () async {
-    final queue = WidgetPublishQueue();
-    final gate = Completer<void>();
-    final started = Completer<void>();
-    final order = <String>[];
-    final first = queue.run(() async {
-      order.add('first');
-      started.complete();
-      await gate.future;
-      throw StateError('unavailable launcher');
-    });
-    final firstResult = expectLater(first, throwsStateError);
-    final second = queue.run(() async { order.add('second'); });
-    await started.future;
-    expect(order, ['first']);
-    gate.complete();
-    await firstResult;
-    await second;
-    expect(order, ['first', 'second']);
-  });
+  test(
+    'widget publications remain ordered and a failed redraw releases the next',
+    () async {
+      final queue = WidgetPublishQueue();
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      final order = <String>[];
+      final first = queue.run(() async {
+        order.add('first');
+        started.complete();
+        await gate.future;
+        throw StateError('unavailable launcher');
+      });
+      final firstResult = expectLater(first, throwsStateError);
+      final second = queue.run(() async {
+        order.add('second');
+      });
+      await started.future;
+      expect(order, ['first']);
+      gate.complete();
+      await firstResult;
+      await second;
+      expect(order, ['first', 'second']);
+    },
+  );
 
-  test('hidden backlog never displaces today in plan, focus or cached tomorrow', () async {
-    const service = HomeWidgetSyncService();
-    final now = DateTime(2026, 12, 21, 23, 59);
-    final old = _task(id: 'old', title: 'old', date: DateTime(2026, 12, 20));
-    final current = _task(id: 'today', title: 'today', date: now);
-    final next = _task(id: 'next', title: 'next', date: DateTime(2026, 12, 22));
-    final done = _task(id: 'done', title: 'done', date: DateTime(2026, 12, 20),
-        completedAt: now, status: TaskStatus.completed);
-    for (final compact in [false, true]) {
-      final settings = UserSettings(widgetShowsOverdue: false,
-          compactWidget: compact, widgetTaskLimit: 1);
-      final repo = _WidgetRepo([old], [old, current, next]);
-      final snapshot = jsonDecode(await service.buildRollingSnapshot(
-          taskRepository: repo, settings: settings, asOf: now));
-      expect(snapshot['showOverdue'], false);
-      expect(repo.pages, isEmpty); // No needless backlog query.
-      expect(snapshot['tasks'].single['id'], 'today'); // Already past due minute.
-      expect(snapshot['days']['2026-12-22'].single['id'], 'next'); // Midnight.
-      expect(snapshot['days']['2026-12-23'], isEmpty);
-      final today = jsonDecode(service.buildSnapshot(
-        tasks: [old, current, next, done], settings: settings.copyWith(
-            widgetTaskLimit: 4, widgetShowsCompleted: true), asOf: now));
-      expect((today['tasks'] as List).map((t) => t['id']), ['today', 'done']);
-    }
-  });
-
-  test('independent widget palette survives settings serialization and both envelope variants', () {
-    const service = HomeWidgetSyncService();
-    final now = DateTime(2026, 12, 21, 12);
-    final old = UserSettings.fromJson({'themeMode': 'indigo'});
-    expect(old.widgetThemeName, 'indigo');
-    expect(old.copyWith(themeMode: AppThemeMode.system).widgetThemeName, 'system');
-    final manual = UserSettings.fromJson(old.copyWith(widgetColorStyle: WidgetColorStyle.light).toJson());
-    expect(manual.themeMode, AppThemeMode.indigo);
-    expect(jsonDecode(service.buildSnapshot(tasks: [], settings: manual, asOf: now))['theme'], 'light');
-    expect(jsonDecode(service.buildRollingSnapshotFromCandidates(
-      candidates: [], settings: manual, asOf: now,
-    ))['theme'], 'light');
-    expect(UserSettings.fromJson({'widgetColorStyle': 'unknown'}).widgetColorStyle, WidgetColorStyle.follow);
-  });
-
-  test('74 scheduled tasks reach the widget without losing old privacy caps', () {
-    final day = DateTime(2026, 12, 22, 12);
-    final tasks = List.generate(74, (i) => _task(id: 'row_$i', title: 'Задача $i', date: day));
-    const service = HomeWidgetSyncService();
-    for (final (settings, count) in [
-      (const UserSettings(), 20),
-      (UserSettings.fromJson({}), 5),
-      (UserSettings.fromJson({'widgetTaskLimit': 7}), 7),
-      (const UserSettings(widgetTaskLimit: 100), 74),
-    ]) {
-      final single = jsonDecode(service.buildSnapshot(tasks: tasks, settings: settings, asOf: day));
-      final rolling = jsonDecode(service.buildRollingSnapshotFromCandidates(
-        candidates: tasks, settings: settings, asOf: day,
-      ));
-      expect((single['tasks'] as List).length, count);
-      expect((rolling['tasks'] as List).length, count);
-      if (count == 74) {
-        expect((rolling['tasks'] as List).map((r) => r['id']).toSet(), tasks.map((r) => r.id).toSet());
-        expect((rolling['days']['2026-12-23'] as List).length, count);
+  test(
+    'hidden backlog never displaces today in plan, focus or cached tomorrow',
+    () async {
+      const service = HomeWidgetSyncService();
+      final now = DateTime(2026, 12, 21, 23, 59);
+      final old = _task(id: 'old', title: 'old', date: DateTime(2026, 12, 20));
+      final current = _task(id: 'today', title: 'today', date: now);
+      final next = _task(
+        id: 'next',
+        title: 'next',
+        date: DateTime(2026, 12, 22),
+      );
+      final done = _task(
+        id: 'done',
+        title: 'done',
+        date: DateTime(2026, 12, 20),
+        completedAt: now,
+        status: TaskStatus.completed,
+      );
+      for (final compact in [false, true]) {
+        final settings = UserSettings(
+          widgetShowsOverdue: false,
+          compactWidget: compact,
+          widgetTaskLimit: 1,
+        );
+        final repo = _WidgetRepo([old], [old, current, next]);
+        final snapshot = jsonDecode(
+          await service.buildRollingSnapshot(
+            taskRepository: repo,
+            settings: settings,
+            asOf: now,
+          ),
+        );
+        expect(snapshot['showOverdue'], false);
+        expect(repo.pages, isEmpty); // No needless backlog query.
+        expect(
+          snapshot['tasks'].single['id'],
+          'today',
+        ); // Already past due minute.
+        expect(
+          snapshot['days']['2026-12-22'].single['id'],
+          'next',
+        ); // Midnight.
+        expect(snapshot['days']['2026-12-23'], isEmpty);
+        final today = jsonDecode(
+          service.buildSnapshot(
+            tasks: [old, current, next, done],
+            settings: settings.copyWith(
+              widgetTaskLimit: 4,
+              widgetShowsCompleted: true,
+            ),
+            asOf: now,
+          ),
+        );
+        expect((today['tasks'] as List).map((t) => t['id']), ['today', 'done']);
       }
-    }
-  });
+    },
+  );
+
+  test(
+    'independent widget palette survives settings serialization and both envelope variants',
+    () {
+      const service = HomeWidgetSyncService();
+      final now = DateTime(2026, 12, 21, 12);
+      final old = UserSettings.fromJson({'themeMode': 'indigo'});
+      expect(old.widgetThemeName, 'indigo');
+      expect(
+        old.copyWith(themeMode: AppThemeMode.system).widgetThemeName,
+        'system',
+      );
+      final manual = UserSettings.fromJson(
+        old.copyWith(widgetColorStyle: WidgetColorStyle.light).toJson(),
+      );
+      expect(manual.themeMode, AppThemeMode.indigo);
+      expect(
+        jsonDecode(
+          service.buildSnapshot(tasks: [], settings: manual, asOf: now),
+        )['theme'],
+        'light',
+      );
+      expect(
+        jsonDecode(
+          service.buildRollingSnapshotFromCandidates(
+            candidates: [],
+            settings: manual,
+            asOf: now,
+          ),
+        )['theme'],
+        'light',
+      );
+      expect(
+        UserSettings.fromJson({'widgetColorStyle': 'unknown'}).widgetColorStyle,
+        WidgetColorStyle.follow,
+      );
+    },
+  );
+
+  test(
+    '74 scheduled tasks reach the widget without losing old privacy caps',
+    () {
+      final day = DateTime(2026, 12, 22, 12);
+      final tasks = List.generate(
+        74,
+        (i) => _task(id: 'row_$i', title: 'Задача $i', date: day),
+      );
+      const service = HomeWidgetSyncService();
+      for (final (settings, count) in [
+        (const UserSettings(), 20),
+        (UserSettings.fromJson({}), 5),
+        (UserSettings.fromJson({'widgetTaskLimit': 7}), 7),
+        (const UserSettings(widgetTaskLimit: 100), 74),
+      ]) {
+        final single = jsonDecode(
+          service.buildSnapshot(tasks: tasks, settings: settings, asOf: day),
+        );
+        final rolling = jsonDecode(
+          service.buildRollingSnapshotFromCandidates(
+            candidates: tasks,
+            settings: settings,
+            asOf: day,
+          ),
+        );
+        expect((single['tasks'] as List).length, count);
+        expect((rolling['tasks'] as List).length, count);
+        if (count == 74) {
+          expect(
+            (rolling['tasks'] as List).map((r) => r['id']).toSet(),
+            tasks.map((r) => r.id).toSet(),
+          );
+          expect((rolling['days']['2026-12-23'] as List).length, count);
+        }
+      }
+    },
+  );
 
   test('both native envelopes preserve the selected transparency', () {
     const service = HomeWidgetSyncService();
@@ -173,10 +249,15 @@ void main() {
         'updateWidget',
         'saveWidgetData',
         'updateWidget',
+        'updateWidget',
       ]);
       expect(
-        calls.last.arguments['qualifiedAndroidName'],
+        calls[calls.length - 2].arguments['qualifiedAndroidName'],
         'com.volkoweb.qdone.QDoneWidgetProvider',
+      );
+      expect(
+        calls.last.arguments['qualifiedAndroidName'],
+        'com.volkoweb.qdone.QDoneVoiceWidgetProvider',
       );
 
       // A changed snapshot can be committed before its refresh fails; do not skip
@@ -195,7 +276,7 @@ void main() {
       refreshResponse = true;
       final previousCalls = calls.length;
       await publish(snapshot);
-      expect(calls.length, previousCalls + 2);
+      expect(calls.length, previousCalls + 3);
     },
   );
 
