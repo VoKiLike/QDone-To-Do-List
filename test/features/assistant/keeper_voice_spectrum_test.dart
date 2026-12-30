@@ -106,7 +106,7 @@ Future<void> _feedSpeech(
 }
 
 void main() {
-  test('silence is round and the active envelope is exactly v2', () {
+  test('silence is round and the rotating v2 envelope has softer troughs', () {
     final shape = KeeperVoiceRayShape();
     final bands = List.filled(24, 0.16);
     shape.update(0.18, bands);
@@ -115,9 +115,9 @@ void main() {
     expect(shape.lengths.length, KeeperVoiceRayShape.rayCount);
     for (var i = 0; i < shape.lengths.length; i++) {
       final u = i * 2 * math.pi / shape.lengths.length;
-      final v2 =
-          0.46 + 0.54 * math.pow(0.5 + 0.5 * math.cos(u * 5 + 0.45), 0.65);
-      expect(shape.lengths[i], closeTo(0.047 + 0.44 * gain * v2, 1e-10));
+      final rounded =
+          0.56 + 0.44 * math.pow(0.5 + 0.5 * math.cos(u * 5 + 0.45), 0.65);
+      expect(shape.lengths[i], closeTo(0.047 + 0.44 * gain * rounded, 1e-10));
     }
     shape.update(0.003, List.generate(24, (i) => i / 24), angle: 1.4);
     expect(shape.activity, 0);
@@ -186,6 +186,51 @@ void main() {
       expect((b[i] - b[(i + 1) % b.length]).abs(), lessThan(0.06));
     }
   });
+
+  test('wave signature responds to actual PCM and never invents silence', () {
+    final wave = KeeperVoiceWaveShape();
+    final a = List<double>.generate(48, (i) => 0.32 * math.sin(i * 0.7));
+    final b = List<double>.generate(48, (i) => 0.32 * math.cos(i * 1.1));
+    wave.update(0.15, a);
+    final signatureA = List<double>.of(wave.samples);
+    expect(wave.visible, isTrue);
+    expect(signatureA.first.abs(), lessThan(1e-10));
+    expect(signatureA.last.abs(), lessThan(1e-10));
+    wave.update(0.15, b);
+    expect(wave.samples, isNot(orderedEquals(signatureA)));
+    expect(wave.samples.every((x) => x.isFinite && x.abs() <= 1), isTrue);
+    wave.update(0.15, List.filled(48, 0));
+    expect(wave.visible, isFalse);
+    expect(wave.samples.every((x) => x == 0), isTrue);
+    wave.update(0.003, a);
+    expect(wave.visible, isFalse);
+    expect(wave.samples.every((x) => x == 0), isTrue);
+  });
+
+  test(
+    'bounded adaptive trace gain makes whisper visible but preserves loudness',
+    () {
+      final wave = KeeperVoiceWaveShape();
+      double amplitude(double level, double height) {
+        wave.update(
+          level,
+          List.generate(48, (i) => height * math.sin(i * 0.65)),
+        );
+        expect(wave.visible, isTrue);
+        return wave.samples.map((x) => x.abs()).reduce(math.max);
+      }
+
+      final whisper = amplitude(0.02, 0.035);
+      final spoken = amplitude(0.12, 0.22);
+      final loud = amplitude(0.22, 0.6);
+      expect(whisper, greaterThan(0.09));
+      expect(spoken, greaterThan(whisper + 0.20));
+      expect(loud, greaterThan(spoken + 0.15));
+      expect(loud, lessThanOrEqualTo(1));
+      wave.update(0.18, const [double.nan, double.infinity, -2.0, 0.4]);
+      expect(wave.samples.every((x) => x.isFinite && x.abs() <= 1), isTrue);
+    },
+  );
 
   testWidgets('only recording enables finish, and cancel remains available', (
     tester,

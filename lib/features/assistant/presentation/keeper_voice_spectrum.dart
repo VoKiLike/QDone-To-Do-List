@@ -550,9 +550,10 @@ class KeeperVoiceRayShape {
       final j = band.floor();
       final k = math.min(_bandCount - 1, j + 1);
       final local = _energy[j] + (_energy[k] - _energy[j]) * (band - j);
-      // Exact v2 envelope at angle zero, evaluated about the fixed center.
+      // The v2 five-lobe envelope about the fixed center, with an 18.5%
+      // shallower trough so the flower is a little rounder.
       final cosine = (_cosine[i] * c + _sine[i] * s).clamp(-1.0, 1.0);
-      final petal = 0.46 + 0.54 * math.pow(0.5 + 0.5 * cosine, 0.65).toDouble();
+      final petal = 0.56 + 0.44 * math.pow(0.5 + 0.5 * cosine, 0.65).toDouble();
       // Keep local spectral emphasis intentionally small: the five petals
       // retain their familiar shape and grow together with the actual RMS.
       final signal =
@@ -562,6 +563,57 @@ class KeeperVoiceRayShape {
       intensities[i] = signal * (0.68 + 0.32 * petal).clamp(0.0, 1.0);
     }
   }
+}
+
+/// A bounded display transform of the actual signed PCM peaks. It adds no
+/// synthetic samples, periodic shape, or noise. A quiet voice gets a little
+/// more gain, but stronger PCM still produces a larger trace.
+@visibleForTesting
+class KeeperVoiceWaveShape {
+  static const sampleCount = _SpectrumState.sampleCount;
+  final samples = List<double>.filled(sampleCount, 0);
+  final _raw = List<double>.filled(sampleCount, 0);
+  static final _endTaper = List<double>.generate(
+    sampleCount,
+    (i) => math.sin(math.pi * i / (sampleCount - 1)),
+    growable: false,
+  );
+  bool visible = false;
+
+  void update(double level, List<double> waveform) {
+    final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
+    visible = false;
+    if (safeLevel <= 0.006 || waveform.isEmpty) {
+      samples.fillRange(0, sampleCount, 0);
+      return;
+    }
+    // Keep interpolation strictly between supplied peaks; a very small amount
+    // of neighboring PCM reduces the hard sawtooth look without losing sign.
+    for (var i = 0; i < sampleCount; i++) {
+      final x = i * (waveform.length - 1) / (sampleCount - 1);
+      final j = x.floor();
+      final k = math.min(waveform.length - 1, j + 1);
+      final a = _safe(waveform[j]);
+      final b = _safe(waveform[k]);
+      _raw[i] = a + (b - a) * (x - j);
+    }
+    final gain = (2.15 * math.sqrt(0.16 / math.max(safeLevel, 0.016))).clamp(
+      1.45,
+      4.0,
+    );
+    for (var i = 0; i < sampleCount; i++) {
+      final previous = _raw[math.max(0, i - 1)];
+      final next = _raw[math.min(sampleCount - 1, i + 1)];
+      final peak = 0.92 * _raw[i] + 0.04 * previous + 0.04 * next;
+      final amplified = peak * gain;
+      final compressed = amplified / (1 + 0.25 * amplified.abs());
+      samples[i] = compressed.clamp(-1.0, 1.0) * _endTaper[i];
+      visible |= samples[i].abs() > 0.004;
+    }
+  }
+
+  static double _safe(double value) =>
+      value.isFinite ? value.clamp(-1.0, 1.0) : 0.0;
 }
 
 class _SpectrumPainter extends CustomPainter {
@@ -579,6 +631,7 @@ class _SpectrumPainter extends CustomPainter {
     return Offset(math.cos(a), math.sin(a));
   }, growable: false);
   final _shape = KeeperVoiceRayShape();
+  final _wave = KeeperVoiceWaveShape();
 
   Size? _lastSize;
   Paint? _halo;
@@ -792,51 +845,38 @@ class _SpectrumPainter extends CustomPainter {
       return;
     }
 
-    _stroke
-      ..strokeWidth = 0.58
-      ..color = Colors.white.withValues(alpha: 0.075 + activity * 0.055);
-    for (var i = 0; i < _rayCount; i += 7) {
-      final arc = _directions[i];
-      canvas.drawLine(
-        center + arc * (orbit * 0.865),
-        center + arc * (orbit * 0.92),
-        _stroke,
-      );
-    }
-
     final halfWidth = orbit * 0.79;
-    // Minimal fixed measurement ticks, recessed behind the live waveform.
-    _stroke
-      ..color = Colors.white.withValues(alpha: 0.11)
-      ..strokeWidth = 0.65;
-    for (var i = 1; i < 9; i++) {
-      final x = center.dx - halfWidth + 2 * halfWidth * i / 9;
-      canvas.drawLine(
-        Offset(x, center.dy - orbit * 0.21),
-        Offset(x, center.dy + orbit * 0.21),
-        _stroke,
+    _wave.update(recording ? ink.level : 0, ink.waveform);
+    // A genuinely empty core at silence: no fixed axis or measuring ticks,
+    // and no zero-amplitude horizontal line masquerading as active speech.
+    if (!_wave.visible) return;
+    final path = Path();
+    Offset point(int i) {
+      final x = i / (_wave.samples.length - 1);
+      return Offset(
+        center.dx + (x * 2 - 1) * halfWidth,
+        center.dy - _wave.samples[i] * orbit * 0.66,
       );
     }
-    canvas.drawLine(
-      center - Offset(halfWidth, 0),
-      center + Offset(halfWidth, 0),
-      _stroke,
-    );
 
-    final path = Path();
-    for (var i = 0; i < ink.waveform.length; i++) {
-      final x = i / (ink.waveform.length - 1);
-      final envelope = math.sin(math.pi * x);
-      final y = recording ? (ink.waveform[i] * 2.15).clamp(-1.0, 1.0) : 0.0;
-      final p = Offset(
-        center.dx + (x * 2 - 1) * halfWidth,
-        center.dy - y * orbit * 0.66 * envelope,
+    final first = point(0);
+    path.moveTo(first.dx, first.dy);
+    var previous = first;
+    for (var i = 1; i < _wave.samples.length; i++) {
+      final next = point(i);
+      final shoulder = (next.dx - previous.dx) * 0.30;
+      // Smooth between two real peaks without overshooting either value.
+      // The curve passes through each supplied sample, preserving its own
+      // amplitude and signed signature instead of flattening short peaks.
+      path.cubicTo(
+        previous.dx + shoulder,
+        previous.dy,
+        next.dx - shoulder,
+        next.dy,
+        next.dx,
+        next.dy,
       );
-      if (i == 0) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
+      previous = next;
     }
     // A wide translucent under-stroke gives the waveform depth, without
     // a saveLayer, image filter, or any expensive glow/shader animation.

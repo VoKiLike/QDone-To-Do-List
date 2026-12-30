@@ -120,7 +120,12 @@ Future<void> sustainSpectrum(
   int count = 5,
 }) async {
   for (var i = 0; i < count; i++) {
-    voice.spectrum(phase);
+    voice.pcmTone(
+      .80,
+      190 + 65 * math.sin(phase),
+      phase: phase,
+      harmonics: true,
+    );
     await t.pump(const Duration(milliseconds: 80));
   }
 }
@@ -371,6 +376,24 @@ void main() {
             partial: 'завтра в десять',
           );
           await sustainSpectrum(t, asr, 1.6);
+          if (full && Platform.environment['QDONE_VOICE_PCM_ONLY'] == '1') {
+            for (final (label, amplitude, hz, harmonic) in [
+              ('low', .8, 160.0, false),
+              ('high', .8, 420.0, false),
+              ('harmonic', .88, 215.0, true),
+              ('silence', 0.0, 0.0, false),
+            ]) {
+              for (var i = 0; i < 13; i++) {
+                asr.pcmTone(amplitude, hz, phase: .63, harmonics: harmonic);
+                await t.pump(const Duration(milliseconds: 42));
+              }
+              await snap(t, key, 'pcm-$label');
+            }
+            await press(t, 'keeper-voice-cancel');
+            expect(await repo.readAll(), isEmpty);
+            expect(predictor.entered.isCompleted, isFalse);
+            return;
+          }
           if (full && Platform.environment['QDONE_VOICE_MOTION_ONLY'] != '1') {
             // Probe the actual painter (not a synthetic chart), varying one
             // peak at constant amplitude and then dropping to true silence.
@@ -459,11 +482,11 @@ void main() {
                   (.1 + .85 * math.pow(math.sin(i * .22).abs(), .8)).toDouble();
               final pause =
                   i >= 18 && i < 26 || i >= 45 && i < 53 || i >= 80 && i < 86;
-              asr.spectralPeak(
+              asr.pcmTone(
                 pause ? 0.0 : syllable,
-                11.5 + 10 * math.sin(i * .12),
+                170 + 95 * math.sin(i * .12) + (i >= 54 ? 110 : 0),
                 phase: 1.6 + i * .27,
-                harmonic: 10 + 9 * math.cos(i * .087),
+                harmonics: i >= 27,
               );
               await t.pump(const Duration(milliseconds: 42));
               if (i >= start) {

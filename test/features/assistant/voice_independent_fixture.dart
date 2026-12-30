@@ -72,6 +72,56 @@ class FixtureVoice extends VoiceInput {
       (i) => math.sin(i * .83 + phase) * math.cos(i * .19 - phase) * level,
     ),
   });
+
+  /// Scripted 40 ms / 16 kHz PCM, reduced with the same RMS, signed
+  /// peak envelope and Hann/Goertzel math as Android VoiceMeter. This does
+  /// not use the microphone or test the actual native transport.
+  void pcmTone(
+    double amplitude,
+    double frequency, {
+    double phase = 0,
+    bool harmonics = false,
+  }) {
+    const n = 640;
+    const window = 256;
+    final pcm = List<double>.generate(n, (i) {
+      final angle = 2 * math.pi * frequency * i / 16000 + phase;
+      final tone = harmonics
+          ? .55 * math.sin(angle) +
+                .30 * math.sin(2 * angle + .8) +
+                .15 * math.sin(3.1 * angle + 1.7)
+          : math.sin(angle);
+      return tone * amplitude;
+    }, growable: false);
+    final level = math.sqrt(pcm.fold<double>(0, (a, v) => a + v * v) / n);
+    final wave = List<double>.generate(48, (j) {
+      final start = j * n ~/ 48;
+      final end = math.max((j + 1) * n ~/ 48, start + 1);
+      var peak = 0.0;
+      for (var i = start; i < end; i++) {
+        if (pcm[i].abs() > peak.abs()) peak = pcm[i];
+      }
+      return peak;
+    });
+    final bands = List<double>.generate(24, (j) {
+      final hz = 100 * math.pow(70.0, j / 23.0);
+      final coeff = 2 * math.cos(2 * math.pi * hz / 16000);
+      var last = 0.0, previous = 0.0;
+      for (var i = 0; i < window; i++) {
+        final w = .5 - .5 * math.cos(2 * math.pi * i / (window - 1));
+        final next = pcm[i] * w + coeff * last - previous;
+        previous = last;
+        last = next;
+      }
+      final power = math.max(
+        0.0,
+        last * last + previous * previous - coeff * previous * last,
+      );
+      return (math.sqrt(power) * 4 / window).clamp(0.0, 1.0);
+    });
+    event('audio', {'level': level, 'bands': bands, 'wave': wave});
+  }
+
   // Deterministic isolated frequency peak for independent paint tests, not an actual microphone signal.
   void spectralPeak(
     double level,

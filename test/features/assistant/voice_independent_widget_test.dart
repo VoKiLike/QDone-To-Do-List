@@ -163,7 +163,7 @@ void main() {
             partial: 'завтра в десять',
           );
           for (var i = 0; i < 6; i++) {
-            voice.spectrum(1.6);
+            voice.pcmTone(.82, 220, phase: 1.6, harmonics: true);
             await t.pump(const Duration(milliseconds: 80));
           }
           expect(find.byType(KeeperVoiceSpectrumPanel), findsOneWidget);
