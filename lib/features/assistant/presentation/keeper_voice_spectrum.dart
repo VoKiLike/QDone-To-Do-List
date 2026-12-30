@@ -492,23 +492,24 @@ class _SpectrumState extends ChangeNotifier {
   }
 }
 
-/// The original v2 five-lobed envelope, with a speech-gated angle supplied
+/// The rounded six-lobed envelope, with a speech-gated angle supplied
 /// by the repaint state. RMS scales the whole flower, and actual spectral
 /// energy adds only a restrained local accent, never a lopsided second shape.
 @visibleForTesting
 class KeeperVoiceRayShape {
   static const rayCount = 112;
+  static const lobeCount = 6;
   static const _bandCount = _SpectrumState.bandCount;
 
-  // Precomputed sin/cos let us rotate the same v2 silhouette using only two
-  // trigonometric evaluations per frame. The lobe profile itself is unchanged.
+  // Precomputed sin/cos let us rotate the six evenly spaced lobes using only
+  // two trigonometric evaluations per frame. The rounded profile is unchanged.
   static final _cosine = List<double>.generate(rayCount, (i) {
     final u = i * 2 * math.pi / rayCount;
-    return math.cos(u * 5 + 0.45);
+    return math.cos(u * lobeCount + 0.45);
   }, growable: false);
   static final _sine = List<double>.generate(rayCount, (i) {
     final u = i * 2 * math.pi / rayCount;
-    return math.sin(u * 5 + 0.45);
+    return math.sin(u * lobeCount + 0.45);
   }, growable: false);
   static final _bandPositions = List<double>.generate(rayCount, (i) {
     final u = i * 2 * math.pi / rayCount;
@@ -542,7 +543,7 @@ class KeeperVoiceRayShape {
       mean += _energy[i];
     }
     mean /= _bandCount;
-    final phase = (angle.isFinite ? angle : 0.0) * 5;
+    final phase = (angle.isFinite ? angle : 0.0) * lobeCount;
     final c = math.cos(phase);
     final s = math.sin(phase);
     for (var i = 0; i < rayCount; i++) {
@@ -550,11 +551,11 @@ class KeeperVoiceRayShape {
       final j = band.floor();
       final k = math.min(_bandCount - 1, j + 1);
       final local = _energy[j] + (_energy[k] - _energy[j]) * (band - j);
-      // The v2 five-lobe envelope about the fixed center, with an 18.5%
-      // shallower trough so the flower is a little rounder.
+      // The rounded six-lobe envelope about the fixed center, with the same
+      // 18.5% shallower trough used in the approved V6 revision.
       final cosine = (_cosine[i] * c + _sine[i] * s).clamp(-1.0, 1.0);
       final petal = 0.56 + 0.44 * math.pow(0.5 + 0.5 * cosine, 0.65).toDouble();
-      // Keep local spectral emphasis intentionally small: the five petals
+      // Keep local spectral emphasis intentionally small: the six petals
       // retain their familiar shape and grow together with the actual RMS.
       final signal =
           activity *
@@ -744,7 +745,7 @@ class _SpectrumPainter extends CustomPainter {
     _prepare(size, center, radius, orbit);
     final recording = phase == KeeperVoicePanelPhase.recording;
     // Actual, smoothed PCM controls amplitude and local spectral accents.
-    // The five-lobed decorative mask turns about the fixed center while
+    // The six-lobed decorative mask turns about the fixed center while
     // there is fresh, voiced audio. Reuse geometry buffers between frames.
     _shape.update(
       recording ? ink.level : 0,

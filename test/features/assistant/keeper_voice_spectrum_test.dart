@@ -106,7 +106,7 @@ Future<void> _feedSpeech(
 }
 
 void main() {
-  test('silence is round and the rotating v2 envelope has softer troughs', () {
+  test('silence is round and the six-lobe envelope has softer troughs', () {
     final shape = KeeperVoiceRayShape();
     final bands = List.filled(24, 0.16);
     shape.update(0.18, bands);
@@ -116,7 +116,7 @@ void main() {
     for (var i = 0; i < shape.lengths.length; i++) {
       final u = i * 2 * math.pi / shape.lengths.length;
       final rounded =
-          0.56 + 0.44 * math.pow(0.5 + 0.5 * math.cos(u * 5 + 0.45), 0.65);
+          0.56 + 0.44 * math.pow(0.5 + 0.5 * math.cos(u * 6 + 0.45), 0.65);
       expect(shape.lengths[i], closeTo(0.047 + 0.44 * gain * rounded, 1e-10));
     }
     shape.update(0.003, List.generate(24, (i) => i / 24), angle: 1.4);
@@ -141,7 +141,7 @@ void main() {
   });
 
   test(
-    'the same five petals rotate about the center and wrap at 360 degrees',
+    'the same six petals rotate about the center and wrap at 360 degrees',
     () {
       final shape = KeeperVoiceRayShape();
       final bands = List.filled(24, 0.16);
@@ -154,10 +154,11 @@ void main() {
                 xs[i] > xs[(i + xs.length - 1) % xs.length],
           )
           .length;
-      expect(peaks(initial), 5);
-      shape.update(0.18, bands, angle: math.pi / 5);
+      expect(KeeperVoiceRayShape.lobeCount, 6);
+      expect(peaks(initial), 6);
+      shape.update(0.18, bands, angle: math.pi / 6);
       final rotated = List<double>.of(shape.lengths);
-      expect(peaks(rotated), 5);
+      expect(peaks(rotated), 6);
       expect(rotated[0], lessThan(initial[0] - 0.10));
       shape.update(0.18, bands, angle: 2 * math.pi);
       for (var i = 0; i < initial.length; i++) {
