@@ -1,5 +1,6 @@
 package com.volkoweb.qdone
 
+import com.volkoweb.qdone.voice.VoiceInputHost
 import android.app.Activity
 import android.app.ActivityManager.TaskDescription
 import android.appwidget.AppWidgetManager
@@ -18,6 +19,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var voiceInput: VoiceInputHost? = null
     private var launcherIdentity: QDoneLauncherIcon? = null
     private val recents = RecentsIdentity<TaskDescription>(
         copy = { TaskDescription(it) },
@@ -77,6 +79,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        voiceInput?.onResume()
         val controller = launcherIdentity ?: return
         controller.restore { key ->
             if (!isFinishing && !isDestroyed) reflectChoice(key)
@@ -84,8 +87,27 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        voiceInput?.onPause()
         super.onPause()
         recents.refresh()
+    }
+
+    override fun onStop() {
+        voiceInput?.onStop()
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        if (code == VoiceInputHost.REQUEST_MIC) {
+            voiceInput?.onGrant(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
+        super.onRequestPermissionsResult(code, permissions, results)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        voiceInput?.dispose()
+        voiceInput = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private var pendingFileResult: MethodChannel.Result? = null
@@ -93,6 +115,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        voiceInput = VoiceInputHost(this, flutterEngine.dartExecutor.binaryMessenger)
         QDoneAbout.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         launcherIdentity = QDoneLauncherIcon.install(this, flutterEngine.dartExecutor.binaryMessenger, ::reflectChoice)
         configureWidgetHost(flutterEngine)

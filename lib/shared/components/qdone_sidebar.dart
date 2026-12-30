@@ -145,6 +145,7 @@ class _QDoneSidebarHostState extends State<QDoneSidebarHost>
     final noMotion = MediaQuery.disableAnimationsOf(context);
     return _DrawerScope(
       open: widget.enabled ? _open : null,
+      opened: _route != null,
       child: LayoutBuilder(
         builder: (context, bounds) {
           final insets = MediaQuery.viewPaddingOf(context);
@@ -350,16 +351,24 @@ class _OpenSwipe extends OneSequenceGestureRecognizer {
 }
 
 class _DrawerScope extends InheritedWidget {
-  const _DrawerScope({required this.open, required super.child});
+  const _DrawerScope({
+    required this.open,
+    required this.opened,
+    required super.child,
+  });
+  final bool opened;
   final VoidCallback? open;
   @override
   bool updateShouldNotify(_DrawerScope oldWidget) =>
-      (open == null) != (oldWidget.open == null);
+      (open == null) != (oldWidget.open == null) || opened != oldWidget.opened;
 }
 
 /// Inline slot in the page's own masthead. No extra row or status inset.
 class QDoneSidebarButton extends StatelessWidget {
   const QDoneSidebarButton({super.key});
+  static bool isOpened(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DrawerScope>()?.opened ??
+      false;
   static bool isVisible(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_DrawerScope>()?.open != null;
   @override

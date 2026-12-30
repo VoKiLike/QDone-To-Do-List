@@ -73,6 +73,13 @@ class SettingsController extends StateNotifier<AsyncValue<UserSettings>> {
     }
   }
 
+  Future<void> setAutoStartVoice(bool enabled) async {
+    final current = state.valueOrNull ?? await _currentSettings();
+    if (current.autoStartVoice != enabled) {
+      await update(current.copyWith(autoStartVoice: enabled));
+    }
+  }
+
   Future<void> setThemeMode(AppThemeMode mode) async {
     final current = state.valueOrNull ?? const UserSettings();
     await update(current.copyWith(themeMode: mode));

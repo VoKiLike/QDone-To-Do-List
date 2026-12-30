@@ -1,0 +1,8 @@
+QDone offline voice input includes TinyASR (runtime by dkaraush; model published by Telegram Messenger).
+Runtime: https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+Model: https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+TinyASR runtime and en-ru-uk INT4 model: Apache License, Version 2.0 (TinyASR-LICENSE.txt).
+Speech activity detection uses Silero VAD (Copyright (c) 2020-present Silero Team), MIT License (Silero-VAD-LICENSE.txt).
+Silero source and license: https://github.com/snakers4/silero-vad/blob/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/LICENSE
+Model authors report training primarily on YODAS v3 (ESPnet), CC BY 3.0; see upstream model card for dataset attribution.
+The upstream runtime source and compressed weight files are unmodified. QDone supplies its own separate platform integration.

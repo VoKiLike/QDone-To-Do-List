@@ -70,7 +70,14 @@ android {
     // Keeping it preserves explicit manifest component and Preview alias identities.
     namespace = "com.volkoweb.qdone"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/tinyasr/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    androidResources.noCompress += "gz"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -121,6 +128,7 @@ android {
     buildTypes {
         release {
             if (keeperLite) proguardFiles("keeper-rules.pro")
+            proguardFiles("voice-rules.pro")
             // The Preview key is never used for the production application ID.
             // Local debug builds may fall back to debug signing; the release
             // build script requires QDONE_RELEASE_* via qdoneProductionRelease.

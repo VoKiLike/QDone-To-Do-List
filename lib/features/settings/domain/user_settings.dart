@@ -69,6 +69,7 @@ class UserSettings {
     this.interfaceStyle = InterfaceStyle.modern,
     this.ambientBackgroundStyle = AmbientBackgroundStyle.grid,
     this.keeperMotionStyle = KeeperMotionStyle.qbix,
+    this.autoStartVoice = false,
     this.themeMode = AppThemeMode.dark,
     this.languageCode = 'ru',
     this.notificationsEnabled = true,
@@ -92,6 +93,7 @@ class UserSettings {
   final InterfaceStyle interfaceStyle;
   final AmbientBackgroundStyle ambientBackgroundStyle;
   final KeeperMotionStyle keeperMotionStyle;
+  final bool autoStartVoice;
   final DockStyle dockStyle;
   final StartupPage startupPage;
   final AppThemeMode themeMode;
@@ -126,6 +128,7 @@ class UserSettings {
     InterfaceStyle? interfaceStyle,
     AmbientBackgroundStyle? ambientBackgroundStyle,
     KeeperMotionStyle? keeperMotionStyle,
+    bool? autoStartVoice,
     String? languageCode,
     bool? notificationsEnabled,
     int? defaultReminderMinutes,
@@ -152,6 +155,7 @@ class UserSettings {
       ambientBackgroundStyle:
           ambientBackgroundStyle ?? this.ambientBackgroundStyle,
       keeperMotionStyle: keeperMotionStyle ?? this.keeperMotionStyle,
+      autoStartVoice: autoStartVoice ?? this.autoStartVoice,
       themeMode: themeMode ?? this.themeMode,
       languageCode: languageCode ?? this.languageCode,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -186,6 +190,7 @@ class UserSettings {
     'interfaceStyle': interfaceStyle.name,
     'ambientBackgroundStyle': ambientBackgroundStyle.name,
     'keeperMotionStyle': keeperMotionStyle.name,
+    'autoStartVoice': autoStartVoice,
     'themeMode': themeMode.name,
     'languageCode': languageCode,
     'notificationsEnabled': notificationsEnabled,
@@ -225,6 +230,7 @@ class UserSettings {
         json['keeperMotionStyle'],
         KeeperMotionStyle.qbix,
       ),
+      autoStartVoice: json['autoStartVoice'] == true,
       startupPage: _enumByName(
         StartupPage.values,
         json['startupPage'],

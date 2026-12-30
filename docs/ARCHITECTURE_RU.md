@@ -4,6 +4,8 @@ QDone работает без серверной базы или обязате�
 
 Текущий production-выпуск 1.0.5+68 использует постоянный Android applicationId `com.qbix.qdone` с прежним production-ключом; для старых установок 1.0.0–1.0.2 (`com.volkoweb.qdone`) предусмотрен [перенос JSON](ANDROID_QBIX_MIGRATION_RU.md). Namespace `com.volkoweb.qdone` остаётся внутренним именем Kotlin/Java-классов. Preview-ветка `preview/qdone-0.6` остаётся отдельной разработкой с пакетом `com.volkoweb.qdone.preview.v3`. Сборка и проверка релиза описаны в [BUILD_RELEASE_RU.md](BUILD_RELEASE_RU.md).
 
+Голосовой ввод на ветке разработки — независимый офлайн-источник текста перед KEEPER Lite. Поток Android PCM обрабатывается в TinyASR/Rust и передаёт во Flutter только текст и небольшой спектр; сохраняет задачу штатный редактор после подтверждения. [Контракт голосового ввода](VOICE_SPECTRUM_RU.md).
+
 ## Путь одного действия
 
 | Событие | Где искать код | Что происходит |

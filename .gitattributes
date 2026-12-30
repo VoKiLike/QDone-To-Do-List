@@ -1,1 +1,5 @@
 android/gradlew.bat text eol=crlf
+
+# Preserve exact upstream TinyASR / Silero bytes and model hashes on Windows.
+android/app/src/main/cpp/tinyasr/vendor/** -text
+android/app/src/main/assets/voice_asr/** -text

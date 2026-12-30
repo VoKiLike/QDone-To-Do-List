@@ -26,6 +26,9 @@ import 'package:qdone/features/assistant/domain/local_draft_engine.dart';
 import 'package:qdone/features/assistant/presentation/chat_surfaces.dart';
 import 'package:qdone/features/assistant/presentation/edit_chat_draft.dart';
 import 'package:uuid/uuid.dart';
+import 'package:flutter/services.dart';
+import 'package:qdone/features/assistant/data/voice_input.dart';
+import 'package:qdone/features/assistant/presentation/keeper_voice_spectrum.dart';
 
 /// Null means no weights or runtime, not a secretly hosted model.
 final keeperInstallationProvider =
@@ -47,6 +50,18 @@ final localChatModelProvider = Provider.autoDispose<LocalConversationModel?>(
         )
       : null,
 );
+final voiceInputProvider = Provider<VoiceInput>(
+  (_) => const AndroidVoiceInput(),
+);
+
+final voiceAvailabilityProvider = FutureProvider.autoDispose<bool>((ref) async {
+  try {
+    return await ref.watch(voiceInputProvider).availability();
+  } catch (_) {
+    return false;
+  }
+});
+
 final localChatStoreProvider = Provider<LocalChatStore>(
   (ref) => LocalChatStore(ref.watch(sharedPreferencesProvider)),
 );
@@ -118,6 +133,8 @@ class LocalAssistantPage extends ConsumerWidget {
           ? settings.defaultReminderMinutes
           : -1,
       motionStyle: settings.keeperMotionStyle,
+      voiceInput: ref.watch(voiceInputProvider),
+      autoStartVoice: settings.autoStartVoice,
     );
   }
 }
@@ -144,6 +161,9 @@ class AssistantWorkspace extends StatefulWidget {
     this.defaultReminderMinutes = 15,
     this.motionStyle = KeeperMotionStyle.qbix,
     this.clock = DateTime.now,
+    this.voiceInput = const AndroidVoiceInput(),
+    this.autoStartVoice = false,
+    this.voiceVisible = true,
   });
   final LocalConversationModel? model;
   final KeeperAvailability? availability;
@@ -185,6 +205,9 @@ class AssistantWorkspace extends StatefulWidget {
   final int defaultReminderMinutes;
   final KeeperMotionStyle motionStyle;
   final DateTime Function() clock;
+  final VoiceInput voiceInput;
+  final bool autoStartVoice;
+  final bool voiceVisible;
   @override
   State<AssistantWorkspace> createState() => _AssistantWorkspaceState();
 }
@@ -202,6 +225,282 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   bool _reviewing = false;
   bool _typed = false;
 
+  static int _nextVoiceSession = 0;
+  int? _voiceSession;
+  bool _voiceAvailable = false;
+  bool _voiceRouteVisible = true;
+  bool _voiceForeground = true;
+  bool _voiceFinal = false;
+  bool _voiceOverflow = false;
+  String? _voiceAutoThread;
+  int _visibilityRevision = 0;
+  String _voiceCommitted = '', _voicePartial = '';
+  TextEditingValue? _voiceOriginal;
+  KeeperVoicePanelPhase _voicePhase = KeeperVoicePanelPhase.starting;
+  final _voiceSpectrum = ValueNotifier(const KeeperVoiceSpectrumFrame());
+  final _voiceClock = Stopwatch();
+  Timer? _voiceTick;
+  Timer? _voiceWatchdog;
+  StreamSubscription<VoiceInputEvent>? _voiceEvents;
+  bool get _voiceActive => _voiceSession != null;
+  bool get _voiceVisible =>
+      widget.voiceVisible && _voiceRouteVisible && _voiceForeground;
+
+  Future<void> _prepareVoice() async {
+    final input = widget.voiceInput;
+    try {
+      final available = await input.availability();
+      if (!mounted ||
+          !identical(widget.voiceInput, input) ||
+          !available ||
+          _voiceEvents != null) {
+        return;
+      }
+      _voiceEvents = input.events.listen(
+        _onVoiceEvent,
+        onError: (Object _) {
+          final id = _voiceSession;
+          if (id != null) _voiceFailed(id, 'Голосовой ввод недоступен.');
+        },
+      );
+      setState(() => _voiceAvailable = true);
+      _tryAutoVoice();
+    } catch (_) {
+      // Text entry remains available on unsupported platforms.
+    }
+  }
+
+  void _tryAutoVoice() {
+    final request = _voiceAutoThread;
+    if (request == null || !_voiceVisible || !_voiceAvailable) return;
+    _voiceAutoThread = null;
+    if (!widget.autoStartVoice ||
+        request != _thread.id ||
+        _text.text.isNotEmpty ||
+        _voiceActive ||
+        _pending != null ||
+        _reviewing) {
+      return;
+    }
+    unawaited(_autoVoice(request, _visibilityRevision));
+  }
+
+  Future<void> _autoVoice(String thread, int revision) async {
+    try {
+      if (!await widget.voiceInput.hasPermission()) return;
+      if (!mounted ||
+          revision != _visibilityRevision ||
+          _thread.id != thread ||
+          !_voiceVisible ||
+          _text.text.isNotEmpty ||
+          !widget.autoStartVoice ||
+          _voiceActive ||
+          _pending != null ||
+          _reviewing) {
+        return;
+      }
+      await _startVoice(requestPermission: false);
+    } catch (_) {
+      /* explicit mic remains available */
+    }
+  }
+
+  Future<void> _startVoice({bool requestPermission = true}) async {
+    if (!_voiceAvailable ||
+        !_voiceVisible ||
+        _voiceActive ||
+        _pending != null ||
+        _reviewing) {
+      return;
+    }
+    final id = ++_nextVoiceSession;
+    final original = _text.value.copyWith(composing: TextRange.empty);
+    _focus.unfocus();
+    setState(() {
+      _voiceSession = id;
+      _voiceOriginal = original;
+      _voiceCommitted = _voicePartial = '';
+      _voiceFinal = false;
+      _voiceOverflow = false;
+      _voicePhase = KeeperVoicePanelPhase.starting;
+      _problem = null;
+    });
+    _voiceSpectrum.value = const KeeperVoiceSpectrumFrame();
+    _voiceClock.reset();
+    _watchVoice(id, const Duration(seconds: 45));
+    try {
+      await widget.voiceInput.start(id, requestPermission: requestPermission);
+    } on PlatformException catch (error) {
+      _voiceFailed(id, _voiceError(error.code));
+    } catch (_) {
+      _voiceFailed(id, 'Не удалось начать голосовой ввод.');
+    }
+  }
+
+  String _voiceError(String code) => switch (code) {
+    'permission_denied' || 'permission_permanently_denied' =>
+      'Нет доступа к микрофону. Разрешите его в настройках Android или продолжите ввод с клавиатуры.',
+    'busy' => 'Предыдущая запись ещё завершается. Попробуйте чуть позже.',
+    'unavailable' || 'model_unavailable' =>
+      'Голосовой ввод недоступен. Продолжите ввод с клавиатуры.',
+    'decoder_overload' =>
+      'Не удалось обработать речь вовремя. Попробуйте ещё раз или продолжите ввод с клавиатуры.',
+    _ =>
+      'Не удалось распознать речь. Попробуйте снова или продолжите ввод с клавиатуры.',
+  };
+
+  void _watchVoice(int id, Duration duration) {
+    _voiceWatchdog?.cancel();
+    _voiceWatchdog = Timer(
+      duration,
+      () => _voiceFailed(id, 'Голосовой ввод не ответил. Попробуйте снова.'),
+    );
+  }
+
+  void _onVoiceEvent(VoiceInputEvent event) {
+    if (!mounted || event.id != _voiceSession) return;
+    if (!_voiceVisible) {
+      _cancelVoice();
+      return;
+    }
+    switch (event.type) {
+      case 'audio':
+        if (_voicePhase == KeeperVoicePanelPhase.recording) {
+          _voiceSpectrum.value = KeeperVoiceSpectrumFrame(
+            level: event.level,
+            bands: event.bands,
+            waveform: event.wave,
+          );
+        }
+      case 'text':
+        if (_voiceFinal) return;
+        final original = _voiceOriginal;
+        if (original == null) return;
+        setState(() {
+          _voiceCommitted = event.committed;
+          _voicePartial = event.partial;
+          _voiceFinal = event.isFinal;
+          _voiceOverflow = false;
+          final spoken = [
+            _voiceCommitted.trim(),
+            _voicePartial.trim(),
+          ].where((v) => v.isNotEmpty).join(' ');
+          _text.value = _insertVoice(original, spoken);
+          _typed = _text.text.trim().isNotEmpty;
+        });
+      case 'state':
+        switch (event.state) {
+          case 'recording':
+            // Duplicate or out-of-order state events cannot re-open a finishing session.
+            if (_voicePhase != KeeperVoicePanelPhase.starting) return;
+            _voiceWatchdog?.cancel();
+            _voiceClock.start();
+            _voiceTick = Timer.periodic(const Duration(seconds: 1), (_) {
+              if (mounted && _voiceSession == event.id) setState(() {});
+            });
+            setState(() => _voicePhase = KeeperVoicePanelPhase.recording);
+          case 'finalizing':
+            _voiceClock.stop();
+            _voiceTick?.cancel();
+            setState(() => _voicePhase = KeeperVoicePanelPhase.finalizing);
+            _watchVoice(event.id, const Duration(seconds: 30));
+          case 'idle':
+            _endVoice(restore: !_voiceFinal);
+        }
+      case 'error':
+        _voiceFailed(event.id, _voiceError(event.code));
+    }
+  }
+
+  TextEditingValue _insertVoice(TextEditingValue original, String spoken) {
+    if (spoken.isEmpty) return original;
+    final selection = original.selection;
+    final start = selection.isValid && selection.end <= original.text.length
+        ? selection.start
+        : original.text.length;
+    final end = selection.isValid && selection.end <= original.text.length
+        ? selection.end
+        : original.text.length;
+    final prefix = original.text.substring(0, start);
+    final suffix = original.text.substring(end);
+    final room = TaskSuggestion.maxInputLength - prefix.length - suffix.length;
+    _voiceOverflow = false;
+    if (room <= 0) {
+      _voiceOverflow = true;
+      return original;
+    }
+    final withSpacing =
+        '${prefix.isNotEmpty && !RegExp(r'\s$').hasMatch(prefix) ? ' ' : ''}$spoken${suffix.isNotEmpty && !RegExp(r'^\s').hasMatch(suffix) ? ' ' : ''}';
+    final buffer = StringBuffer();
+    for (final grapheme in withSpacing.characters) {
+      if (buffer.length + grapheme.length > room) break;
+      buffer.write(grapheme);
+    }
+    final inserted = buffer.toString();
+    _voiceOverflow = inserted.length < withSpacing.length;
+    return TextEditingValue(
+      text: prefix + inserted + suffix,
+      selection: TextSelection.collapsed(
+        offset: prefix.length + inserted.length,
+      ),
+    );
+  }
+
+  Future<void> _finishVoice() async {
+    final id = _voiceSession;
+    if (id == null || _voicePhase != KeeperVoicePanelPhase.recording) return;
+    _voiceClock.stop();
+    _voiceTick?.cancel();
+    setState(() => _voicePhase = KeeperVoicePanelPhase.finalizing);
+    _watchVoice(id, const Duration(seconds: 30));
+    try {
+      await widget.voiceInput.stop(id);
+    } catch (_) {
+      _voiceFailed(id, 'Не удалось завершить голосовой ввод.');
+    }
+  }
+
+  void _endVoice({required bool restore, String? problem}) {
+    final original = _voiceOriginal;
+    _voiceTick?.cancel();
+    _voiceWatchdog?.cancel();
+    _voiceClock.stop();
+    setState(() {
+      _voiceSession = null;
+      _voiceOriginal = null;
+      _voiceCommitted = _voicePartial = '';
+      if (restore && original != null) _text.value = original;
+      _typed = _text.text.trim().isNotEmpty;
+      if (problem != null) {
+        _problem = problem;
+      } else if (!restore && _voiceOverflow) {
+        _problem =
+            'Достигнут предел сообщения. Часть диктовки не поместилась в поле ввода.';
+      }
+    });
+    _voiceSpectrum.value = const KeeperVoiceSpectrumFrame();
+  }
+
+  Future<void> _nativeVoiceCancel(VoiceInput input, int id) async {
+    try {
+      await input.cancel(id);
+    } catch (_) {
+      /* stale session ignored */
+    }
+  }
+
+  void _cancelVoice({String? problem}) {
+    final id = _voiceSession;
+    if (id == null) return;
+    _endVoice(restore: true, problem: problem);
+    unawaited(_nativeVoiceCancel(widget.voiceInput, id));
+  }
+
+  void _voiceFailed(int id, String problem) {
+    if (!mounted || id != _voiceSession) return;
+    _cancelVoice(problem: problem);
+  }
+
   // In-memory capability bound to one conversation/turn. Never deserialize
   // a stale saved-row approval from the transcript.
   KeeperSavedResponse? _savedResponse;
@@ -218,6 +517,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_prepareVoice());
     try {
       _thread = _store.load(_store.active) ?? ChatThread.empty();
     } on FormatException catch (e) {
@@ -231,6 +531,52 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   void didUpdateWidget(AssistantWorkspace old) {
     super.didUpdateWidget(old);
     if (old.newChatRequest != widget.newChatRequest) _consume();
+    if (!identical(old.voiceInput, widget.voiceInput)) {
+      _visibilityRevision++;
+      _voiceAutoThread = null;
+      final id = _voiceSession;
+      if (id != null) {
+        _endVoice(restore: true);
+        unawaited(_nativeVoiceCancel(old.voiceInput, id));
+      }
+      _voiceAvailable = false;
+      final subscription = _voiceEvents;
+      _voiceEvents = null;
+      unawaited(_replaceVoiceSubscription(subscription));
+    }
+    if (!widget.voiceVisible) {
+      _visibilityRevision++;
+      _voiceAutoThread = null;
+      _cancelVoice();
+    }
+    if (!widget.autoStartVoice) _voiceAutoThread = null;
+  }
+
+  Future<void> _replaceVoiceSubscription(
+    StreamSubscription<VoiceInputEvent>? old,
+  ) async {
+    await old?.cancel();
+    if (mounted) await _prepareVoice();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // IndexedStack retains the widget when the chat destination is offstage.
+    final activePage =
+        TickerMode.of(context) && ModalRoute.isCurrentOf(context) != false;
+    final sidebarOpened = QDoneSidebarButton.isOpened(context);
+    final wasVisible = _voiceRouteVisible;
+    _voiceRouteVisible = activePage && !sidebarOpened;
+    if (!_voiceRouteVisible) {
+      if (wasVisible) _visibilityRevision++;
+      if (!activePage) _voiceAutoThread = null;
+      _cancelVoice();
+    } else if (_voiceAutoThread != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tryAutoVoice();
+      });
+    }
   }
 
   void _consume() {
@@ -250,6 +596,16 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    final voiceId = _voiceSession;
+    _voiceSession = null;
+    if (voiceId != null) {
+      unawaited(_nativeVoiceCancel(widget.voiceInput, voiceId));
+    }
+    _voiceTick?.cancel();
+    _voiceWatchdog?.cancel();
+    _voiceClock.stop();
+    unawaited(_voiceEvents?.cancel());
+    _voiceSpectrum.dispose();
     _stop?.cancel();
     _text.dispose();
     _scroll.dispose();
@@ -272,6 +628,16 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _voiceForeground =
+        state == AppLifecycleState.resumed ||
+        (state == AppLifecycleState.inactive &&
+            _voicePhase == KeeperVoicePanelPhase.starting &&
+            _voiceActive);
+    if (!_voiceForeground) {
+      _visibilityRevision++;
+      _voiceAutoThread = null;
+      _cancelVoice();
+    }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       // Cancel pending local lookup as well as native inference. Never let a
@@ -286,6 +652,8 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   }
 
   void _switch(ChatThread thread) {
+    _voiceAutoThread = null;
+    _cancelVoice();
     _cancel();
     _text.clear();
     _focus.unfocus();
@@ -302,6 +670,12 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   void _newChat() {
     if (_reviewing) return;
     _switch(ChatThread.empty());
+    if (widget.autoStartVoice) {
+      _voiceAutoThread = _thread.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tryAutoVoice();
+      });
+    }
   }
 
   void _scrollToLatest() {
@@ -311,6 +685,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   }
 
   void _useText(String text) {
+    if (_voiceActive) return;
+    _visibilityRevision++;
+    _voiceAutoThread = null;
     _text.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -332,7 +709,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   }
 
   Future<void> _send() async {
-    if (_pending != null || _reviewing) return;
+    if (_pending != null || _reviewing || _voiceActive) return;
+    _visibilityRevision++;
+    _voiceAutoThread = null;
     final input = _text.text.trim();
     if (input.isEmpty) return;
     if (_thread.turns.length >= LocalChatStore.maxTurns) {
@@ -753,6 +1132,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     if (review == null ||
         apply == null ||
         _reviewing ||
+        _voiceActive ||
         _pending != null ||
         _savedTurnId != turn.id ||
         !identical(_savedResponse, response) ||
@@ -803,7 +1183,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
     final response = _savedResponse;
     if (response == null || _savedTurnId != turn.id) return null;
     final chosen = _selectedSavedTask;
-    final enabled = !_reviewing && _pending == null;
+    final enabled = !_reviewing && !_voiceActive && _pending == null;
     return KeeperSavedActionCard(
       response: response,
       selected: chosen,
@@ -848,6 +1228,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
   Future<void> _changeDraft(ChatTurn turn, {required bool edit}) async {
     if (turn.saved ||
         _reviewing ||
+        _voiceActive ||
         turn.draft == null ||
         _pending != null ||
         (turn.draft!.keeper != null &&
@@ -915,6 +1296,7 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
         turn.saved ||
         turn.discarded ||
         _reviewing ||
+        _voiceActive ||
         _pending != null ||
         !_thread.isCurrent(turn)) {
       return;
@@ -963,6 +1345,9 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
 
   Future<void> _history() async {
     if (_reviewing) return;
+    _visibilityRevision++;
+    _voiceAutoThread = null;
+    _cancelVoice();
     _focus.unfocus();
     final items = _store.summaries;
     final action = await showKeeperSheet<({String id, bool delete})>(
@@ -1063,7 +1448,13 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                       if (compact)
                         IconButton(
                           key: const ValueKey('assistant-model-settings'),
-                          onPressed: widget.onOpenSettings,
+                          onPressed: widget.onOpenSettings == null
+                              ? null
+                              : () {
+                                  _voiceAutoThread = null;
+                                  _cancelVoice();
+                                  widget.onOpenSettings!();
+                                },
                           tooltip: 'Помощник и данные',
                           icon: const Icon(Icons.memory_rounded),
                         ),
@@ -1089,7 +1480,13 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                       padding: const EdgeInsets.only(left: 9),
                       child: TextButton.icon(
                         key: const ValueKey('assistant-model-settings'),
-                        onPressed: widget.onOpenSettings,
+                        onPressed: widget.onOpenSettings == null
+                            ? null
+                            : () {
+                                _voiceAutoThread = null;
+                                _cancelVoice();
+                                widget.onOpenSettings!();
+                              },
                         icon: Icon(
                           Icons.memory_rounded,
                           size: 17,
@@ -1109,87 +1506,95 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
             ),
             body: (context, top) => Column(
               children: [
-                Expanded(
-                  child: _thread.turns.isEmpty
-                      ? ChatWelcome(
-                          topInset: top,
-                          onSample: _useText,
-                          hasModel: widget.model != null,
-                        )
-                      : ListView.builder(
-                          key: ValueKey(_thread.id),
-                          controller: _scroll,
-                          reverse: true,
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: EdgeInsets.fromLTRB(16, top + 10, 16, 4),
-                          itemCount: _thread.turns.length,
-                          itemBuilder: (context, index) {
-                            final turn =
-                                _thread.turns[_thread.turns.length - 1 - index];
-                            final enabled =
-                                !_reviewing &&
-                                !generating &&
-                                (turn.draft?.keeper == null ||
-                                    _thread.isCurrent(turn));
-                            return ChatTurnTile(
-                              key: ValueKey(turn.id),
-                              turn: turn,
-                              savedActionCard: _savedCard(turn),
-                              motionStyle: widget.motionStyle,
-                              defaultReminderMinutes:
-                                  widget.defaultReminderMinutes,
-                              now: widget.clock(),
-                              latest: index == 0,
-                              current: _thread.isCurrent(turn),
-                              batchCoincidences: _batchCoincidences(turn),
-                              onDiscard:
-                                  turn.draft?.keeper == null ||
-                                      !enabled ||
-                                      turn.saved
-                                  ? null
-                                  : () {
-                                      if (!_thread.isCurrent(turn) ||
-                                          _reviewing ||
-                                          _pending != null) {
-                                        return;
-                                      }
-                                      setState(
-                                        () => _thread = _thread.replace(
-                                          turn.update(
-                                            kind: ChatTurnKind.reply,
-                                            discarded: true,
+                if (!_voiceActive || _thread.turns.isNotEmpty)
+                  Expanded(
+                    child: _thread.turns.isEmpty
+                        ? ChatWelcome(
+                            topInset: top,
+                            onSample: _useText,
+                            hasModel: widget.model != null,
+                          )
+                        : ListView.builder(
+                            key: ValueKey(_thread.id),
+                            controller: _scroll,
+                            reverse: true,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: EdgeInsets.fromLTRB(16, top + 10, 16, 4),
+                            itemCount: _thread.turns.length,
+                            itemBuilder: (context, index) {
+                              final turn = _thread
+                                  .turns[_thread.turns.length - 1 - index];
+                              final enabled =
+                                  !_reviewing &&
+                                  !generating &&
+                                  !_voiceActive &&
+                                  (turn.draft?.keeper == null ||
+                                      _thread.isCurrent(turn));
+                              return ChatTurnTile(
+                                key: ValueKey(turn.id),
+                                turn: turn,
+                                savedActionCard: _savedCard(turn),
+                                motionStyle: widget.motionStyle,
+                                defaultReminderMinutes:
+                                    widget.defaultReminderMinutes,
+                                now: widget.clock(),
+                                latest: index == 0,
+                                current: _thread.isCurrent(turn),
+                                batchCoincidences: _batchCoincidences(turn),
+                                onDiscard:
+                                    turn.draft?.keeper == null ||
+                                        !enabled ||
+                                        turn.saved
+                                    ? null
+                                    : () {
+                                        if (!_thread.isCurrent(turn) ||
+                                            _reviewing ||
+                                            _voiceActive ||
+                                            _pending != null) {
+                                          return;
+                                        }
+                                        setState(
+                                          () => _thread = _thread.replace(
+                                            turn.update(
+                                              kind: ChatTurnKind.reply,
+                                              discarded: true,
+                                            ),
                                           ),
-                                        ),
-                                      );
-                                      unawaited(_record(_store.save(_thread)));
-                                    },
-                              onResume:
-                                  enabled && turn.draft?.keeper?.paused == true
-                                  ? () => _resumeDraft(turn)
-                                  : null,
-                              onEdit:
-                                  !enabled || turn.draft?.keeper?.paused == true
-                                  ? null
-                                  : () => _changeDraft(turn, edit: true),
-                              onReview:
-                                  !enabled || turn.draft?.keeper?.paused == true
-                                  ? null
-                                  : () => _changeDraft(turn, edit: false),
-                              onRestore: !enabled || _typed
-                                  ? null
-                                  : () => _useText(
-                                      turn.batchIndex != null &&
-                                              turn.kind == ChatTurnKind.failed
-                                          ? KeeperBatch.inferenceText(
-                                              turn.input,
-                                            )
-                                          : turn.input,
-                                    ),
-                            );
-                          },
-                        ),
-                ),
+                                        );
+                                        unawaited(
+                                          _record(_store.save(_thread)),
+                                        );
+                                      },
+                                onResume:
+                                    enabled &&
+                                        turn.draft?.keeper?.paused == true
+                                    ? () => _resumeDraft(turn)
+                                    : null,
+                                onEdit:
+                                    !enabled ||
+                                        turn.draft?.keeper?.paused == true
+                                    ? null
+                                    : () => _changeDraft(turn, edit: true),
+                                onReview:
+                                    !enabled ||
+                                        turn.draft?.keeper?.paused == true
+                                    ? null
+                                    : () => _changeDraft(turn, edit: false),
+                                onRestore: !enabled || _typed
+                                    ? null
+                                    : () => _useText(
+                                        turn.batchIndex != null &&
+                                                turn.kind == ChatTurnKind.failed
+                                            ? KeeperBatch.inferenceText(
+                                                turn.input,
+                                              )
+                                            : turn.input,
+                                      ),
+                              );
+                            },
+                          ),
+                  ),
                 if (_problem != null)
                   Material(
                     color: t.mutedSurface,
@@ -1206,62 +1611,122 @@ class _AssistantWorkspaceState extends State<AssistantWorkspace>
                       ),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                  child: Material(
-                    color: t.elevatedSurface,
-                    shape: QDoneShape.of(
-                      context,
-                      radius: 25,
-                      cut: 24,
-                      side: BorderSide(color: t.line),
+                if (_voiceActive)
+                  Flexible(
+                    flex: 2,
+                    child: Align(
+                      alignment: _thread.turns.isEmpty
+                          ? Alignment.center
+                          : Alignment.bottomCenter,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                        child: KeeperVoiceSpectrumPanel(
+                          spectrum: _voiceSpectrum,
+                          transcript: _voiceCommitted,
+                          partial: _voicePartial,
+                          phase: _voicePhase,
+                          onFinish: _finishVoice,
+                          onCancel: _cancelVoice,
+                          elapsed: _voiceClock.elapsed,
+                        ),
+                      ),
                     ),
+                  ),
+                Offstage(
+                  offstage: _voiceActive,
+                  child: ExcludeFocus(
+                    excluding: _voiceActive,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: QDoneMastheadScrollExclusion(
-                              child: TextField(
-                                key: const ValueKey('assistant-note'),
-                                controller: _text,
-                                focusNode: _focus,
-                                readOnly: generating,
-                                minLines: 1,
-                                maxLines: compact ? 1 : 3,
-                                maxLength: TaskSuggestion.maxInputLength,
-                                keyboardType: TextInputType.multiline,
-                                textInputAction: TextInputAction.newline,
-                                style: type.bodyMedium,
-                                onChanged: (s) {
-                                  final typed = s.trim().isNotEmpty;
-                                  if (typed != _typed) {
-                                    setState(() => _typed = typed);
-                                  }
-                                },
-                                decoration: const InputDecoration(
-                                  hintText: 'Запишите задачу…',
-                                  counterText: '',
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  filled: false,
-                                  contentPadding: EdgeInsets.symmetric(
-                                    vertical: 11,
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                      child: Material(
+                        color: t.elevatedSurface,
+                        shape: QDoneShape.of(
+                          context,
+                          radius: 25,
+                          cut: 24,
+                          side: BorderSide(color: t.line),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: QDoneMastheadScrollExclusion(
+                                  child: TextField(
+                                    key: const ValueKey('assistant-note'),
+                                    controller: _text,
+                                    focusNode: _focus,
+                                    readOnly: generating || _voiceActive,
+                                    minLines: 1,
+                                    maxLines: compact ? 1 : 3,
+                                    maxLength: TaskSuggestion.maxInputLength,
+                                    keyboardType: TextInputType.multiline,
+                                    textInputAction: TextInputAction.newline,
+                                    style: type.bodyMedium,
+                                    onChanged: (s) {
+                                      _visibilityRevision++;
+                                      _voiceAutoThread = null;
+                                      final typed = s.trim().isNotEmpty;
+                                      if (typed != _typed) {
+                                        setState(() => _typed = typed);
+                                      }
+                                    },
+                                    decoration: const InputDecoration(
+                                      hintText: 'Запишите задачу…',
+                                      counterText: '',
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      filled: false,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        vertical: 11,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                              if (_voiceAvailable)
+                                SizedBox.square(
+                                  dimension: 48,
+                                  child: IconButton(
+                                    key: const ValueKey('assistant-mic'),
+                                    tooltip: _voiceActive
+                                        ? 'Завершить запись'
+                                        : 'Голосовой ввод',
+                                    color: _voiceActive
+                                        ? AppColors.primaryFor(context)
+                                        : t.foreground,
+                                    onPressed: _voiceActive
+                                        ? (_voicePhase ==
+                                                  KeeperVoicePanelPhase
+                                                      .recording
+                                              ? _finishVoice
+                                              : null)
+                                        : (_reviewing ||
+                                                  generating ||
+                                                  !_voiceVisible
+                                              ? null
+                                              : () => _startVoice()),
+                                    icon: Icon(
+                                      _voiceActive
+                                          ? Icons.stop_circle_outlined
+                                          : Icons.mic_none_rounded,
+                                    ),
+                                  ),
+                                ),
+                              ChatSendArrow(
+                                key: const ValueKey('assistant-send'),
+                                stopping: generating,
+                                onPressed: generating
+                                    ? _cancel
+                                    : (_typed && !_reviewing && !_voiceActive
+                                          ? _send
+                                          : null),
+                              ),
+                            ],
                           ),
-                          ChatSendArrow(
-                            key: const ValueKey('assistant-send'),
-                            stopping: generating,
-                            onPressed: generating
-                                ? _cancel
-                                : (_typed && !_reviewing ? _send : null),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),

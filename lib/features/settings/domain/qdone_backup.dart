@@ -19,7 +19,9 @@ class QDoneBackup {
       // Do not let an older client silently drop checklists on import/export.
       'schemaVersion': schemaVersion,
       'exportedAt': DateTime.now().toIso8601String(),
-      'settings': settings.toJson()..remove('startupCompositions'),
+      'settings': settings.toJson()
+        ..remove('startupCompositions')
+        ..remove('autoStartVoice'),
       'tasks': tasks.map((task) => task.toJson()).toList(),
       if (completions.isNotEmpty)
         'completions': completions.map((c) => c.toJson()).toList(),
@@ -176,6 +178,7 @@ class QDoneBackupPayload {
             'selectedStartupBackgroundPath',
             'startupUseCustomBackground',
             'startupCompositions',
+            'autoStartVoice',
           }.contains(k)) {
         merged[k] = incoming[k];
       }

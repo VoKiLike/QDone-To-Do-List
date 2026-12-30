@@ -13,6 +13,8 @@ import 'package:qdone/features/assistant/presentation/assistant_personalization.
 import 'package:qdone/features/assistant/presentation/keeper_thinking.dart';
 import 'package:qdone/features/assistant/presentation/local_assistant_page.dart';
 
+import 'package:qdone/features/settings/presentation/controllers/settings_controller.dart';
+
 /// Separate destination reachable from both menu layouts and the chat.
 class KeeperSettingsPage extends ConsumerStatefulWidget {
   const KeeperSettingsPage({super.key});
@@ -93,6 +95,9 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final preferences = ref.watch(settingsControllerProvider).valueOrNull;
+    final voiceAvailable =
+        ref.watch(voiceAvailabilityProvider).valueOrNull == true;
     final installation = ref.watch(keeperInstallationProvider).valueOrNull;
     final status = installation?.availability;
     final canInstall =
@@ -252,6 +257,26 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
                     },
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            GlassPanel(
+              child: SwitchListTile.adaptive(
+                key: const ValueKey('assistant-auto-start-voice'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.mic_none_rounded),
+                title: const Text('Начинать новый чат голосом'),
+                subtitle: Text(
+                  voiceAvailable
+                      ? 'После открытия нового чата, если доступ к микрофону уже разрешён. Запись не отправляется автоматически.'
+                      : 'Голосовой ввод недоступен на этом устройстве.',
+                ),
+                value: preferences?.autoStartVoice ?? false,
+                onChanged: preferences == null || !voiceAvailable
+                    ? null
+                    : (enabled) => ref
+                          .read(settingsControllerProvider.notifier)
+                          .setAutoStartVoice(enabled),
               ),
             ),
             const SizedBox(height: 12),
