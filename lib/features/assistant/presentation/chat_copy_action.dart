@@ -4,10 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 
-/// Copies the user's wording, not the normalized assistant draft.
+/// Copies explicitly selected text, never sends or saves it.
 class ChatCopyAction extends StatefulWidget {
-  const ChatCopyAction({super.key, required this.text});
+  const ChatCopyAction({
+    super.key,
+    required this.text,
+    this.tooltip = 'Скопировать сообщение',
+    this.failureMessage = 'Не удалось скопировать сообщение',
+  });
   final String text;
+  final String tooltip;
+  final String failureMessage;
 
   @override
   State<ChatCopyAction> createState() => _ChatCopyActionState();
@@ -18,22 +25,32 @@ class _ChatCopyActionState extends State<ChatCopyAction> {
   bool _copied = false;
 
   Future<void> _copy() async {
+    final snapshot = widget.text;
     try {
-      await Clipboard.setData(ClipboardData(text: widget.text));
+      await Clipboard.setData(ClipboardData(text: snapshot));
     } on PlatformException {
       if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('Не удалось скопировать сообщение')),
-        );
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(SnackBar(content: Text(widget.failureMessage)));
       }
       return;
     }
-    if (!mounted) return;
+    if (!mounted || snapshot != widget.text) return;
     _reset?.cancel();
     setState(() => _copied = true);
     _reset = Timer(const Duration(milliseconds: 1250), () {
       if (mounted) setState(() => _copied = false);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatCopyAction oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      _reset?.cancel();
+      _copied = false;
+    }
   }
 
   @override
@@ -48,7 +65,7 @@ class _ChatCopyActionState extends State<ChatCopyAction> {
     return Semantics(
       liveRegion: _copied,
       child: IconButton(
-        tooltip: _copied ? 'Скопировано' : 'Скопировать сообщение',
+        tooltip: _copied ? 'Скопировано' : widget.tooltip,
         // Keep the glyph quiet without shrinking the tap target.
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         padding: EdgeInsets.zero,

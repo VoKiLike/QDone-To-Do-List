@@ -151,6 +151,38 @@ void main() {
     },
   );
 
+  test('multiple spectral clusters open independent soft petals', () {
+    final shape = KeeperVoiceRayShape();
+    List<double> at({required double low, required double high}) =>
+        List<double>.generate(
+          24,
+          (i) =>
+              0.007 +
+              low * math.exp(-math.pow((i - 3) / 1.5, 2)) +
+              high * math.exp(-math.pow((i - 19) / 1.5, 2)),
+        );
+    shape.update(0.18, at(low: 0.34, high: 0));
+    final lower = List<double>.of(shape.lengths);
+    final lowPetal = lower.indexOf(lower.reduce(math.max));
+    shape.update(0.18, at(low: 0, high: 0.34));
+    final upper = List<double>.of(shape.lengths);
+    final highPetal = upper.indexOf(upper.reduce(math.max));
+
+    final combinedInput = at(low: 0.34, high: 0.34);
+    shape.update(0.18, combinedInput);
+    final combined = List<double>.of(shape.lengths);
+    expect(combined[lowPetal], greaterThan(upper[lowPetal] + 0.05));
+    expect(combined[highPetal], greaterThan(lower[highPetal] + 0.05));
+    for (var i = 0; i < combined.length; i++) {
+      final next = (i + 1) % combined.length;
+      // Smooth shoulders and the seam at 360 degrees, even with separate
+      // strong frequency groups lively enough to open several petals.
+      expect((combined[i] - combined[next]).abs(), lessThan(0.06));
+    }
+    shape.update(0.18, combinedInput);
+    expect(shape.lengths, orderedEquals(combined));
+  });
+
   testWidgets('only recording enables finish, and cancel remains available', (
     tester,
   ) async {

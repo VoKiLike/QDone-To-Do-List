@@ -73,20 +73,30 @@ class FixtureVoice extends VoiceInput {
     ),
   });
   // Deterministic isolated frequency peak for independent paint tests, not an actual microphone signal.
-  void spectralPeak(double level, double center, {double phase = 0}) =>
-      event('audio', {
-        'level': level,
-        'bands': List.generate(
-          24,
-          (i) =>
-              level *
-              (.025 + .975 * math.exp(-math.pow((i - center) / 2.0, 2))),
-        ),
-        'wave': List.generate(
-          48,
-          (i) => level * math.sin(i * .68 + phase) * math.sin(i * .19 - phase),
-        ),
-      });
+  void spectralPeak(
+    double level,
+    double center, {
+    double phase = 0,
+    double? harmonic,
+  }) => event('audio', {
+    'level': level,
+    'bands': List.generate(
+      24,
+      (i) =>
+          level *
+          (.025 +
+                  .975 * math.exp(-math.pow((i - center) / 2.0, 2)) +
+                  (harmonic == null
+                      ? 0.0
+                      : .46 * math.exp(-math.pow((i - harmonic) / 2.8, 2))))
+              .clamp(0.0, 1.0)
+              .toDouble(),
+    ),
+    'wave': List.generate(
+      48,
+      (i) => level * math.sin(i * .68 + phase) * math.sin(i * .19 - phase),
+    ),
+  });
 }
 
 Finder noted(String id) => find.byKey(ValueKey(id));

@@ -164,6 +164,21 @@ void main() {
         final repo = LocalTaskRepository(db, TaskLocalDataSource(prefs));
         await t.runAsync(repo.initialize);
         final asr = FixtureVoice(), predictor = _KnownPrediction();
+        final copied = <String>[];
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
         final container = ProviderContainer(
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
@@ -252,6 +267,20 @@ void main() {
                 ? '03-recording-indigo'
                 : '07-recording-${palette.name}-${scale}x${viewport.width < 350 ? '-narrow' : ''}',
           );
+          // Copy is a genuine system clipboard request, never a submission.
+          expect(noted('keeper-voice-copy'), findsOneWidget);
+          final copyTarget = t.getRect(noted('keeper-voice-copy'));
+          expect(copyTarget.bottom, lessThanOrEqualTo(dock.top + 1));
+          expect(copyTarget.width, greaterThanOrEqualTo(44));
+          expect(copyTarget.height, greaterThanOrEqualTo(44));
+          expect(copied, isEmpty);
+          await press(t, 'keeper-voice-copy');
+          expect(copied, ['Подготовить план занятия завтра в десять']);
+          expect(asr.stops, isEmpty);
+          expect(asr.cancels, isEmpty);
+          expect(predictor.entered.isCompleted, isFalse);
+          expect(await repo.readAll(), isEmpty);
+          if (full) await snap(t, key, '16-copied-transcript');
           // Transcript grows upward and can scroll, never pushes visible actions under glass.
           final long =
               'Подготовить подробный план занятия, собрать материалы, проверить сценарии и расписать задания ученикам. Потом сверить встречи, отправить список задач и согласовать время на следующую неделю.';
@@ -387,6 +416,7 @@ void main() {
                 pause ? 0.0 : syllable,
                 11.5 + 10 * math.sin(i * .12),
                 phase: 1.6 + i * .27,
+                harmonic: 10 + 9 * math.cos(i * .087),
               );
               await t.pump(const Duration(milliseconds: 42));
               if (i >= start) {

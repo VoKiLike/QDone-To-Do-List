@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:qdone/core/theme/app_colors.dart';
 import 'package:qdone/core/theme/qdone_theme_tokens.dart';
+import 'package:qdone/features/assistant/presentation/chat_copy_action.dart';
 
 /// Low-rate, normalized visual telemetry from the same microphone used by
 /// recognition. No audio capture, recognition, or task writes in this layer.
@@ -68,6 +69,10 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
     final fontScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final confirmed = transcript.trim();
     final evolving = partial.trim();
+    final visibleTranscript = [
+      confirmed,
+      evolving,
+    ].where((text) => text.isNotEmpty).join(' ');
     return LayoutBuilder(
       builder: (context, bounds) {
         final width = bounds.maxWidth.isFinite ? bounds.maxWidth : 340.0;
@@ -77,7 +82,7 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
             ? bounds.maxHeight
             : math.max(380.0, math.min(540.0, width * 1.48));
         final transcriptLimit = math.max(
-          44.0,
+          48.0,
           math.min(108.0 * math.min(fontScale, 2.0), height * 0.29),
         );
         final status = Row(
@@ -113,7 +118,7 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
           width: double.infinity,
           constraints: BoxConstraints(
             minHeight: math.min(
-              44.0 * math.min(fontScale, 2.0),
+              48.0 * math.min(fontScale, 2.0),
               transcriptLimit,
             ),
             maxHeight: transcriptLimit,
@@ -123,33 +128,52 @@ class KeeperVoiceSpectrumPanel extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: t.line.withValues(alpha: 0.40)),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: SingleChildScrollView(
-            reverse: true,
-            child: confirmed.isEmpty && evolving.isEmpty
-                ? Text(
-                    _emptyHint,
-                    style: type.bodyMedium?.copyWith(color: t.subdued),
-                  )
-                : Text.rich(
-                    TextSpan(
-                      style: type.bodyMedium?.copyWith(
-                        height: 1.42,
-                        color: t.foreground,
-                      ),
-                      children: [
-                        if (confirmed.isNotEmpty) TextSpan(text: confirmed),
-                        if (confirmed.isNotEmpty && evolving.isNotEmpty)
-                          const TextSpan(text: ' '),
-                        if (evolving.isNotEmpty)
-                          TextSpan(
-                            text: evolving,
-                            style: TextStyle(color: t.subdued),
+          padding: const EdgeInsets.only(left: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    child: confirmed.isEmpty && evolving.isEmpty
+                        ? Text(
+                            _emptyHint,
+                            style: type.bodyMedium?.copyWith(color: t.subdued),
+                          )
+                        : Text.rich(
+                            TextSpan(
+                              style: type.bodyMedium?.copyWith(
+                                height: 1.42,
+                                color: t.foreground,
+                              ),
+                              children: [
+                                if (confirmed.isNotEmpty)
+                                  TextSpan(text: confirmed),
+                                if (confirmed.isNotEmpty && evolving.isNotEmpty)
+                                  const TextSpan(text: ' '),
+                                if (evolving.isNotEmpty)
+                                  TextSpan(
+                                    text: evolving,
+                                    style: TextStyle(color: t.subdued),
+                                  ),
+                              ],
+                            ),
+                            key: const ValueKey('keeper-voice-transcript'),
                           ),
-                      ],
-                    ),
-                    key: const ValueKey('keeper-voice-transcript'),
                   ),
+                ),
+              ),
+              if (visibleTranscript.isNotEmpty)
+                ChatCopyAction(
+                  key: const ValueKey('keeper-voice-copy'),
+                  text: visibleTranscript,
+                  tooltip: 'Скопировать текст диктовки',
+                  failureMessage: 'Не удалось скопировать текст диктовки',
+                )
+              else
+                const SizedBox(width: 12),
+            ],
           ),
         );
         final controls = OverflowBar(
@@ -428,14 +452,16 @@ class _SpectrumState extends ChangeNotifier {
   }
 }
 
-/// Converts the current smoothed microphone spectrum into a circular
-/// baseline and local frequency-driven excursions. There is deliberately no
-/// fixed angular lobe, rotating phase, or synthetic pulse: with equal bands
-/// the outline is round, and with silence the entire corona rests.
+/// Circular baseline plus independently deformable petals. The five broad
+/// windows only group spectral energy: each petal's height and centroid come
+/// from the microphone spectrum, not a phase clock or a fixed star profile.
+/// Equal bands remain round and silence rests without a synthetic pulse.
 @visibleForTesting
 class KeeperVoiceRayShape {
   static const rayCount = 112;
   static const _bandCount = _SpectrumState.bandCount;
+  static const _petalCount = 5;
+  static const _sector = rayCount / _petalCount;
 
   static final _primary = List<double>.generate(rayCount, (i) {
     final a = i * 2 * math.pi / rayCount;
@@ -449,6 +475,9 @@ class KeeperVoiceRayShape {
   final lengths = List<double>.filled(rayCount, 0.047);
   final intensities = List<double>.filled(rayCount, 0);
   final _energy = List<double>.filled(_bandCount, 0);
+  final _angularEnergy = List<double>.filled(rayCount, 0);
+  final _petalCenters = List<double>.filled(_petalCount, 0);
+  final _petalHeights = List<double>.filled(_petalCount, 0);
   double activity = 0;
 
   void update(double level, List<double> bands) {
@@ -457,6 +486,11 @@ class KeeperVoiceRayShape {
       0.0,
       1.0,
     );
+    if (activity == 0) {
+      lengths.fillRange(0, rayCount, 0.047);
+      intensities.fillRange(0, rayCount, 0);
+      return;
+    }
     var mean = 0.0;
     // Soft spectral compression retains differences between loud frequency
     // bins instead of hard clipping them to identical values.
@@ -470,29 +504,80 @@ class KeeperVoiceRayShape {
       mean += energy;
     }
     mean /= _bandCount;
+    // Two folded sweeps avoid a seam and a rigid mirror symmetry.
     for (var i = 0; i < rayCount; i++) {
-      // A folded frequency sweep avoids a seam at 360 degrees. A quieter
-      // second fold breaks mirror symmetry, but never changes a flat band.
-      final energy =
+      _angularEnergy[i] =
           0.82 * _sample(_primary[i]) + 0.18 * _sample(_secondary[i]);
+    }
+    // Each broad, overlapping window follows its own positive spectral
+    // contrast. The local energy centroid can shift its peak within the
+    // window. A weak window recedes into the circular baseline instead of
+    // producing one of five permanently protruding points.
+    for (var p = 0; p < _petalCount; p++) {
+      final center = (p + 0.35) * _sector;
+      var weightSum = 0.0;
+      var mass = 0.0;
+      var moment = 0.0;
+      var peak = 0.0;
+      for (var i = 0; i < rayCount; i++) {
+        final distance = _circularDistance(i.toDouble(), center);
+        final weight = _softWindow(distance / (_sector * 0.68));
+        if (weight == 0) continue;
+        final positive = math.max(0.0, _angularEnergy[i] - mean);
+        final weighted = positive * weight;
+        weightSum += weight;
+        mass += weighted;
+        moment += weighted * distance;
+        peak = math.max(peak, weighted);
+      }
+      final shift = mass < 1e-8
+          ? 0.0
+          : (moment / mass).clamp(-_sector * 0.23, _sector * 0.23);
+      _petalCenters[p] = center + shift;
+      final prominence = 0.68 * peak + 0.32 * mass / weightSum;
+      _petalHeights[p] = (prominence * 4.1).clamp(0.0, 1.0);
+    }
+    for (var i = 0; i < rayCount; i++) {
+      final energy = _angularEnergy[i];
       final contrast = energy - mean;
       final localPeak = math.max(0.0, contrast * 2.15).clamp(0.0, 1.0);
       final localDip = math.min(0.0, contrast);
-      // RMS drives the ordinary circular expansion. Only above-average
-      // local frequency energy can extend particular clusters of strands.
-      // Keep troughs shallow so the corona remains recognizably circular.
+      var unlit = 1.0;
+      for (var p = 0; p < _petalCount; p++) {
+        final distance = _circularDistance(i.toDouble(), _petalCenters[p]);
+        final envelope = _softWindow(distance / (_sector * 0.69));
+        // A smooth union lets adjacent strong petals merge naturally and
+        // avoids adding two full-height peaks at the same ray.
+        unlit *= 1 - envelope * _petalHeights[p];
+      }
+      final wave = 1 - unlit;
       lengths[i] =
           (0.047 +
                   activity *
                       (0.25 +
                           0.048 * mean +
-                          0.22 * localPeak +
+                          0.12 * localPeak +
+                          0.20 * wave +
                           0.045 * localDip))
               .clamp(0.047, 0.47);
       intensities[i] =
-          activity * (0.46 + 0.40 * energy + 0.12 * localPeak).clamp(0.0, 1.0);
+          activity *
+          (0.46 + 0.40 * energy + 0.09 * localPeak + 0.07 * wave).clamp(
+            0.0,
+            1.0,
+          );
     }
   }
+
+  // Polynomial windows have soft shoulders and no per-frame trigonometry.
+  static double _softWindow(double x) {
+    if (x.abs() >= 1) return 0;
+    final shoulder = 1 - x * x;
+    return shoulder * shoulder;
+  }
+
+  static double _circularDistance(double x, double center) =>
+      (x - center + rayCount / 2) % rayCount - rayCount / 2;
 
   double _sample(double band) {
     final j = band.floor();
