@@ -6,6 +6,7 @@ import '../domain/keeper_repeat_spec.dart';
 import '../domain/keeper_repeat_anchor.dart';
 import '../domain/keeper_source_title.dart';
 import '../domain/keeper_create_retry.dart';
+import '../domain/keeper_draft_route.dart';
 import '../domain/keeper_source_category.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
@@ -565,6 +566,121 @@ class KeeperLiteModel implements LocalConversationModel {
       }
     }
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+    if (depth == 0 &&
+        active != null &&
+        !active.keeper!.paused &&
+        bridgeInput == input &&
+        !attrs.found &&
+        repeat == null &&
+        reminders == null &&
+        KeeperDraftRoute.ordinaryHeads(result)) {
+      final old = active.keeper!;
+      // A clearly marked separate task may not overwrite the visible draft.
+      // Independently ask the same model with zero inherited context; no
+      // inferred title, extra call for arbitrary text, or fallback to UPDATE.
+      final body = KeeperDraftRoute.newBody(input);
+      if (body != null &&
+          !(result['intent'] == 'CREATE' && result['decision'] == 'CREATE')) {
+        if (body.isNotEmpty && body.length <= 200) {
+          try {
+            final second = await _predict(body, '');
+            if (stop.isCancelled)
+              throw const FormatException('Запрос остановлен.');
+            if (KeeperDraftRoute.freshEvidence(body, second)) {
+              final independent = propose(
+                body,
+                second,
+                null,
+                localNow: localNow,
+                sourceInput: input,
+              );
+              final d = independent.draft;
+              if (d != null &&
+                  d.keeper != null &&
+                  !d.keeper!.locked &&
+                  !d.keeper!.needsTitle &&
+                  d.keeper!.id != old.id &&
+                  _groundedParentTitle(body, d.title, second['spans']))
+                return independent;
+            }
+          } on PlatformException {
+            // Previous draft remains recoverable if this optional call fails.
+          }
+        }
+        return LocalReply(
+          text:
+              'Не смог выделить отдельную задачу. Предыдущий черновик не изменён.',
+          draft: _snapshot(active, old.next(locked: true, unappliedEdit: true)),
+        );
+      }
+      // Two heads can disagree about a correction. Only a *whole* command
+      // for one literal field on this visible draft can resolve that conflict.
+      // This is a draft revision, never a saved-task lookup or transaction.
+      if ((result['intent'] == 'UPDATE' || result['decision'] == 'CORRECT') &&
+          !(result['intent'] == 'UPDATE' && result['decision'] == 'CORRECT') &&
+          !old.locked &&
+          !old.needsTitle &&
+          old.pending.isEmpty) {
+        final move = exactMove;
+        if (move != null && (move.day == null) != (move.clock == null)) {
+          final field = move.day != null ? 'DATE' : 'TIME';
+          final raw = move.rawDay ?? move.rawClock!;
+          final operand = raw
+              .replaceFirst(
+                RegExp(r'^(?:дат[ау]|время)\s*[:=]\s*', caseSensitive: false),
+                '',
+              )
+              .trim();
+          if (KeeperDraftRoute.matchesOperand(
+            input,
+            result['spans'],
+            field,
+            operand,
+          )) {
+            return LocalReply(
+              text: 'Уточнил одно поле черновика. Остальное не изменилось.',
+              draft: _snapshot(
+                active,
+                old.next(
+                  source: input,
+                  replaceSchedule: true,
+                  dateKey: move.day ?? old.dateKey,
+                  timeKey: move.clock ?? old.timeKey,
+                  values: {...old.values, field: operand},
+                ),
+              ),
+            );
+          }
+        }
+        if (KeeperExplicitStepEdit.looksLike(input)) {
+          try {
+            final e = KeeperExplicitStepEdit.parse(input);
+            if (e?.kind == KeeperStepEditKind.add &&
+                KeeperDraftRoute.matchesOperand(
+                  input,
+                  result['spans'],
+                  'SUBTASK',
+                  e!.after!,
+                  start: e.ranges.single.start,
+                )) {
+              final checklist = e.apply(active.checklist);
+              return LocalReply(
+                text: 'Добавил один пункт в черновик. Проверьте карточку.',
+                draft: TaskSuggestion(
+                  title: active.title,
+                  notes: active.notes,
+                  localDue: active.localDue,
+                  checklist: checklist,
+                  keeper: old.next(source: input),
+                ),
+              );
+            }
+          } on FormatException {
+            // Ambiguous or duplicate operands pass to the existing strict gate.
+          }
+        }
+      }
+    }
     if (requireGroundedCreate &&
         (result['intent'] != 'CREATE' ||
             result['decision'] != 'CREATE' ||

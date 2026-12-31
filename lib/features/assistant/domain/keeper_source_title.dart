@@ -365,6 +365,27 @@ final class KeeperSourceTitle {
       final native = modelTitle.trim();
       // The initial strip handles a date/time at either edge. A fully
       // source-proven introduction can follow the schedule as well.
+      // A grounded action must not gain the speaker's address to Keeper.
+      // Consume a *whole* spoken wrapper, never text inside the model span.
+      final spoken = RegExp(
+        r'^(?:(?:кипер|кип|слушай|кстати|так)[, ]+){0,2}(?:(?:пожалуйста|давай)[, ]+)?(?:мне (?:надо|нужно)|надо бы|нужно бы|надо|нужно|запиши(?: мне)?(?: задачу)?|добавь(?: мне)? задачу|поставь(?: мне)? задачу)\s*[:,—–-]?\s+',
+        caseSensitive: false,
+      );
+      for (final residual in [original, s]) {
+        final head = spoken.firstMatch(residual);
+        if (head == null) continue;
+        final body = stripSchedule(residual.substring(head.end).trim()).text
+            .replaceFirst(
+              RegExp(r'[, ]+пожалуйста[.!]?$', caseSensitive: false),
+              '',
+            )
+            .replaceAll(edge, '');
+        if (body == native &&
+            _action.hasMatch(native) &&
+            !_meta.hasMatch(native)) {
+          return null; // Existing exact native TITLE wins over broader residual.
+        }
+      }
       for (final residual in [original, s]) {
         final commandMask = keeperQuotedStructure(residual);
         if (commandMask == null) continue;
