@@ -87,7 +87,31 @@ final class KeeperColloquialCue {
     return KeeperColloquialCue._(source, start);
   }
 
-  Map<Object?, Object?>? accept(Map<Object?, Object?> second, DateTime now) {
+  Future<Map<Object?, Object?>?> acceptWithMorphology(
+    Map<Object?, Object?> second,
+    DateTime now,
+    Future<bool> Function(String) contains,
+  ) async {
+    final strict = accept(second, now);
+    if (strict != null) return strict;
+    String? word;
+    final tentative = accept(
+      second,
+      now,
+      imperative: (head) {
+        word = head;
+        return true;
+      },
+    );
+    if (tentative == null || word == null) return null;
+    return await contains(word!) ? tentative : null;
+  }
+
+  Map<Object?, Object?>? accept(
+    Map<Object?, Object?> second,
+    DateTime now, {
+    bool Function(String)? imperative,
+  }) {
     final slots = second['spans'];
     if (slots is! List || slots.isEmpty || slots.length > 3) return null;
     final bodySpans = <Map<Object?, Object?>>[];
@@ -111,10 +135,12 @@ final class KeeperColloquialCue {
     }
     // Require a coherent CREATE/CREATE/NONE, one grounded complete action
     // and no omitted free words, conflicting dates, additional operations etc.
-    if (!KeeperDraftRoute.freshEvidence(body, {
-      ...second,
-      'spans': bodySpans,
-    }, now)) {
+    if (!KeeperDraftRoute.freshEvidence(
+      body,
+      {...second, 'spans': bodySpans},
+      now,
+      imperative: imperative,
+    )) {
       return null;
     }
     return {...second, 'spans': original};

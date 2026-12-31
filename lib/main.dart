@@ -139,6 +139,10 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks(const [
       'Onest',
     ], await rootBundle.loadString('assets/fonts/OFL-Onest.txt'));
+    yield LicenseEntryWithLineBreaks(
+      const ['QDone Russian imperative forms (Wiktionary / Kaikki)'],
+      '${await rootBundle.loadString("assets/linguistics/NOTICE.md")}\n\n${await rootBundle.loadString("assets/linguistics/CC-BY-SA-4.0.txt")}',
+    );
   });
   final preferences = await SharedPreferences.getInstance();
   final notificationService = NotificationService(

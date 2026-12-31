@@ -53,8 +53,9 @@ final class KeeperDraftRoute {
   static bool freshEvidence(
     String body,
     Map<Object?, Object?> result,
-    DateTime now,
-  ) {
+    DateTime now, {
+    bool Function(String)? imperative,
+  }) {
     if (body.length > 200 ||
         _unsafe.hasMatch(body) ||
         result['intent'] != 'CREATE' ||
@@ -85,10 +86,11 @@ final class KeeperDraftRoute {
       }
       if (s['label'] == 'TITLE' &&
           (_temporalInTitle.hasMatch(t) ||
-              !RegExp(
-                r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?=\s|$)',
-                caseSensitive: false,
-              ).hasMatch(t) ||
+              !(RegExp(
+                    r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?=\s|$)',
+                    caseSensitive: false,
+                  ).hasMatch(t) ||
+                  _verifiedImperativeTitle(t, imperative)) ||
               RegExp(
                 r'[,.:]|\sи\s+[^\s]+(?:ть|ти|чь)(?=\s|$)',
                 caseSensitive: false,
@@ -106,6 +108,27 @@ final class KeeperDraftRoute {
           r'^(?:\s|[,.]|(?:в|во|к|на)(?![а-яё]))*$',
           caseSensitive: false,
         ).hasMatch(residual);
+  }
+
+  // Alternate evidence only for explicit fresh slang cues. Require one
+  // literal imperative plus object, no clause/alternative/multiple actions.
+  static bool _verifiedImperativeTitle(
+    String title,
+    bool Function(String)? attested,
+  ) {
+    if (attested == null ||
+        title.length > 110 ||
+        RegExp(
+          r'[^а-яёa-z0-9 -]|(?<![а-яё])(?:и|а|но|потом|что|как|чтобы|почему|ли|сделай|попроси|представь|скажи|покажи|выполни|открой|закрой|измени|вернись|сбрось|откати|очисти|удалить|удали|редактируй|уже|старую|задачу|черновик)(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(title)) {
+      return false;
+    }
+    final m = RegExp(
+      r'^([а-яё]{2,40})\s+[а-яёa-z0-9]',
+      caseSensitive: false,
+    ).firstMatch(title);
+    return m != null && attested(m[1]!.toLowerCase());
   }
 
   static final _oneField = RegExp(

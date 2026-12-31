@@ -8,6 +8,7 @@ import '../domain/keeper_repeat_anchor.dart';
 import '../domain/keeper_source_title.dart';
 import '../domain/keeper_create_retry.dart';
 import '../domain/keeper_colloquial_cue.dart';
+import 'keeper_ru_imperatives.dart';
 import '../domain/keeper_draft_route.dart';
 import '../domain/keeper_source_category.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
@@ -582,7 +583,11 @@ class KeeperLiteModel implements LocalConversationModel {
           result =
               (retry != null
                   ? retry.accept(second)
-                  : alias!.accept(second, localNow)) ??
+                  : await alias!.acceptWithMorphology(
+                      second,
+                      localNow,
+                      KeeperRuImperatives.contains,
+                    )) ??
               result;
         } on PlatformException {
           // A successful original inference is still available. Failed

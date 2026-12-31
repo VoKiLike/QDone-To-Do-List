@@ -42,6 +42,7 @@ flutter:
   generate: true
   uses-material-design: true
   assets:
+    - assets/linguistics/
     - assets/images/qbix_q.png
     - assets/images/qbix_wordmark.png
     - assets/images/launcher/
