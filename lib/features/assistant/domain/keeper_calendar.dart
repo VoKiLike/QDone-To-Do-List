@@ -8,7 +8,14 @@ class KeeperCalendar {
     required DateTime anchor,
     DateTime? previous,
   }) {
-    final key = dateKey(raw, anchor, previous: previous);
+    // This API also serves recurrence bounds and saved-record lookup: keep
+    // their established year semantics independent of forward draft dates.
+    final key = _dateKey(
+      raw,
+      anchor,
+      previous: previous,
+      nextOccurrence: false,
+    );
     return key == null ? null : DateTime.tryParse(key);
   }
 
@@ -188,7 +195,18 @@ class KeeperCalendar {
     );
   }
 
-  static String? dateKey(String? raw, DateTime localNow, {DateTime? previous}) {
+  static String? dateKey(
+    String? raw,
+    DateTime localNow, {
+    DateTime? previous,
+  }) => _dateKey(raw, localNow, previous: previous, nextOccurrence: true);
+
+  static String? _dateKey(
+    String? raw,
+    DateTime localNow, {
+    DateTime? previous,
+    required bool nextOccurrence,
+  }) {
     if (raw == null) return null;
     var s = _clean(raw);
     final now = localNow.toLocal();
@@ -218,12 +236,13 @@ class KeeperCalendar {
       final m = _monthRE.firstMatch(s.replaceFirst(RegExp(r'^на '), ''))!;
       final day = KeeperRussianTemporal.ordinal(m[1]!);
       final month = KeeperRussianTemporal.months[m[2]]!;
-      final year = int.tryParse(m[3] ?? '') ?? base.year;
-      if (day == null || day < 1 || day > 31) return null;
-      value = DateTime(year, month, day);
-      if (value.year != year || value.month != month || value.day != day) {
-        return null;
-      }
+      if (day == null) return null;
+      value = _civilDate(
+        day,
+        month,
+        int.tryParse(m[3] ?? '') ?? (nextOccurrence ? null : base.year),
+        base,
+      );
     } else {
       s = s.replaceFirst(RegExp(r'^(?:дата|на)\s+(?=\d)'), '');
       final dm = RegExp(r'^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$').firstMatch(s);
@@ -232,12 +251,14 @@ class KeeperCalendar {
         final day = int.parse(dm != null ? dm[1]! : iso![3]!);
         final month = int.parse(dm != null ? dm[2]! : iso![2]!);
         final year = dm != null
-            ? int.tryParse(dm[3] ?? '') ?? base.year
+            ? int.tryParse(dm[3] ?? '')
             : int.parse(iso![1]!);
-        value = DateTime(year, month, day);
-        if (value.year != year || value.month != month || value.day != day) {
-          return null;
-        }
+        value = _civilDate(
+          day,
+          month,
+          year ?? (nextOccurrence ? null : base.year),
+          base,
+        );
       } else {
         final m = RegExp(
           r'^(?:(?:' +
@@ -270,8 +291,79 @@ class KeeperCalendar {
         value = plus(base, days);
       }
     }
-    if (value.isBefore(base)) return null;
+    if (value == null || value.isBefore(base)) return null;
     return dayKey(value);
+  }
+
+  /// A day/month without a year denotes its next occurrence within this or
+  /// next civil year. Never normalize invalid dates, shift an explicit year,
+  /// or silently skip several years in search of a leap day.
+  static DateTime? _civilDate(int d, int m, int? explicitYear, DateTime base) {
+    final crossesYear = m < base.month || (m == base.month && d < base.day);
+    final year = explicitYear ?? base.year + (crossesYear ? 1 : 0);
+    final candidate = DateTime(year, m, d);
+    return candidate.year == year && candidate.month == m && candidate.day == d
+        ? candidate
+        : null;
+  }
+
+  // Distinguish a dated *object* (document, tickets, reference period) from
+  // the schedule. Require a unique, complete TITLE in the untouched clause
+  // and a native DATE corroborating the sole outside candidate, or an
+  // explicitly historical/object reference with no requested deadline.
+  static final _referenceDateCue = RegExp(
+    r'(?:^|\s)(?:за|от|по состоянию на)\s+$',
+  );
+  // Unhandled explicit year-qualified expressions must not collapse to a
+  // yearless date. Include common Russian case forms and numeric year prefixes.
+  // "Новый год" is an occasion name, not a calendar-year qualifier.
+  static final _yearQualifier = RegExp(
+    r'(?<![а-я0-9])(?:(?:прошл|позапрошл|прошедш|предыдущ|следующ|будущ|текущ)'
+    r'(?:ый|ий|ого|его|ому|ему|ом|ем|ым|им) год(?:а|у|ом|е)?|'
+    r'(?:этот|этого|этому|этом|этим) год(?:а|у|ом|е)?|'
+    r'(?:в|на|за|к|с|от) \d{2,4}(?:-м|-го)? год(?:а|у|ом|е)?|'
+    r'\d{2} года|\d{1,2}\.\d{1,2}\.\d{2})(?![а-я0-9])',
+  );
+  static final _pastCue = RegExp(
+    r'(?<![а-я])(?:вчера|позавчера|(?:день|дня|дней|недел[ьюия]|недель|месяц(?:а|ев)?|год|года|лет) назад)(?![а-я])',
+  );
+  static final _occasionDateCue = RegExp(
+    r'(?:^|\s)(?:(?:билет[а-я]*|афиш[а-я]*|открытк[а-я]*|подар[а-я]*|'
+    r'приглашени[а-я]*|плакат[а-я]*|расписани[а-я]*|брон[а-я]*)\s+'
+    r'(?:на|к|ко)|к (?:празднику|выставке|встрече)|'
+    r'(?:рейса|спектакля|сеанса|заседания|выставки|конференции))\s+$',
+  );
+
+  static List<RegExpMatch> _scheduleDates(
+    String body,
+    List<RegExpMatch> all,
+    String? title,
+    String? ds,
+    bool update,
+  ) {
+    if (update || title == null || title.isEmpty || all.isEmpty) return all;
+    final start = body.indexOf(title), end = start + title.length;
+    if (start < 0 || body.indexOf(title, start + 1) != -1) return all;
+    final word = RegExp(r'[а-яa-z0-9]');
+    if ((start > 0 && word.hasMatch(body[start - 1])) ||
+        (end < body.length && word.hasMatch(body[end]))) {
+      return all;
+    }
+    final inside = all.where((d) => d.start >= start && d.end <= end).toList();
+    if (inside.isEmpty) return all;
+    final outside = all.where((d) => d.end <= start || d.start >= end).toList();
+    if (inside.length + outside.length != all.length) return all;
+    final confirmed =
+        ds != null && outside.length == 1 && outside.single[0] == ds;
+    if (!confirmed && (ds != null || outside.isNotEmpty)) return all;
+    for (final m in inside) {
+      final left = body.substring(start, m.start);
+      if (!_referenceDateCue.hasMatch(left) &&
+          !(confirmed && _occasionDateCue.hasMatch(left))) {
+        return all;
+      }
+    }
+    return outside;
   }
 
   /// Parse only the parent schedule, never a shopping list or reminder timer.
@@ -307,8 +399,15 @@ class KeeperCalendar {
     String? safe(String? span) =>
         span != null && body.contains(_clean(span)) ? _clean(span) : null;
     final ds = safe(dateSpan), ts = safe(timeSpan), title = safe(titleSpan);
-    final dates = _dRE.allMatches(body).toList(),
+    final allDates = _dRE.allMatches(body).toList(),
         times = _tRE.allMatches(body).toList();
+    final dates = _scheduleDates(body, allDates, title, ds, update);
+    // Do not turn a clipped yearless match ("5 марта прошлого года") into
+    // a future date. Explicit modifiers outside the bounded grammar require
+    // clarification instead; do not erase or guess an otherwise valid TIME.
+    final qualifiedYear =
+        (dates.isNotEmpty || ds != null) &&
+        (_yearQualifier.hasMatch(body) || _pastCue.hasMatch(body));
     // A standalone colon followed by prose can delimit the title after a
     // valid HH:MM; it is not the first colon of seconds. Conversely, never
     // truncate a malformed/seconds clock to a shorter model or spoken span.
@@ -368,7 +467,7 @@ class KeeperCalendar {
           }
 
           // Dates are matched independently; don't treat a date prefix as a clock.
-          if (dates.any((d) => d.start < m.end && d.end > m.start)) {
+          if (allDates.any((d) => d.start < m.end && d.end > m.start)) {
             return false;
           }
           // Bare numeric clock recovery is permitted only with existing explicit
@@ -435,7 +534,9 @@ class KeeperCalendar {
         ? ts
         : null;
     return (
-      date: !ambiguous && (!negative || dateEdit != null) ? date : null,
+      date: !qualifiedYear && !ambiguous && (!negative || dateEdit != null)
+          ? date
+          : null,
       time: !ambiguous && !malformedClock && (!negative || correction != null)
           ? time
           : null,
