@@ -7,6 +7,7 @@ import '../domain/keeper_repeat_spec.dart';
 import '../domain/keeper_repeat_anchor.dart';
 import '../domain/keeper_source_title.dart';
 import '../domain/keeper_create_retry.dart';
+import '../domain/keeper_colloquial_cue.dart';
 import '../domain/keeper_draft_route.dart';
 import '../domain/keeper_source_category.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
@@ -566,13 +567,23 @@ class KeeperLiteModel implements LocalConversationModel {
         repeat == null &&
         reminders == null) {
       final retry = KeeperCreateRetry.prepare(bridgeInput, result, localNow);
-      if (retry != null) {
+      final alias = retry == null
+          ? KeeperColloquialCue.prepare(bridgeInput, result)
+          : null;
+      if (retry != null || alias != null) {
         try {
-          final second = await _predict(retry.projected, '');
+          final second = await _predict(
+            retry?.projected ?? alias!.projected,
+            '',
+          );
           if (stop.isCancelled) {
             throw const FormatException('Запрос остановлен.');
           }
-          result = retry.accept(second) ?? result;
+          result =
+              (retry != null
+                  ? retry.accept(second)
+                  : alias!.accept(second, localNow)) ??
+              result;
         } on PlatformException {
           // A successful original inference is still available. Failed
           // optional normalization cannot authorize a draft.

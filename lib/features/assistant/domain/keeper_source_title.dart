@@ -1,3 +1,5 @@
+import 'keeper_colloquial_cue.dart';
+
 /// Masks text only for locating structural markers. Every offset is a UTF-16
 /// offset into the original dictation; literal output is always sliced there.
 String? keeperQuotedStructure(String source) {
@@ -308,9 +310,10 @@ final class KeeperSourceTitle {
     var mask = keeperQuotedStructure(s);
     if (mask == null || s.isEmpty || s.length > 4000) return null;
     final c = _command.firstMatch(mask);
-    if (c != null) {
-      s = s.substring(c.end);
-      mask = mask.substring(c.end);
+    final commandEnd = c?.end ?? KeeperColloquialCue.bodyOffset(s);
+    if (commandEnd != null) {
+      s = s.substring(commandEnd);
+      mask = mask.substring(commandEnd);
     }
     final tail = _field.firstMatch(mask);
     // Leading labeled fields may have a following title, but are never

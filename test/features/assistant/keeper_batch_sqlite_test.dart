@@ -130,6 +130,28 @@ void main() {
       }
 
       await open();
+      // A single, non-batch KEEPER draft uses insert-once too. No text input
+      // or receipt replay writes anything until the explicit save gesture.
+      await send('Создай задачу встреча, дата $date, время 18:00');
+      final singlePreview = thread();
+      final single = singlePreview.turns.last;
+      expect(single.draft!.title, 'встреча');
+      expect(single.batchCreationId, isNull);
+      expect(await repo.readAll(), isEmpty);
+      await save(single);
+      final original = (await repo.readAll()).single;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await store.save(singlePreview);
+      await open();
+      await save(thread().turns.last);
+      expect((await repo.readAll()).single.id, original.id);
+      expect(thread().turns.last.saved, isTrue);
+      // Start a clean room and DB for the existing batch scenarios below.
+      await repo.delete(original.id);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await store.select(null);
+      await open();
+      bridge.contexts.clear();
       await send(
         'Запиши две отдельные задачи: 1. встреча, дата $date, время 18:00; 2. звонок, дата $date, время 18:00',
       );

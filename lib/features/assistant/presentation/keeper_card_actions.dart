@@ -12,6 +12,19 @@ import 'package:qdone/features/tasks/presentation/widgets/task_form_modal.dart';
 import 'package:uuid/uuid.dart';
 
 class KeeperCardActions {
+  // The KEEPER draft ID is issued by the app and persisted across corrections.
+  // Namespace it rather than turning a model span, title, or raw ID into a row ID.
+  static String? _creationId(TaskSuggestion d, String? batchId) {
+    final keeper = d.keeper;
+    return batchId ??
+        (keeper == null
+            ? null
+            : const Uuid().v5(
+                Namespace.url.value,
+                'ru.qbixteam.qdone/keeper/draft/${keeper.id}',
+              ));
+  }
+
   static List<TaskSubtask> _steps(TaskSuggestion d) => [
     for (final s in d.checklist) TaskSubtask(id: const Uuid().v4(), title: s),
   ];
@@ -23,6 +36,7 @@ class KeeperCardActions {
     String? creationId,
   }) async {
     if (d.keeper?.paused == true || isCurrent?.call() == false) return false;
+    creationId = _creationId(d, creationId);
     if (creationId != null) {
       final existing = await ref
           .read(taskRepositoryProvider)
@@ -77,6 +91,7 @@ class KeeperCardActions {
       );
     }
     if (d.keeper!.paused) return false;
+    creationId = _creationId(d, creationId);
     final p = KeeperReview.fromFields(d.keeper!);
     if (!p.canQuickSave(DateTime.now())) {
       return edit(
