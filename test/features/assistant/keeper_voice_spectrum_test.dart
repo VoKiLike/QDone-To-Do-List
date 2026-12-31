@@ -24,6 +24,60 @@ final spoken = KeeperVoiceSpectrumFrame(
   ),
 );
 
+// Synthetic 40 ms, 16 kHz, int16-quantized PCM; mirror VoiceMeter's
+// RMS, signed bin peaks and Hann-windowed Goertzel magnitudes. This is a
+// display regression fixture, not a physical microphone recording.
+KeeperVoiceSpectrumFrame _pcmFrame(double amplitude, {double phase = 0}) {
+  const size = 640;
+  const n = 256;
+  final pcm = List<double>.generate(size, (i) {
+    final t = 2 * math.pi * 215 * i / 16000 + phase;
+    final value = amplitude *
+        (0.65 * math.sin(t) + 0.25 * math.sin(2 * t + 0.5) +
+            0.10 * math.sin(3.1 * t + 1.2));
+    return (value * 32768).round().clamp(-32768, 32767) / 32768;
+  });
+  final level = math.sqrt(pcm.fold<double>(0, (a, v) => a + v * v) / size);
+  final waveform = List<double>.generate(48, (j) {
+    final start = j * size ~/ 48;
+    final end = math.max((j + 1) * size ~/ 48, start + 1);
+    var peak = 0.0;
+    for (var i = start; i < end; i++) {
+      if (pcm[i].abs() > peak.abs()) peak = pcm[i];
+    }
+    return peak;
+  });
+  final bands = List<double>.generate(24, (j) {
+    final frequency = 100 * math.pow(70.0, j / 23.0);
+    final coefficient = 2 * math.cos(2 * math.pi * frequency / 16000);
+    var last = 0.0;
+    var previous = 0.0;
+    for (var i = 0; i < n; i++) {
+      final window = 0.5 - 0.5 * math.cos(2 * math.pi * i / (n - 1));
+      final next = pcm[i] * window + coefficient * last - previous;
+      previous = last;
+      last = next;
+    }
+    final power = math.max(0, last * last + previous * previous -
+        coefficient * last * previous);
+    return (math.sqrt(power) * 4 / n).clamp(0.0, 1.0);
+  });
+  return KeeperVoiceSpectrumFrame(level: level, bands: bands, waveform: waveform);
+}
+
+int _differentPixels(ByteData a, ByteData b) {
+  final x = a.buffer.asUint8List();
+  final y = b.buffer.asUint8List();
+  var count = 0;
+  for (var i = 0; i < x.length; i += 4) {
+    if ((x[i] - y[i]).abs() + (x[i + 1] - y[i + 1]).abs() +
+        (x[i + 2] - y[i + 2]).abs() > 15) {
+      count++;
+    }
+  }
+  return count;
+}
+
 Widget _fixture({
   required ThemeData theme,
   required ValueNotifier<KeeperVoiceSpectrumFrame> frames,
@@ -92,14 +146,16 @@ Future<ByteData> _pixels(WidgetTester tester) async {
 Future<void> _feedSpeech(
   WidgetTester tester,
   ValueNotifier<KeeperVoiceSpectrumFrame> frames,
-  int ticks,
-) async {
+  int ticks, {
+  KeeperVoiceSpectrumFrame? input,
+}) async {
+  final speech = input ?? spoken;
   for (var i = 0; i < ticks; i++) {
     // Same voiced telemetry, fresh native frame identity.
     frames.value = KeeperVoiceSpectrumFrame(
-      level: spoken.level,
-      bands: spoken.bands,
-      waveform: spoken.waveform,
+      level: speech.level,
+      bands: speech.bands,
+      waveform: speech.waveform,
     );
     await tester.pump(const Duration(milliseconds: 42));
   }
@@ -119,25 +175,37 @@ void main() {
           0.56 + 0.44 * math.pow(0.5 + 0.5 * math.cos(u * 6 + 0.45), 0.65);
       expect(shape.lengths[i], closeTo(0.047 + 0.44 * gain * rounded, 1e-10));
     }
-    shape.update(0.003, List.generate(24, (i) => i / 24), angle: 1.4);
+    shape.update(0.0008, List.generate(24, (i) => i / 24), angle: 1.4);
     expect(shape.activity, 0);
     expect(shape.lengths.every((x) => (x - 0.047).abs() < 1e-8), isTrue);
     expect(shape.intensities.every((x) => x == 0), isTrue);
   });
 
-  test('whisper is visible and strong speech expands all petals', () {
+  test('quiet handset PCM is visible and strong speech never saturates early', () {
     final shape = KeeperVoiceRayShape();
-    final bands = List.filled(24, 0.023);
-    shape.update(0.02, bands);
-    final whisper = shape.lengths.reduce(math.max);
-    expect(whisper, greaterThan(0.13));
-    expect(shape.intensities.reduce(math.max), greaterThan(0.10));
-    shape.update(0.12, bands);
-    final ordinary = shape.lengths.reduce(math.max);
-    expect(ordinary, greaterThan(whisper + 0.10));
-    shape.update(0.22, bands);
-    expect(shape.lengths.reduce(math.max), greaterThan(ordinary + 0.08));
-    expect(shape.lengths.every((x) => x <= 0.487), isTrue);
+    final wave = KeeperVoiceWaveShape();
+    final levels = <double>[];
+    final lengths = <double>[];
+    final peaks = <double>[];
+    for (final amplitude in [0.0045, 0.014, 0.06, 0.24, 0.9]) {
+      final frame = _pcmFrame(amplitude);
+      levels.add(frame.level);
+      shape.update(frame.level, frame.bands);
+      wave.update(frame.level, frame.waveform);
+      expect(wave.visible, isTrue);
+      lengths.add(shape.lengths.reduce(math.max));
+      peaks.add(wave.samples.map((v) => v.abs()).reduce(math.max));
+      expect(shape.activity, lessThan(1));
+      expect(shape.lengths.every((v) => v.isFinite && v < 0.487), isTrue);
+    }
+    expect(levels.first, lessThan(0.003));
+    expect(lengths.first, greaterThan(0.13));
+    expect(peaks.first, greaterThan(0.10));
+    for (var i = 1; i < levels.length; i++) {
+      expect(lengths[i], greaterThan(lengths[i - 1] + 0.025));
+      expect(peaks[i], greaterThan(peaks[i - 1] + 0.035));
+    }
+    expect(peaks.last, lessThan(0.85));
   });
 
   test(
@@ -203,7 +271,7 @@ void main() {
     wave.update(0.15, List.filled(48, 0));
     expect(wave.visible, isFalse);
     expect(wave.samples.every((x) => x == 0), isTrue);
-    wave.update(0.003, a);
+    wave.update(0.0008, a);
     expect(wave.visible, isFalse);
     expect(wave.samples.every((x) => x == 0), isTrue);
   });
@@ -221,11 +289,11 @@ void main() {
         return wave.samples.map((x) => x.abs()).reduce(math.max);
       }
 
-      final whisper = amplitude(0.02, 0.035);
-      final spoken = amplitude(0.12, 0.22);
-      final loud = amplitude(0.22, 0.6);
-      expect(whisper, greaterThan(0.09));
-      expect(spoken, greaterThan(whisper + 0.20));
+      final whisper = amplitude(0.0025, 0.005);
+      final spoken = amplitude(0.012, 0.023);
+      final loud = amplitude(0.18, 0.39);
+      expect(whisper, greaterThan(0.10));
+      expect(spoken, greaterThan(whisper + 0.15));
       expect(loud, greaterThan(spoken + 0.15));
       expect(loud, lessThanOrEqualTo(1));
       wave.update(0.18, const [double.nan, double.infinity, -2.0, 0.4]);
@@ -332,6 +400,49 @@ void main() {
       rested!.buffer.asUint8List(),
       orderedEquals(quiet!.buffer.asUint8List()),
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('quiet PCM repaints visibly, decays smoothly and silence is idle', (
+    tester,
+  ) async {
+    final frames = ValueNotifier(const KeeperVoiceSpectrumFrame());
+    addTearDown(frames.dispose);
+    await tester.pumpWidget(_fixture(
+      theme: AppTheme.indigo(),
+      frames: frames,
+      phase: KeeperVoicePanelPhase.recording,
+    ));
+    await tester.pumpAndSettle();
+    final silence = (await tester.runAsync(() => _pixels(tester)))!;
+    // Sub-floor ADC noise is gated before scheduling a vsync ticker.
+    for (var i = 0; i < 10; i++) {
+      frames.value = _pcmFrame(0.0008, phase: i * 0.11);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(tester.binding.transientCallbackCount, 0);
+    }
+    final floor = (await tester.runAsync(() => _pixels(tester)))!;
+    expect(_differentPixels(silence, floor), 0);
+
+    await _feedSpeech(tester, frames, 8, input: _pcmFrame(0.0045));
+    final whisper = (await tester.runAsync(() => _pixels(tester)))!;
+    final whisperPixels = _differentPixels(silence, whisper);
+    expect(whisperPixels, greaterThan(100));
+    await _feedSpeech(tester, frames, 8, input: _pcmFrame(0.014));
+    final ordinary = (await tester.runAsync(() => _pixels(tester)))!;
+    final ordinaryPixels = _differentPixels(silence, ordinary);
+    expect(ordinaryPixels, greaterThan(whisperPixels));
+
+    frames.value = const KeeperVoiceSpectrumFrame();
+    await tester.pump(const Duration(milliseconds: 100));
+    final releasing = (await tester.runAsync(() => _pixels(tester)))!;
+    final releasingPixels = _differentPixels(silence, releasing);
+    expect(releasingPixels, greaterThan(0));
+    expect(releasingPixels, lessThan(ordinaryPixels));
+    await tester.pumpAndSettle();
+    final rested = (await tester.runAsync(() => _pixels(tester)))!;
+    expect(tester.binding.transientCallbackCount, 0);
+    expect(_differentPixels(silence, rested), 0);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -489,19 +600,23 @@ void main() {
     });
 
     final states = [
-      ('light-recording', AppTheme.light(), KeeperVoicePanelPhase.recording),
-      ('indigo-recording', AppTheme.indigo(), KeeperVoicePanelPhase.recording),
-      ('graphite-recording', AppTheme.dark(), KeeperVoicePanelPhase.recording),
+      ('light-recording', AppTheme.light(), KeeperVoicePanelPhase.recording, spoken),
+      ('indigo-recording', AppTheme.indigo(), KeeperVoicePanelPhase.recording, spoken),
+      ('indigo-quiet-pcm', AppTheme.indigo(), KeeperVoicePanelPhase.recording, _pcmFrame(0.0045)),
+      ('indigo-normal-pcm', AppTheme.indigo(), KeeperVoicePanelPhase.recording, _pcmFrame(0.014)),
+      ('graphite-recording', AppTheme.dark(), KeeperVoicePanelPhase.recording, spoken),
       (
         'turquoise-recording',
         AppTheme.turquoise(),
         KeeperVoicePanelPhase.recording,
+        spoken,
       ),
-      ('graphite-starting', AppTheme.dark(), KeeperVoicePanelPhase.starting),
+      ('graphite-starting', AppTheme.dark(), KeeperVoicePanelPhase.starting, spoken),
       (
         'indigo-finalizing',
         AppTheme.indigo(),
         KeeperVoicePanelPhase.finalizing,
+        spoken,
       ),
     ];
     for (final state in states) {
@@ -509,7 +624,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 680);
         addTearDown(tester.view.reset);
-        final frames = ValueNotifier(spoken);
+        final frames = ValueNotifier(state.$4);
         addTearDown(frames.dispose);
         await tester.pumpWidget(
           _fixture(
@@ -525,7 +640,7 @@ void main() {
           ),
         );
         if (state.$3 == KeeperVoicePanelPhase.recording) {
-          await _feedSpeech(tester, frames, 8);
+          await _feedSpeech(tester, frames, 8, input: state.$4);
         } else {
           await tester.pumpAndSettle();
         }
