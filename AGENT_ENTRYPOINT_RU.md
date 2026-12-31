@@ -41,7 +41,11 @@
 
 - **Границы между моделью и приложением (1.0.5):** `KeeperLiteModel` — `KeeperTraceEvent` (только опциональный in-memory QA, без сетевого/файлового журнала), `KeeperSourceTitle.joinNativeFragments`, `KeeperSourceCategory.licensesCustomNative`; проверка `keeper_grounded_native_test.dart`. Явные параметры, отрицания, несогласованные поля, актуальность и подтверждение остаются обязательными; диагностика показывает фактический ввод модели после разбора явных параметров, а не только исходную строку. Точный TITLE не подменяется вводной конструкцией («мне нужно», «у меня задача» и т. п.), если отделённый срок и остаток фразы подтверждают нативный фрагмент; явная «по энергии» обрабатывается отдельно от приоритета; точка перед отдельной маркировкой «Дата:» или «Время:» завершает нумерованный список, но точка внутри цитаты не меняет структуру.
 
-## Состояние проверки 1.0.7 (31.12.2026)
+## Текущие изменения 1.0.8
+
+- `KeeperLiteModel.reply` → `KeeperTimedAction` → `KeeperReview`: явный новый запрос напоминания с одним обоснованным абсолютным сроком не маршрутизируется как изменение предварительного интервала. Поддерживается сигнал в момент задачи (`[0]`); явно заданный интервал не заменяется. Защита черновика, ручная проверка и запрет автоматического сохранения прежние. Регрессия: `test/features/assistant/keeper_absolute_reminder_test.dart`.
+
+## Состояние проверки 1.0.7 (31.12.2026, история)
 
 - Импортирован `QDone-1.0.7-Soft.bundle` (SHA-256 `b5ee1d6b6ea789feba216302796302863c941658f72b1a9b85a1b38b2f01aaa2`): `git bundle verify` — OK; ref `refs/heads/handoff/qdone-1.0.7` → commit `6bbbe024a038c8a486942d80effe66ac225dac0a`; fast-forward от `main` `844a093143192a4f7a04204f2bf223034178be17` в ветку `release/1.0.7-soft`; force-push и переписывание истории не использовались. GPL-3.0-only, applicationId `com.qbix.qdone`, namespace `com.volkoweb.qdone`, production-подпись, формат `.qkeeper`, trust anchor и веса KEEPER Lite 0.20 не менялись.
 - Flutter 3.38.4: `flutter pub get --enforce-lockfile` — OK; `flutter analyze` — без замечаний; `flutter test` с `QDONE_FORM_SCREENSHOT_DIR` — 638 passed, 8 skipped, 0 failures (6 скриншотов сформированы); Android `:app:testReleaseUnitTest -PqdoneKeeperLite=true` — 50/50, 0 failures; `tooling/tests` Python — 24/24; `verify_vendor.py` — PASS (25 закреплённых источников + 2 `.qgz`). Физические устройства и отдельные веса не тестировались.
