@@ -2,7 +2,7 @@
 ///
 /// Spoken 1–12 without a daypart is deliberately ambiguous. A typed 24-hour
 /// clock retains the existing numeric behavior. Unsupported ranges are not
-/// rounded, and there is no implicit choice of a future year.
+/// rounded. KeeperCalendar resolves yearless civil dates for task creation.
 class KeeperRussianTemporal {
   static const units = <String, int>{
     'ноль': 0,
@@ -102,8 +102,18 @@ class KeeperRussianTemporal {
       '(?:$numberPattern(?: (?:часа|часов|час))?(?: $numberPattern(?: (?:минуты|минуту|минут))?)?)';
   static final spokenClockPattern =
       '(?:полдень|полночь|(?:пол(?:овину|овине|овина)? ?|четверт(?:ь|и) )$_hourGen|без (?:четверти|$_minuteGen) $numberPattern|$_ordinary)(?: $partPattern)?';
+  // The day can be dictated in the genitive ("седьмого") or as the
+  // neuter calendar date ("на седьмое"). Keep clock ordinals separate.
+  static final _calendarOrdinals = <String, int>{
+    ...dayOrdinals,
+    for (final e in dayOrdinals.entries)
+      e.key.replaceFirst(
+        RegExp(r'(?:его|ого)$'),
+        e.key.endsWith('его') ? 'е' : 'ое',
+      ): e.value,
+  };
   static final dayWordsPattern =
-      '(?:${dayOrdinals.keys.join('|')}|(?:двадцать|тридцать) (?:${genitiveHours.keys.join('|')})|[0-9]{1,2})';
+      '(?:${_calendarOrdinals.keys.join('|')}|(?:двадцать|тридцать) (?:${_calendarOrdinals.keys.join('|')})|[0-9]{1,2})';
   static final monthDatePattern =
       '$dayWordsPattern (?:${months.keys.join('|')})(?: [0-9]{4}(?: года)?)?';
   static final relativeDatePattern = 'через $numberPattern (?:день|дня|дней)';
@@ -122,11 +132,11 @@ class KeeperRussianTemporal {
   }
 
   static int? ordinal(String raw) {
-    final direct = dayOrdinals[raw] ?? int.tryParse(raw);
+    final direct = _calendarOrdinals[raw] ?? int.tryParse(raw);
     if (direct != null) return direct;
     final w = raw.split(' ');
     if (w.length != 2) return null;
-    final a = units[w[0]], b = genitiveHours[w[1]];
+    final a = units[w[0]], b = _calendarOrdinals[w[1]];
     return (a == 20 || a == 30) && b != null && b <= 9 ? a! + b : null;
   }
 

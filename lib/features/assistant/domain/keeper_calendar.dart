@@ -8,7 +8,14 @@ class KeeperCalendar {
     required DateTime anchor,
     DateTime? previous,
   }) {
-    final key = dateKey(raw, anchor, previous: previous);
+    // This API also serves recurrence bounds and saved-record lookup: keep
+    // their established year semantics independent of forward draft dates.
+    final key = _dateKey(
+      raw,
+      anchor,
+      previous: previous,
+      nextOccurrence: false,
+    );
     return key == null ? null : DateTime.tryParse(key);
   }
 
@@ -188,7 +195,18 @@ class KeeperCalendar {
     );
   }
 
-  static String? dateKey(String? raw, DateTime localNow, {DateTime? previous}) {
+  static String? dateKey(
+    String? raw,
+    DateTime localNow, {
+    DateTime? previous,
+  }) => _dateKey(raw, localNow, previous: previous, nextOccurrence: true);
+
+  static String? _dateKey(
+    String? raw,
+    DateTime localNow, {
+    DateTime? previous,
+    required bool nextOccurrence,
+  }) {
     if (raw == null) return null;
     var s = _clean(raw);
     final now = localNow.toLocal();
@@ -219,7 +237,12 @@ class KeeperCalendar {
       final day = KeeperRussianTemporal.ordinal(m[1]!);
       final month = KeeperRussianTemporal.months[m[2]]!;
       if (day == null) return null;
-      value = _civilDate(day, month, int.tryParse(m[3] ?? ''), base);
+      value = _civilDate(
+        day,
+        month,
+        int.tryParse(m[3] ?? '') ?? (nextOccurrence ? null : base.year),
+        base,
+      );
     } else {
       s = s.replaceFirst(RegExp(r'^(?:дата|на)\s+(?=\d)'), '');
       final dm = RegExp(r'^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$').firstMatch(s);
@@ -230,7 +253,12 @@ class KeeperCalendar {
         final year = dm != null
             ? int.tryParse(dm[3] ?? '')
             : int.parse(iso![1]!);
-        value = _civilDate(day, month, year, base);
+        value = _civilDate(
+          day,
+          month,
+          year ?? (nextOccurrence ? null : base.year),
+          base,
+        );
       } else {
         final m = RegExp(
           r'^(?:(?:' +
@@ -286,6 +314,14 @@ class KeeperCalendar {
   static final _referenceDateCue = RegExp(
     r'(?:^|\s)(?:за|от|по состоянию на)\s+$',
   );
+  static final _yearQualifier = RegExp(
+    r'(?<![а-я0-9])(?:(?:прошлого|позапрошлого|этого|текущего|будущего|следующего) года|'
+    r'в (?:прошлом|позапрошлом|этом|текущем|будущем|следующем|\d{2,4}) году|'
+    r'\d{2} года)(?![а-я0-9])',
+  );
+  static final _pastCue = RegExp(
+    r'(?<![а-я])(?:вчера|позавчера|(?:день|дня|дней|недел[ьюия]|недель|месяц(?:а|ев)?|год|года|лет) назад)(?![а-я])',
+  );
   static final _occasionDateCue = RegExp(
     r'(?:^|\s)(?:(?:билет[а-я]*|афиш[а-я]*|открытк[а-я]*|подар[а-я]*|'
     r'приглашени[а-я]*|плакат[а-я]*|расписани[а-я]*|брон[а-я]*)\s+'
@@ -305,8 +341,9 @@ class KeeperCalendar {
     if (start < 0 || body.indexOf(title, start + 1) != -1) return all;
     final word = RegExp(r'[а-яa-z0-9]');
     if ((start > 0 && word.hasMatch(body[start - 1])) ||
-        (end < body.length && word.hasMatch(body[end])))
+        (end < body.length && word.hasMatch(body[end]))) {
       return all;
+    }
     final inside = all.where((d) => d.start >= start && d.end <= end).toList();
     if (inside.isEmpty) return all;
     final outside = all.where((d) => d.end <= start || d.start >= end).toList();
@@ -317,8 +354,9 @@ class KeeperCalendar {
     for (final m in inside) {
       final left = body.substring(start, m.start);
       if (!_referenceDateCue.hasMatch(left) &&
-          !(confirmed && _occasionDateCue.hasMatch(left)))
+          !(confirmed && _occasionDateCue.hasMatch(left))) {
         return all;
+      }
     }
     return outside;
   }
@@ -362,11 +400,9 @@ class KeeperCalendar {
     // Do not turn a clipped yearless match ("5 марта прошлого года") into
     // a future date. Explicit modifiers outside the bounded grammar require
     // clarification instead; do not erase or guess an otherwise valid TIME.
-    final qualifiedYear = dates.any(
-      (m) => RegExp(
-        r'^\s+(?:(?:прошлого|позапрошлого|этого|текущего|будущего|следующего) года|в (?:прошлом|позапрошлом|этом|текущем|будущем|следующем) году)(?![а-я])',
-      ).hasMatch(body.substring(m.end)),
-    );
+    final qualifiedYear =
+        dates.isNotEmpty &&
+        (_yearQualifier.hasMatch(body) || _pastCue.hasMatch(body));
     // A standalone colon followed by prose can delimit the title after a
     // valid HH:MM; it is not the first colon of seconds. Conversely, never
     // truncate a malformed/seconds clock to a shorter model or spoken span.

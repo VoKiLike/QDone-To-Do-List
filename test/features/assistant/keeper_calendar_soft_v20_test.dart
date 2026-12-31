@@ -2,12 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/keeper_calendar.dart';
 
+import 'package:qdone/features/assistant/domain/keeper_saved_action.dart';
+
 void main() {
   final today = DateTime(2031, 12, 30, 21);
   test('unqualified civil month/day selects its next occurrence', () {
     for (final pair in {
       '4 января': '2032-01-04',
       'на четвертое января': '2032-01-04',
+      'на тридцать третье января': null,
+      'на двадцать третье января': '2032-01-23',
       '17.02': '2032-02-17',
       '30.12': '2031-12-30',
       '31 декабря': '2031-12-31',
@@ -55,7 +59,32 @@ void main() {
     update: update,
     anchor: today,
   );
+  test('saved records retain current-year lookup across equal titles', () {
+    for (final (source, expected) in [
+      ('04.01', DateTime(2031, 1, 4)),
+      ('4 января', DateTime(2031, 1, 4)),
+      ('04.01.2032', DateTime(2032, 1, 4)),
+    ]) {
+      final match = KeeperSavedRequest.parse(
+        'Найди задачу «Лекция» за $source',
+        localNow: today,
+        hasOpenDraft: false,
+      );
+      expect(match?.request?.sourceDate, expected, reason: source);
+    }
+  });
   test('year qualifier is not dropped from harvested dates', () {
+    for (final text in [
+      'в прошлом году встречались, дата 15 января',
+      'доставить груз в этом году 18 ноября',
+      'в 2030 году на 18 ноября назначили семинар',
+      'дата 18 ноября 29 года',
+      'вчера 18 ноября обсуждали бумаги',
+      'месяц назад 18 ноября состоялась встреча',
+    ]) {
+      final number = text.contains('15 января') ? '15 января' : '18 ноября';
+      expect(parse(text, null, number).date, isNull, reason: text);
+    }
     expect(
       parse(
         'поднять бумаги за 18 ноября прошлого года',
