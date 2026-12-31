@@ -43,7 +43,7 @@ Map<Object?, Object?> parsed(
       },
   ],
 };
-Future<LocalReply> reply(
+Future<LocalReply> _reply(
   _Bridge bridge,
   String s, {
   List<ChatTurn> history = const [],
@@ -78,7 +78,7 @@ void main() {
   test(
     'nominal command produces editable on-time reminder, including date after the prefix; stores original and sends it unchanged to native',
     () async {
-      final b = _Bridge(parsed), r = await reply(b, message);
+      final b = _Bridge(parsed), r = await _reply(b, message);
       expect(b.seen, [message]);
       final d = r.draft!, k = d.keeper!;
       expect(d.title, subject);
@@ -108,7 +108,7 @@ void main() {
       ];
       for (final v in variants) {
         final b = _Bridge((s) => parsed(s, date: v.$2)),
-            d = (await reply(b, v.$1)).draft!;
+            d = (await _reply(b, v.$1)).draft!;
         expect(b.seen, [v.$1]);
         expect(d.keeper?.dateKey, v.$3);
         expect(d.keeper?.timeKey, '14:00');
@@ -122,7 +122,7 @@ void main() {
     () async {
       const full =
           'Поставь напоминание сегодня в 14:00 пересадить алоэ, напомни за час и за 15 минут';
-      final b = _Bridge(parsed), d = (await reply(b, full)).draft!;
+      final b = _Bridge(parsed), d = (await _reply(b, full)).draft!;
       expect(d.keeper?.source, full);
       expect(d.keeper?.reminderSpec?.offsets, [60, 15]);
       expect(d.keeper?.timeKey, '14:00');
@@ -145,7 +145,7 @@ void main() {
       ];
       for (final f in bad) {
         final b = _Bridge(f);
-        expect((await reply(b, message)).draft, isNull);
+        expect((await _reply(b, message)).draft, isNull);
         expect(b.seen, [message]);
       }
     },
@@ -154,7 +154,7 @@ void main() {
     'inactive saved/discarded proposal is never mutated; open or paused card does not get a fresh absolute substitution',
     () async {
       for (final prior in [seed(saved: true), seed(discarded: true)]) {
-        final d = (await reply(
+        final d = (await _reply(
           _Bridge(parsed),
           message,
           history: [prior],
@@ -164,7 +164,7 @@ void main() {
       }
       for (final prior in [seed(), seed(paused: true)]) {
         final b = _Bridge(parsed),
-            d = (await reply(b, message, history: [prior])).draft!;
+            d = (await _reply(b, message, history: [prior])).draft!;
         expect(d.title, 'собрать набор');
         expect(d.keeper?.id, 'old-id');
         expect(d.keeper?.timeKey, '17:06');
