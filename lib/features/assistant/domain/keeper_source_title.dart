@@ -205,6 +205,94 @@ final class KeeperSourceTitle {
     return joined;
   }
 
+  /// Keep two explicitly coordinated actions as one literal title only when
+  /// both are native TITLE fragments and share one source-proven date and
+  /// clock. A comma/conjunction alone cannot establish one task; the rest of
+  /// the utterance must be fully consumed by the two schedule spans and an
+  /// optional task introduction. Never consume a second task or correction,
+  /// infer a checklist, alter a date, or bridge an unrelated model label.
+  static String? joinScheduledActions(String source, List<Map> spans) {
+    final parts = spans.where((s) => s['label'] == 'TITLE').toList()
+      ..sort((a, b) => (a['start'] as int).compareTo(b['start'] as int));
+    final dates = spans.where((s) => s['label'] == 'DATE').toList();
+    final times = spans.where((s) => s['label'] == 'TIME').toList();
+    if (parts.length != 2 ||
+        dates.length != 1 ||
+        times.length != 1 ||
+        spans.length != 4) {
+      return null;
+    }
+    final a = parts.first['start'] as int, b = parts.first['end'] as int;
+    final c = parts.last['start'] as int, d = parts.last['end'] as int;
+    if (a < 0 || a >= b || b >= c || c >= d || d > source.length || d - a > 160) {
+      return null;
+    }
+    for (final span in spans) {
+      final lo = span['start'] as int, hi = span['end'] as int;
+      if (lo < 0 ||
+          lo >= hi ||
+          hi > source.length ||
+          source.substring(lo, hi) != span['text']) {
+        return null;
+      }
+    }
+
+    final left = source.substring(a, b), right = source.substring(c, d);
+    final gap = source.substring(b, c);
+    final title = source.substring(a, d);
+    final headAction = RegExp(
+      r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?|йте|ите|ьте)(?=\s|$)',
+      caseSensitive: false,
+    );
+    final connector = RegExp(
+      r'^\s*(?:,\s*(?:и\s+)?|и\s+)\s*$',
+      caseSensitive: false,
+    );
+    final attachedConnector = RegExp(r'(?:\s+и|,)\s*$', caseSensitive: false);
+    if (!headAction.hasMatch(left) ||
+        !_action.hasMatch(right) ||
+        !(connector.hasMatch(gap) ||
+            RegExp(r'^\s+$').hasMatch(gap) &&
+                attachedConnector.hasMatch(left))) {
+      return null;
+    }
+    if (_meta.hasMatch(title) ||
+        RegExp(
+          r'[.:;«»"“”\r\n\d]|(?<![а-яё])(?:не|нет|отдельно|ещё|еще|затем|задача|задачи|задач|перенеси|исправь|замени|удали|отмени)(?![а-яё])',
+          caseSensitive: false,
+        ).hasMatch(title)) {
+      return null;
+    }
+    if (','.allMatches(title).length > 1) return null;
+
+    // Mask precisely these four validated ranges. A second unparsed clock,
+    // condition, title, explicit task count or negation necessarily remains.
+    var residual = source;
+    final ordered = [...spans]
+      ..sort((x, y) => (y['start'] as int).compareTo(x['start'] as int));
+    var previous = source.length;
+    for (final span in ordered) {
+      final lo = span['start'] as int, hi = span['end'] as int;
+      if (hi > previous) return null;
+      previous = lo;
+      residual = residual.replaceRange(lo, hi, ' ' * (hi - lo));
+    }
+    // This gap was already proven to be only a coordinating delimiter.
+    residual = residual.replaceRange(b, c, ' ' * (c - b));
+    residual = residual.trimLeft();
+    final command = _command.firstMatch(residual);
+    if (command != null) residual = residual.substring(command.end);
+    // Only structural schedule prepositions and ordinary delimiters remain.
+    // No implicit second task or incomplete semantic source is discarded.
+    if (!RegExp(
+      r'^(?:\s|[,.]|(?:в|во|на|к)(?![а-яё]))*$',
+      caseSensitive: false,
+    ).hasMatch(residual)) {
+      return null;
+    }
+    return title;
+  }
+
   static String? recover(
     String parentInput, {
     required String? modelTitle,

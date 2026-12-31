@@ -5,6 +5,7 @@ import '../domain/keeper_pending_clause.dart';
 import '../domain/keeper_repeat_spec.dart';
 import '../domain/keeper_repeat_anchor.dart';
 import '../domain/keeper_source_title.dart';
+import '../domain/keeper_create_retry.dart';
 import '../domain/keeper_source_category.dart';
 import 'package:qdone/features/assistant/domain/keeper_fields.dart';
 import '../domain/keeper_calendar.dart';
@@ -539,6 +540,31 @@ class KeeperLiteModel implements LocalConversationModel {
       );
     }
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+    // One source-preserving second opinion only with no active draft. Do
+    // not re-route contextual corrections, parser-owned clauses, or safety
+    // decisions. Native CREATE/CREATE/NONE remains mandatory.
+    if (depth == 0 &&
+        active == null &&
+        !requireGroundedCreate &&
+        bridgeInput == input &&
+        !attrs.found &&
+        repeat == null &&
+        reminders == null) {
+      final retry = KeeperCreateRetry.prepare(bridgeInput, result, localNow);
+      if (retry != null) {
+        try {
+          final second = await _predict(retry.projected, '');
+          if (stop.isCancelled) {
+            throw const FormatException('Запрос остановлен.');
+          }
+          result = retry.accept(second) ?? result;
+        } on PlatformException {
+          // A successful original inference is still available. Failed
+          // optional normalization cannot authorize a draft.
+        }
+      }
+    }
+    if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
     if (requireGroundedCreate &&
         (result['intent'] != 'CREATE' ||
             result['decision'] != 'CREATE' ||
@@ -1034,9 +1060,10 @@ class KeeperLiteModel implements LocalConversationModel {
       );
       if (recovered != null) fields['DATE'] = [recovered];
     }
-    // Two or more native TITLE fragments in one contiguous source phrase
-    // are not competing titles. Recover only the section the model actually
-    // highlighted; never concatenate over a date, metadata or punctuation.
+    // Native TITLE fragmentation can be recovered without changing intent.
+    // Ordinary contiguous fragments keep the strict separator rule; a second
+    // action requires a single source-proven date and clock plus a fully
+    // consumed conjunction/comma grammar.
     if (!update &&
         quotedTitle == null &&
         fields['TITLE'] != null &&
@@ -1046,7 +1073,18 @@ class KeeperLiteModel implements LocalConversationModel {
         effectiveSpans,
         fields['TITLE']!,
       );
-      if (joinedTitle != null) fields['TITLE'] = [joinedTitle];
+      final coordinated =
+          joinedTitle == null &&
+              result['authorization'] == 'NONE' &&
+              fields['DATE']?.length == 1 &&
+              fields['TIME']?.length == 1 &&
+              KeeperCalendar.dateKey(fields['DATE']!.single, now) != null &&
+              KeeperCalendar.timeKey(fields['TIME']!.single) != null
+          ? KeeperSourceTitle.joinScheduledActions(parentInput, effectiveSpans)
+          : null;
+      if (joinedTitle != null || coordinated != null) {
+        fields['TITLE'] = [joinedTitle ?? coordinated!];
+      }
     }
     final relativeEdit =
         update &&
