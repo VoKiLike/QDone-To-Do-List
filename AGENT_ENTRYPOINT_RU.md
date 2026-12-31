@@ -45,6 +45,9 @@
 
 - `KeeperLiteModel.reply` → `KeeperTimedAction` → `KeeperReview`: явный новый запрос напоминания с одним обоснованным абсолютным сроком не маршрутизируется как изменение предварительного интервала. Поддерживается сигнал в момент задачи (`[0]`); явно заданный интервал не заменяется. Защита черновика, ручная проверка и запрет автоматического сохранения прежние. Регрессия: `test/features/assistant/keeper_absolute_reminder_test.dart`.
 
+- `KeeperColloquialCue` (domain/keeper_colloquial_cue.dart) и `KeeperSourceTitle`: узкие разговорные команды начала записи, например «закинь таску»; допускается один дополнительный разбор того же текста текущей моделью только для новой задачи с исходными точными границами TITLE/DATE/TIME. Сами слова названия не подменяются. Никаких действий над существующими задачами или записи из распознанной команды.
+- `KeeperCardActions` передаёт стабильный одноразовый app draft ID в локальную транзакцию для одиночных карточек; повторный тап или восстановление карточки после сбоя не создают дубликат. Тесты `keeper_colloquial_cue_test.dart` и `keeper_batch_sqlite_test.dart`.
+
 ## Состояние проверки 1.0.7 (31.12.2026, история)
 
 - Импортирован `QDone-1.0.7-Soft.bundle` (SHA-256 `b5ee1d6b6ea789feba216302796302863c941658f72b1a9b85a1b38b2f01aaa2`): `git bundle verify` — OK; ref `refs/heads/handoff/qdone-1.0.7` → commit `6bbbe024a038c8a486942d80effe66ac225dac0a`; fast-forward от `main` `844a093143192a4f7a04204f2bf223034178be17` в ветку `release/1.0.7-soft`; force-push и переписывание истории не использовались. GPL-3.0-only, applicationId `com.qbix.qdone`, namespace `com.volkoweb.qdone`, production-подпись, формат `.qkeeper`, trust anchor и веса KEEPER Lite 0.20 не менялись.
