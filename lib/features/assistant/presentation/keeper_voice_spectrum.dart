@@ -437,7 +437,8 @@ class _SpectrumState extends ChangeNotifier {
   }
 
   // Do not restart the frame ticker 25 times/second for silence packets.
-  bool get hasPendingWork => _levelTarget > 0 ||
+  bool get hasPendingWork =>
+      _levelTarget > 0 ||
       level > 0 ||
       bands.any((v) => v != 0) ||
       waveform.any((v) => v != 0);
@@ -551,7 +552,8 @@ class KeeperVoiceRayShape {
   static double displayActivity(double level) {
     final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
     if (safeLevel <= quietFloor) return 0;
-    final perceptual = math.log(1 + (safeLevel - quietFloor) / _knee) / _logRange;
+    final perceptual =
+        math.log(1 + (safeLevel - quietFloor) / _knee) / _logRange;
     return math.pow(perceptual.clamp(0.0, 1.0), 0.72).toDouble();
   }
 
