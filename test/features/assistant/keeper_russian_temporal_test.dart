@@ -55,14 +55,15 @@ void main() {
     }
   });
 
-  test('calendar uses local civil day and does not roll old dates forward', () {
+  test('only yearless month/day rolls to its next local occurrence', () {
     final now = DateTime(2026, 12, 30, 21, 05);
     for (final (raw, expected) in <(String, String?)>[
       ('через четыре дня', '2027-01-03'),
       ('через один день', '2026-12-31'),
       ('31 декабря', '2026-12-31'),
       ('третьего января 2027', '2027-01-03'),
-      ('третьего января', null),
+      ('третьего января', '2027-01-03'),
+      ('третьего января 2026', null),
       ('тридцать первого ноября', null),
       ('в это воскресенье', '2027-01-03'),
       ('в следующую среду', '2027-01-06'),
