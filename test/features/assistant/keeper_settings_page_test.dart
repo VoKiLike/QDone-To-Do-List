@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +27,11 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var installed = false, imports = 0, opens = 0;
       var invalidImport = false;
-      var sourceOpens = false;
+      var downloads = 0;
+      var mode = 'private';
+      var cancelCalls = 0;
+      String? lastUrl;
+      final stalled = Completer<bool>();
       var selectedVersion = '0.11';
       messenger.setMockMethodCallHandler(KeeperBridge.channel, (c) async {
         switch (c.method) {
@@ -36,6 +41,24 @@ void main() {
             imports++;
             if (invalidImport) throw PlatformException(code: 'verification');
             installed = true;
+            return true;
+          case 'hubInstall':
+            downloads++;
+            lastUrl = (c.arguments as Map?)?['url'] as String?;
+            if (mode == 'private') throw PlatformException(code: 'private');
+            if (mode == 'stall') return stalled.future;
+            return true;
+          case 'hubProgress':
+            return {
+              'phase': 'loading',
+              'received': 4000000,
+              'expected': 16000000,
+            };
+          case 'hubCancel':
+            cancelCalls++;
+            if (!stalled.isCompleted) {
+              stalled.completeError(PlatformException(code: 'cancelled'));
+            }
             return true;
           case 'release':
             return null;
@@ -51,7 +74,7 @@ void main() {
         if (c.method == 'openKeeperSource') {
           expect(c.arguments, 'huggingface');
           opens++;
-          return sourceOpens;
+          return false;
         }
         return false;
       });
@@ -77,8 +100,8 @@ void main() {
       expect(find.byType(KeeperSettingsPage), findsOneWidget);
       expect(find.text('Установить из файла'), findsOneWidget);
       expect(imports, 0);
-      expect(find.text('Публичный файл пока не опубликован'), findsOneWidget);
-      expect(find.text('Скачать KEEPER Lite с Hugging Face'), findsOneWidget);
+      expect(downloads, 0);
+      expect(find.text('Установить с Hugging Face'), findsOneWidget);
       expect(opens, 0);
       final install = find.byKey(const ValueKey('keeper-local-install'));
       await tester.tap(install);
@@ -111,25 +134,47 @@ void main() {
       await tester.ensureVisible(source);
       await tester.tap(source);
       await tester.pumpRouteFrames();
-      expect(opens, 1);
+      expect(opens, 0);
       expect(imports, 4);
-      expect(
-        find.widgetWithText(
-          SelectableText,
-          'https://huggingface.co/QBiXTeam/keeper-lite',
-        ),
-        findsOneWidget,
+      expect(downloads, 1);
+      expect(lastUrl, isNull);
+      expect(find.textContaining('Нет публичного доступа'), findsOneWidget);
+      expect(find.textContaining('Установлен · версия 0.9'), findsOneWidget);
+      final custom = find.byKey(const ValueKey('keeper-custom-url'));
+      await tester.ensureVisible(custom);
+      await tester.tap(custom);
+      await tester.pumpRouteFrames();
+      const url =
+          'https://huggingface.co/example/models/blob/main/other.qkeeper';
+      await tester.enterText(find.byType(TextField), url);
+      mode = 'ok';
+      await tester.tap(find.widgetWithText(TextButton, 'Установить'));
+      await tester.pumpRouteFrames();
+      expect(downloads, 2);
+      expect(lastUrl, url);
+      expect(find.text('Кипер Lite установлен и проверен.'), findsOneWidget);
+      mode = 'stall';
+      final list = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(ListView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
-      await tester.tap(find.text('Закрыть'));
+      list.position.jumpTo(list.position.minScrollExtent);
       await tester.pumpRouteFrames();
-      expect(opens, 1);
-      sourceOpens = true;
-      await tester.ensureVisible(source);
       await tester.tap(source);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      final cancel = find.text('Отменить загрузку');
+      await tester.ensureVisible(cancel);
+      await tester.tap(cancel);
       await tester.pumpRouteFrames();
-      expect(opens, 2);
-      expect(imports, 4);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(cancelCalls, 1);
+      expect(find.text('Загрузка отменена.'), findsOneWidget);
+      expect(opens, 0);
       final history = find.text('История диалогов');
       await tester.ensureVisible(history);
       await tester.tap(history);

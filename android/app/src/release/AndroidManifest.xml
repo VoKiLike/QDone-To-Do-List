@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Release remains offline. Debug/profile keep Flutter tooling permissions. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Optional, explicit signed-model download only. No cloud inference or background update. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission-sdk-23 android:name="android.permission.INTERNET" tools:node="remove" />
+    <application android:usesCleartextTraffic="false" />
 </manifest>

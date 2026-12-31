@@ -1,4 +1,4 @@
-"""Static regression: official external links, no installer/network grants."""
+"""Static regression: official external links, no installer/overlay grants."""
 from pathlib import Path
 import unittest
 from xml.etree import ElementTree as ET
@@ -10,7 +10,7 @@ NATIVE = MAIN / 'kotlin/com/example/flutter_to_do_list_app'
 
 
 class ManualUpdatePolicyTest(unittest.TestCase):
-    def test_release_remains_offline_without_install_or_overlay_permission(self):
+    def test_release_permits_only_manual_network_use_without_install_or_overlay_permission(self):
         main = ET.parse(MAIN / 'AndroidManifest.xml').getroot()
         release = ET.parse(ROOT / 'android/app/src/release/AndroidManifest.xml').getroot()
         permissions = {child.get(A + 'name') for child in main if child.tag.startswith('uses-permission')}
@@ -19,7 +19,9 @@ class ManualUpdatePolicyTest(unittest.TestCase):
         internet_removals = {child.tag for child in release
                              if child.get(A + 'name') == 'android.permission.INTERNET'
                              and child.get('{http://schemas.android.com/tools}node') == 'remove'}
-        self.assertEqual({'uses-permission', 'uses-permission-sdk-23'}, internet_removals)
+        self.assertEqual({'uses-permission-sdk-23'}, internet_removals)
+        self.assertEqual('false', release.find('application').get(A+'usesCleartextTraffic'))
+        self.assertIsNotNone(release.find("uses-permission[@"+A+"name='android.permission.INTERNET']"))
         source = (NATIVE / 'QDoneAbout.kt').read_text()
         self.assertIn('Intent.ACTION_VIEW', source)
         self.assertIn('Intent.CATEGORY_BROWSABLE', source)

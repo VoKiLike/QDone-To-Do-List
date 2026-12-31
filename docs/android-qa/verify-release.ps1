@@ -49,10 +49,17 @@ foreach ($label in $abiSets.Keys) {
     $fingerprint = $match.Groups[1].Value.ToLowerInvariant()
     if ($referenceFingerprint -and ($referenceFingerprint -ne $fingerprint)) { throw 'APK signatures differ.' }
     $referenceFingerprint = $fingerprint
-    $json = (& $py $inspect $file --expect-id com.qbix.qdone --expect-name $Version --expect-code $versionCodes[$label] --expect-abis $abiSets[$label] --require-aot --require-offline) -join "`n"
+    $networkArgs = @()
+    if ([version]$Version -lt [version]'1.0.8') { $networkArgs = @('--require-offline') }
+    $json = (& $py $inspect $file --expect-id com.qbix.qdone --expect-name $Version --expect-code $versionCodes[$label] --expect-abis $abiSets[$label] --require-aot @networkArgs) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "ID, version, native libraries or ABI check failed: $label." }
     $meta = $json | ConvertFrom-Json
     $permissions = @($meta.declaredPermissions)
+    # Historic releases through 1.0.7 prohibit networking; 1.0.8+ add explicit model transfer.
+    if ([version]$Version -ge [version]'1.0.8') {
+        if ($permissions -notcontains 'android.permission.INTERNET') { throw "Missing model download permission for $label." }
+    }
+    if ($permissions -contains 'android.permission.REQUEST_INSTALL_PACKAGES') { throw "Forbidden package installer permission for $label." }
     if ($permissions -contains 'android.permission.SYSTEM_ALERT_WINDOW') { throw "Forbidden SYSTEM_ALERT_WINDOW permission for $label." }
     if ($permissions -notcontains 'android.permission.RECORD_AUDIO') { throw "Missing RECORD_AUDIO permission for $label." }
     if ($meta.label -ne 'QDone') { throw "Unexpected app label for ${label}: $($meta.label)" }

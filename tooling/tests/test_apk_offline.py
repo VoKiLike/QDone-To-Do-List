@@ -26,10 +26,10 @@ class OfflineAudit(unittest.TestCase):
         self.assertEqual(names, ['android.permission.ACCESS_NETWORK_STATE'])
         CHECK.assert_offline({'declaredPermissions': names})
 
-    def test_release_merger_removes_permission_without_affecting_debug(self):
+    def test_release_allows_only_normal_internet_permission_for_model_fetch(self):
         root = ET.parse(ROOT / 'android/app/src/release/AndroidManifest.xml').getroot()
         android = '{http://schemas.android.com/apk/res/android}'
         tools = '{http://schemas.android.com/tools}'
-        for tag in ('uses-permission', 'uses-permission-sdk-23'):
-            self.assertTrue(any(it.get(android + 'name') == INTERNET and
-                                it.get(tools + 'node') == 'remove' for it in root.findall(tag)))
+        network = [x for x in root if x.get(android+'name') == INTERNET]
+        self.assertEqual([x.tag for x in network if x.get(tools+'node') != 'remove'], ['uses-permission'])
+        self.assertEqual('false', root.find('application').get(android+'usesCleartextTraffic'))

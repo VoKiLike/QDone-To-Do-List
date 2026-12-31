@@ -104,6 +104,13 @@ public final class KeeperPack {
     }
     /** The caller owns a fresh staging directory and only promotes after an actual CPU smoke run. */
     public static String unpack(InputStream source,File staging)throws Exception{
+        return unpack(source,staging,false);
+    }
+    /** Remote packages must authenticate the manifest before any payload extraction. */
+    public static String unpackSigned(InputStream source,File staging)throws Exception{
+        return unpack(source,staging,true);
+    }
+    private static String unpack(InputStream source,File staging,boolean signedOnly)throws Exception{
         if(staging.list()==null||staging.list().length!=0)throw new IOException("Expected empty staging directory");
         boolean[] seen=new boolean[NAMES.length];int count=0,matched=ALL;Release release=null;
         // Bound raw document length too, including compressed input and central directory.
@@ -115,6 +122,8 @@ public final class KeeperPack {
             // Stream local entries first: reject duplicates and unbounded expansion before indexing a directory.
             try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(new FileInputStream(archive)))){
                 ZipEntry e=zip.getNextEntry();
+                if(signedOnly && (e==null || !MANIFEST.equals(e.getName())))
+                    throw new IOException("Downloaded pack must be signed");
                 if(e!=null&&MANIFEST.equals(e.getName())){
                     byte[] raw=readLimit(zip,2048);zip.closeEntry();e=zip.getNextEntry();
                     if(e==null||!SIG.equals(e.getName()))throw new IOException("Missing model signature");

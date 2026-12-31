@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import com.volkoweb.qdone.keeper.KeeperPack
+import com.volkoweb.qdone.keeper.KeeperHub
 import com.volkoweb.qdone.keeper.KeeperInstall
 import com.volkoweb.qdone.keeper.KeeperSession
 import io.flutter.embedding.engine.FlutterEngine
@@ -15,14 +16,23 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.Executors
 
 internal fun registerKeeperPreview(engine: FlutterEngine) {
     if (!engine.plugins.has(KeeperPlugin::class.java)) engine.plugins.add(KeeperPlugin())
 }
 
-/** Local, explicitly selected bytes only. No permissions, network, tasks database or scheduler. */
+/** Only an explicit hubInstall opens HTTPS. Prediction and local import never use the network. */
 internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.ActivityResultListener, MethodChannel.MethodCallHandler {
+    private companion object {
+        // App engines share the same private model directories; never rotate a
+        // directory underneath another engine's prediction, import or removal.
+        val filesLock = Any()
+        val epoch = java.util.concurrent.atomic.AtomicLong()
+        val remoteLease = java.util.concurrent.atomic.AtomicBoolean()
+    }
+    private var sessionEpoch = -1L
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var activity: ActivityPluginBinding? = null
@@ -33,6 +43,7 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
     private var version: String? = null // worker only
     private var pending: MethodChannel.Result? = null
     private var session: KeeperSession? = null // worker only
+    @Volatile private var hub: KeeperHub? = null
     private var attached = false
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -45,6 +56,7 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
     }
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         attached = false
+        hub?.cancel()
         channel.setMethodCallHandler(null)
         worker.execute { closeSession() }
         worker.shutdown()
@@ -59,6 +71,7 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
     override fun onDetachedFromActivity() {
         onDetachedFromActivityForConfigChanges()
         pending?.success(false); pending = null
+        hub?.cancel()
     }
     private fun closeSession() {
         val old = session
@@ -67,13 +80,14 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
     }
     private fun openCurrent(): KeeperSession {
         val checked = KeeperPack.verify(directory)
-        return KeeperSession(directory).also { session = it; version = checked }
+        return KeeperSession(directory).also { session = it; version = checked; sessionEpoch = epoch.get() }
     }
     private fun finishPrevious() {
         // Once current has opened, cleanup can retry on next load.
         try { KeeperInstall.finish(previous) } catch (_:Exception) {}
     }
     private fun load(): KeeperSession {
+        if (session != null && sessionEpoch != epoch.get()) closeSession()
         return session ?: run {
             KeeperInstall.recover(directory, previous)
             val opened = try { openCurrent() }
@@ -99,8 +113,10 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
     private fun run(result: MethodChannel.Result, block: () -> Any?) {
         worker.execute {
             try {
-                val value = block()
+                val value = synchronized(filesLock) { block() }
                 main.post { if (attached) result.success(value) }
+            } catch (e: KeeperHub.Problem) {
+                main.post { if (attached) result.error(e.code, "Не удалось завершить установку.", null) }
             } catch (e: KeeperPack.Incompatible) {
                 main.post { if (attached) result.error("incompatible", "Версия протокола модели не поддерживается.", null) }
             } catch (e: Exception) {
@@ -124,13 +140,37 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
             }
             "release" -> run(result) { closeSession(); null }
             "remove" -> run(result) {
-                closeSession()
+                closeSession(); epoch.incrementAndGet()
                 KeeperInstall.clear(stage); KeeperInstall.clear(previous); KeeperInstall.clear(directory)
                 true
             }
+            "hubProgress" -> {
+                val h = hub
+                result.success(if (h == null) null else mapOf("phase" to h.phase, "received" to h.received, "expected" to h.expected))
+            }
+            "hubCancel" -> result.success(hub?.cancel() ?: false)
+            "hubInstall" -> {
+                if (activity == null || hub != null || pending != null || !remoteLease.compareAndSet(false,true)) {
+                    result.error("busy", "Установка уже выполняется или окно закрыто.", null); return
+                }
+                val url = call.argument<String>("url")
+                val h = KeeperHub()
+                hub = h
+                run(result) {
+                    try {
+                        h.run(url) { input -> installFrom(input, h) }
+                        true
+                    } catch (e: java.io.IOException) {
+                        if (e !is KeeperHub.Problem && e !is KeeperPack.Incompatible && h.phase == "loading") {
+                            throw KeeperHub.Problem("network")
+                        }
+                        throw e
+                    } finally { hub = null; remoteLease.set(false) }
+                }
+            }
             "import" -> {
                 val a=activity?.activity
-                if (a==null || pending!=null) { result.error("busy","Выбор файла пока недоступен.",null);return }
+                if (a==null || pending!=null || hub!=null) { result.error("busy","Выбор файла пока недоступен.",null);return }
                 pending=result
                 try { a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE); type="*/*"
@@ -147,12 +187,17 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
         val uri=data?.data
         if(resultCode!=Activity.RESULT_OK || uri==null || resolver==null){r.success(false);return true}
         run(r) {
+            val input=resolver.openInputStream(uri)?:error("file unavailable")
+            input.use { installFrom(it, null) }
+        }
+        return true
+    }
+    private fun installFrom(input:InputStream,h:KeeperHub?):Boolean {
             KeeperInstall.recover(directory, previous)
             KeeperInstall.clear(stage)
             if(!stage.mkdir())error("staging")
             try{
-                val input=resolver.openInputStream(uri)?:error("file unavailable")
-                input.use { KeeperPack.unpack(it,stage) }
+                val candidateVersion = if (h == null) KeeperPack.unpack(input,stage) else KeeperPack.unpackSigned(input,stage)
                 val candidate=KeeperSession(stage)
                 try { check(candidate.predict("Напомни купить хлеб","").containsKey("intent")) }
                 finally { candidate.close() }
@@ -165,7 +210,14 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
                         finishPrevious()
                     } catch (e:Exception) { closeSession() }
                 }
-                closeSession()
+                // load() may have recovered a newer previous release. Compare
+                // the actually opened version, not a stale directory snapshot.
+                val currentVersion = version
+                if(h != null && currentVersion!=null && KeeperHub.compareVersions(candidateVersion,currentVersion)<0) {
+                    throw KeeperHub.Problem("older")
+                }
+                h?.beginCommit()
+                closeSession(); epoch.incrementAndGet()
                 KeeperInstall.promote(directory,stage,previous)
                 try { openCurrent() }
                 catch (failure:Exception) {
@@ -180,9 +232,7 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
                 // A cleanup error must not falsely report a completed swap as a failed import.
                 // Recovery will retry cleanup after restart.
                 finishPrevious()
-                true
+                return true
             } finally { if(stage.exists())stage.deleteRecursively() }
-        }
-        return true
     }
 }
