@@ -81,6 +81,11 @@ typedef KeeperReminderSourceRange = ({int start, int end});
 /// an offset from model logits after this parser has requested clarification.
 final class KeeperReminderEdit {
   const KeeperReminderEdit._(this._ops, this.ranges);
+
+  /// Only for a grounded, explicitly requested absolute reminder on a new card.
+  factory KeeperReminderEdit.atDue() => const KeeperReminderEdit._([
+    (kind: _Kind.all, offsets: [0], previous: null),
+  ], []);
   final List<_Op> _ops;
   final List<KeeperReminderSourceRange> ranges;
   String mask(String source) {

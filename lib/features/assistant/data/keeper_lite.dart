@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:qdone/features/tasks/domain/entities/recurrence_rule.dart';
 import '../domain/keeper_reminder_spec.dart';
+import '../domain/keeper_timed_action.dart';
 import '../domain/keeper_pending_clause.dart';
 import '../domain/keeper_repeat_spec.dart';
 import '../domain/keeper_repeat_anchor.dart';
@@ -270,13 +271,23 @@ class KeeperLiteModel implements LocalConversationModel {
     if (clarification != null) return clarification;
     KeeperTaskAttributes attrs;
     KeeperReminderEdit? reminders;
+    KeeperTimedAction? absoluteAlarm;
     RecurrenceRule? repeat;
     String? parsingField;
     try {
       // Parse explicit clauses before the native model; UTF-16 spans below
       // must always be against the exact string passed to predict().
       parsingField = 'REMINDER';
-      reminders = KeeperReminderEdit.parse(input);
+      final maskedHead = active == null && depth == 0
+          ? KeeperTimedAction.maskNominalHead(input)
+          : null;
+      if (maskedHead != null) {
+        final tail = KeeperReminderEdit.parse(maskedHead);
+        final parent = tail == null ? input : _removeReminder(input, tail);
+        absoluteAlarm = KeeperTimedAction.parse(parent, localNow);
+        if (absoluteAlarm != null) reminders = tail;
+      }
+      if (absoluteAlarm == null) reminders = KeeperReminderEdit.parse(input);
       final parent = reminders == null
           ? input
           : _removeReminder(input, reminders);
@@ -751,15 +762,29 @@ class KeeperLiteModel implements LocalConversationModel {
         ),
       );
     }
+    if (absoluteAlarm != null &&
+        (bridgeInput != absoluteAlarm.source ||
+            !absoluteAlarm.ground(result))) {
+      return LocalReply(
+        text: 'Уточните действие, дату и точное время напоминания.',
+      );
+    }
+    // Calendar.phrases excludes reminder-setting clauses. Mask only the
+    // validated create-reminder prefix; all native UTF-16 ranges still point
+    // at exactly the original title, date and time; retain full source below.
     final reply = propose(
-      attrs.input,
+      absoluteAlarm == null
+          ? attrs.input
+          : KeeperTimedAction.maskNominalHead(bridgeInput)!,
       result,
       active,
       localNow: localNow,
       sourceInput: input,
       parsedAttributes: attrs,
       parsedRepeat: repeat,
-      parsedReminders: reminders,
+      parsedReminders:
+          reminders ??
+          (absoluteAlarm == null ? null : KeeperReminderEdit.atDue()),
     );
     if (requireGroundedCreate) {
       final d = reply.draft;
