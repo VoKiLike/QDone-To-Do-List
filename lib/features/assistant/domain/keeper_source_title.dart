@@ -224,7 +224,12 @@ final class KeeperSourceTitle {
     }
     final a = parts.first['start'] as int, b = parts.first['end'] as int;
     final c = parts.last['start'] as int, d = parts.last['end'] as int;
-    if (a < 0 || a >= b || b >= c || c >= d || d > source.length || d - a > 160) {
+    if (a < 0 ||
+        a >= b ||
+        b >= c ||
+        c >= d ||
+        d > source.length ||
+        d - a > 160) {
       return null;
     }
     for (final span in spans) {
