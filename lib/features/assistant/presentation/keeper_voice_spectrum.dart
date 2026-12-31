@@ -360,7 +360,7 @@ class _SpectrumInkState extends State<_SpectrumInk>
     if (_reduced) {
       _stopTicker();
       _ink.step(1, snap: true);
-    } else if (!_ticker.isActive) {
+    } else if (!_ticker.isActive && _ink.hasPendingWork) {
       _last = Duration.zero;
       _ticker.start();
     }
@@ -436,9 +436,24 @@ class _SpectrumState extends ChangeNotifier {
     }
   }
 
+  // Do not restart the frame ticker 25 times/second for silence packets.
+  bool get hasPendingWork => _levelTarget > 0 ||
+      level > 0 ||
+      bands.any((v) => v != 0) ||
+      waveform.any((v) => v != 0);
+
   void target(KeeperVoiceSpectrumFrame frame) {
     _sampleAge = 0;
-    _levelTarget = _bounded(frame.level, 0);
+    final rawLevel = _bounded(frame.level, 0);
+    // The microphone delivers normalized signed PCM (int16 / 32768).
+    // Only the visual meter is gated; the exact same PCM still goes to ASR.
+    if (rawLevel <= KeeperVoiceRayShape.quietFloor) {
+      _levelTarget = 0;
+      _bandTarget.fillRange(0, bandCount, 0);
+      _waveTarget.fillRange(0, sampleCount, 0);
+      return;
+    }
+    _levelTarget = rawLevel;
     _resample(frame.bands, _bandTarget, 0);
     _resample(frame.waveform, _waveTarget, -1);
   }
@@ -459,12 +474,16 @@ class _SpectrumState extends ChangeNotifier {
     double approach(double a, double b, {bool fast = false}) {
       final delta = b - a;
       final rise = b.abs() > a.abs();
-      final time = fast ? 0.035 : (rise ? 0.045 : 0.12);
-      final interpolated = snap || delta.abs() < 0.002
+      // Signed peaks represent a new audio window, not a phase-aligned
+      // waveform. A short attack keeps successive windows from cancelling
+      // each other. RMS/band release remains smoother than the live trace.
+      final time = fast ? (b == 0 ? 0.055 : 0.012) : (rise ? 0.035 : 0.135);
+      const epsilon = 0.00006;
+      final interpolated = snap || delta.abs() < epsilon
           ? b
           : a + delta * (1 - math.exp(-dt / time));
-      final next = (interpolated - b).abs() < 0.002 ? b : interpolated;
-      moving |= (next - b).abs() >= 0.002;
+      final next = (interpolated - b).abs() < epsilon ? b : interpolated;
+      moving |= (next - b).abs() >= epsilon;
       updated |= next != a;
       return next;
     }
@@ -476,7 +495,7 @@ class _SpectrumState extends ChangeNotifier {
     for (var i = 0; i < waveform.length; i++) {
       waveform[i] = approach(waveform[i], _waveTarget[i], fast: true);
     }
-    if (!snap && _sampleAge <= 0.25 && level > 0.006) {
+    if (!snap && _sampleAge <= 0.25) {
       final voice = KeeperVoiceRayShape.displayActivity(level);
       if (voice > 0.01) {
         // A slow native carousel: 360 degrees in roughly 12–16 seconds of
@@ -521,9 +540,19 @@ class KeeperVoiceRayShape {
   final _energy = List<double>.filled(_bandCount, 0);
   double activity = 0;
 
+  // Normalized int16 RMS. The prior 0.006 gate (-44.4 dBFS) hid quiet
+  // voices on low-gain handsets. Retain a true quiet floor (-58.4 dBFS),
+  // apply a gentle perceptual/log curve above it, and reserve full scale
+  // for digital full-scale PCM instead of saturating already near 0.22 RMS.
+  static const quietFloor = 0.0012;
+  static const _knee = 0.00065;
+  static final _logRange = math.log(1 + (1 - quietFloor) / _knee);
+
   static double displayActivity(double level) {
     final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
-    return (math.sqrt(math.max(0, safeLevel - 0.006)) * 2.15).clamp(0.0, 1.0);
+    if (safeLevel <= quietFloor) return 0;
+    final perceptual = math.log(1 + (safeLevel - quietFloor) / _knee) / _logRange;
+    return math.pow(perceptual.clamp(0.0, 1.0), 0.72).toDouble();
   }
 
   void update(double level, List<double> bands, {double angle = 0}) {
@@ -584,7 +613,8 @@ class KeeperVoiceWaveShape {
   void update(double level, List<double> waveform) {
     final safeLevel = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
     visible = false;
-    if (safeLevel <= 0.006 || waveform.isEmpty) {
+    final activity = KeeperVoiceRayShape.displayActivity(safeLevel);
+    if (activity == 0 || waveform.isEmpty) {
       samples.fillRange(0, sampleCount, 0);
       return;
     }
@@ -598,10 +628,20 @@ class KeeperVoiceWaveShape {
       final b = _safe(waveform[k]);
       _raw[i] = a + (b - a) * (x - j);
     }
-    final gain = (2.15 * math.sqrt(0.16 / math.max(safeLevel, 0.016))).clamp(
-      1.45,
-      4.0,
-    );
+    // Match the visible trace to the same perceptual RMS, while preserving
+    // this frame's actual signed envelope. Low-level PCM needs much more gain
+    // than the former 4x cap. Bound amplification and soft-limit the display
+    // so the loudest windows remain distinct and never overshoot the core.
+    var framePeak = 0.0;
+    for (var i = 0; i < sampleCount; i++) {
+      framePeak = math.max(framePeak, _raw[i].abs());
+    }
+    if (framePeak < 0.00006) {
+      samples.fillRange(0, sampleCount, 0);
+      return;
+    }
+    final desiredPeak = 0.99 * math.pow(activity, 1.15).toDouble();
+    final gain = (desiredPeak / framePeak).clamp(0.0, 80.0);
     for (var i = 0; i < sampleCount; i++) {
       final previous = _raw[math.max(0, i - 1)];
       final next = _raw[math.min(sampleCount - 1, i + 1)];
