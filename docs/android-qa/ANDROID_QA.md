@@ -1,4 +1,4 @@
-# Проверка Android APK QDone 1.0.6
+# Проверка Android APK QDone 1.0.7
 
 Новые production APK имеют `com.qbix.qdone`; версия и базовый код передаются в [verify-release.ps1](verify-release.ps1), а порядок переноса со старого ID описан [здесь](../ANDROID_QBIX_MIGRATION_RU.md).
 
@@ -8,14 +8,23 @@
 
 1. **Подпись и целостность** — `apksigner verify --verbose --print-certs <apk>`. Оба APK должны иметь сертификат SHA-256 `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (`CN=QDone Release, O=QBiX, C=RU`), тот же ключ, что у 1.0.0.
 2. **Метаданные и офлайн-режим** — `python docs/android-qa/inspect-apk.py <apk>` или автоматически:
-   `.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.6 -Version 1.0.6 -BaseCode 69 -ExpectedCertSha256 48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631`.
-   Проверяются `applicationId=com.qbix.qdone`, `versionName=1.0.6`, `versionCode` (Universal `69`, ARM64 `2069`), метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`, отсутствие `INTERNET` и `SYSTEM_ALERT_WINDOW`, наличие `RECORD_AUDIO`, внутренние компоненты namespace `com.volkoweb.qdone`, наличие `libsqlite3.so`/`libonnxruntime.so`/`libonnxruntime4j_jni.so` во всех заявленных ABI, `libqdone_voice.so` и встроенных `voice_asr/*.qgz`/manifest/лицензий на ARM64, `zipalign`, и отсутствие посторонних весов/ключей (`.onnx`, `.qkeeper`, `tokenizer.json`, `contract.json`, `BASE_MODEL_CARD.md`, `manifest.txt`, `manifest.sig`); допустимы только конкретные проверенные `.qgz` TinyASR/Silero.
+   `.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.7 -Version 1.0.7 -BaseCode 70 -ExpectedCertSha256 48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631`.
+   Проверяются `applicationId=com.qbix.qdone`, `versionName=1.0.7`, `versionCode` (Universal `70`, ARM64 `2070`), метка `QDone`, `minSdk 24`, `targetSdk 36`, `debuggable=false`, отсутствие `INTERNET` и `SYSTEM_ALERT_WINDOW`, наличие `RECORD_AUDIO`, внутренние компоненты namespace `com.volkoweb.qdone`, наличие `libsqlite3.so`/`libonnxruntime.so`/`libonnxruntime4j_jni.so` во всех заявленных ABI, `libqdone_voice.so` и встроенных `voice_asr/*.qgz`/manifest/лицензий на ARM64, `zipalign`, и отсутствие посторонних весов/ключей (`.onnx`, `.qkeeper`, `tokenizer.json`, `contract.json`, `BASE_MODEL_CARD.md`, `manifest.txt`, `manifest.sig`); допустимы только конкретные проверенные `.qgz` TinyASR/Silero.
 3. **Выравнивание APK** — `zipalign -c -v 4 <apk>` и `zipalign -c -P 16 -v 4 <apk>` для обоих APK (Build-Tools 36.0.0); проверки должны завершиться успешно.
 4. **Целостность файлов** — `SHA256SUMS.txt` рядом с APK; сравнить хеши перед передачей. `SHA256SUMS.txt` подтверждает целостность файла, но не подпись.
-5. **Установка на тестовом устройстве** — `adb install <apk>` на выделенном тестовом телефоне/эмуляторе. QDone 1.0.6 с `com.qbix.qdone` устанавливается поверх 1.0.5 без удаления и отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview; автоматического обновления поверх старого ID нет. Перенос данных — внешний экспорт/импорт JSON, старую установку не удалять до проверки новой ([инструкция](../ANDROID_QBIX_MIGRATION_RU.md)).
-6. **Данные и системные функции** — проверить обновление с 1.0.5 с сохранением данных и установленной отдельно модели 0.19, переход с внешним JSON, запросы KEEPER к фактическому расписанию, группу из 2–5 задач и действие над сохранённой задачей с отдельным подтверждением, уточнение заголовка/категории/энергии и границы списка, уведомления после блокировки, виджет и установку `.qkeeper` 0.16 и отдельно подписанной 0.19 через системный выбор файла. Проверить голосовой ввод QBiX Voice Spectrum на ARM64 и текстовый режим на остальных ABI. Подробный чек-лист — [RELEASE_READINESS_RU.md](../RELEASE_READINESS_RU.md).
+5. **Установка на тестовом устройстве** — `adb install <apk>` на выделенном тестовом телефоне/эмуляторе. QDone 1.0.7 с `com.qbix.qdone` устанавливается поверх 1.0.6 без удаления и отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview; автоматического обновления поверх старого ID нет. Перенос данных — внешний экспорт/импорт JSON, старую установку не удалять до проверки новой ([инструкция](../ANDROID_QBIX_MIGRATION_RU.md)).
+6. **Данные и системные функции** — проверить обновление с 1.0.6 с сохранением данных и установленной отдельно модели 0.19, переход с внешним JSON, запросы KEEPER к фактическому расписанию, группу из 2–5 задач и действие над сохранённой задачей с отдельным подтверждением, уточнение заголовка/категории/энергии и границы списка, уведомления после блокировки, виджет и установку `.qkeeper` 0.16 и отдельно подписанной 0.19 через системный выбор файла. Проверить голосовой ввод QBiX Voice Spectrum на ARM64 и текстовый режим на остальных ABI. Подробный чек-лист — [RELEASE_READINESS_RU.md](../RELEASE_READINESS_RU.md).
 
-## Ожидаемые значения 1.0.6
+## Ожидаемые значения 1.0.7
+
+| APK | versionCode | ABI |
+|---|---:|---|
+| `QDone-1.0.7-universal.apk` | 70 | `armeabi-v7a`, `arm64-v8a`, `x86_64` |
+| `QDone-1.0.7-arm64-v8a.apk` | 2070 | `arm64-v8a` |
+
+Фактические размеры и SHA-256 вычисляются по новой подписанной сборке.
+
+## Значения 1.0.6 (история)
 
 | APK | versionCode | ABI | Размер (байт) | SHA-256 |
 |---|---:|---|---:|---|

@@ -1,6 +1,6 @@
-# Сборка и выпуск QDone 1.0.6
+# Сборка и выпуск QDone 1.0.7
 
-Документ описывает production-сборку Android-релиза 1.0.6+69 с постоянным ID `com.qbix.qdone`. Перенос со старых ID и внешний JSON — [ANDROID_QBIX_MIGRATION_RU.md](ANDROID_QBIX_MIGRATION_RU.md). Для новых версий используются универсальные скрипты `tooling/build_release.ps1` и `docs/android-qa/verify-release.ps1`; скрипты `1.0.2` оставлены для исторической сборки старого ID.
+Документ описывает production-сборку Android-релиза 1.0.7+70 с постоянным ID `com.qbix.qdone`. Перенос со старых ID и внешний JSON — [ANDROID_QBIX_MIGRATION_RU.md](ANDROID_QBIX_MIGRATION_RU.md). Для новых версий используются универсальные скрипты `tooling/build_release.ps1` и `docs/android-qa/verify-release.ps1`; скрипты `1.0.2` оставлены для исторической сборки старого ID.
 
 ## Требования к сборочной среде
 
@@ -11,7 +11,7 @@
 - Rust stable `1.101.0` (edition 2024), `cargo` и `rustc` в `PATH` при вызове CMake; выполнено `rustup target add aarch64-linux-android`.
 - Сеть нужна только для первичной загрузки зависимостей Gradle/pub; приложение и release-APK работают офлайн.
 
-## Голосовой ввод QBiX Voice Spectrum (1.0.6)
+## Голосовой ввод QBiX Voice Spectrum (с 1.0.6)
 
 - Для нативной ARM64-сборки нужны Rust stable `1.101.0` с поддержкой edition 2024, CMake `3.22.1`, NDK `28.2.13676358`, `cargo` и `rustc` в `PATH` и target `aarch64-linux-android`. CMake собирает закреплённый TinyASR локально с `--offline --locked`; на остальных ABI обычный текстовый ввод, ASR не запускается.
 - Перед сборкой проверить ресурсы: `python tooling/voice_asr/verify_vendor.py`. Только два публичных ресурса TinyASR / Silero входят в APK (`voice_asr/`, суммарный размер gzip 35 337 796 байт): TinyASR — Apache-2.0 (runtime dkaraush, модель Telegram Messenger, интегрирована командой QBiX), Silero VAD — MIT. Приватные файлы или веса KEEPER по-прежнему запрещены. [Происхождение и хеши](../tooling/voice_asr/README.md).
@@ -25,10 +25,10 @@
 | applicationId | `com.qbix.qdone` |
 | namespace | `com.volkoweb.qdone` (внутренний namespace и имена Android-компонентов сохранены) |
 | Название приложения | `QDone` |
-| Версия | `1.0.6` (`versionName`), pubspec `1.0.6+69` |
-| versionCode | Universal `69`; ARM64 split `2069` (`69 + 2000`, Flutter 3.38.4) |
+| Версия | `1.0.7` (`versionName`), pubspec `1.0.7+70` |
+| versionCode | Universal `70`; ARM64 split `2070` (`70 + 2000`, Flutter 3.38.4) |
 | minSdk / targetSdk | 24 / 36 |
-| KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; подписанная QBiX модель 0.19 устанавливается отдельно через `.qkeeper`; формат, подпись, trust anchor, стабильный комплект 0.16 и веса не меняются |
+| KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; совместимые подписанные QBiX пакеты 0.19/0.20 устанавливаются отдельно через `.qkeeper`; формат, подпись, trust anchor, стабильный комплект 0.16 и веса не меняются |
 | Голосовой ввод | TinyASR (Rust/JNI) + Silero VAD только на `arm64-v8a`; встроенные публичные gzip-ресурсы, `RECORD_AUDIO`; на остальных ABI текстовый ввод |
 | Release-манифест | `INTERNET` и `SYSTEM_ALERT_WINDOW` отсутствуют; `RECORD_AUDIO` присутствует; label `QDone` без слова Preview |
 | Production-сертификат SHA-256 | `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ 1.0.0) |
@@ -44,7 +44,7 @@ QDONE_RELEASE_KEY_PASSWORD
 
 Для автоматической сверки отпечатка можно также задать `QDONE_RELEASE_CERT_SHA256`. Не коммитьте keystore, пароли, `.properties` с секретами и резервные копии ключа. На сборочной машине владельца файл ключа и локальный `release-signing.env.ps1` лежат в папке `C:\Users\Кирилл\.qdone-release\` (вне репозитория); для переноса на другой компьютер создайте резервную копию ключа и пароля в защищённом месте.
 
-Ключ 1.0.0 — production-ключ (RSA 4096, `SHA256withRSA`, срок 10 000 дней), которым подписан и 1.0.6. Он не совпадает с сертификатами QDone 0.5.x и Preview-сборок. ID `com.qbix.qdone` устанавливается отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview: автоматического обновления поверх старого ID нет, перенос данных — внешним экспортом/импортом JSON по [инструкции](ANDROID_QBIX_MIGRATION_RU.md). Внутри нового ID `com.qbix.qdone` последующие версии, включая 1.0.6, обновляются поверх с тем же ключом и сохраняют данные и установленную модель.
+Ключ 1.0.0 — production-ключ (RSA 4096, `SHA256withRSA`, срок 10 000 дней), которым подписан 1.0.6 и которым должна подписываться 1.0.7. Он не совпадает с сертификатами QDone 0.5.x и Preview-сборок. ID `com.qbix.qdone` устанавливается отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview: автоматического обновления поверх старого ID нет, перенос данных — внешним экспортом/импортом JSON по [инструкции](ANDROID_QBIX_MIGRATION_RU.md). Внутри нового ID `com.qbix.qdone` последующие версии, включая 1.0.7, обновляются поверх с тем же ключом и сохраняют данные и установленную модель.
 
 ## Команда сборки
 
@@ -59,12 +59,12 @@ python tooling\voice_asr\verify_vendor.py
 
 Скрипт `tooling/build_release.ps1`:
 
-1. Читает `MAJOR.MINOR.PATCH+CODE` из `pubspec.yaml` (`1.0.6+69`).
+1. Читает `MAJOR.MINOR.PATCH+CODE` из `pubspec.yaml` (`1.0.7+70`).
 2. Требует все четыре переменные `QDONE_RELEASE_*` и существующий keystore.
 3. Выставляет `ORG_GRADLE_PROJECT_qdoneKeeperLite=true` и `ORG_GRADLE_PROJECT_qdoneProductionRelease=true`, удаляет Preview-флаги.
 4. Выполняет `flutter pub get --enforce-lockfile`, `flutter analyze`, `flutter test`.
 5. Передаёт Gradle явные свойства `--android-project-arg=qdoneKeeperLite=true` и `--android-project-arg=qdoneProductionRelease=true`.
-6. Собирает Universal (`android-arm,android-arm64,android-x64`) с `--build-name=1.0.6 --build-number=69`, копирует готовый Universal APK в `dist/qdone-1.0.6/QDone-1.0.6-universal.apk`, затем собирает ARM64 split (`--split-per-abi --target-platform=android-arm64`) и копирует `QDone-1.0.6-arm64-v8a.apk`.
+6. Собирает Universal (`android-arm,android-arm64,android-x64`) с `--build-name=1.0.7 --build-number=70`, копирует готовый Universal APK в `dist/qdone-1.0.7/QDone-1.0.7-universal.apk`, затем собирает ARM64 split (`--split-per-abi --target-platform=android-arm64`) и копирует `QDone-1.0.7-arm64-v8a.apk`.
    Перед каждой из двух сборок скрипт очищает `.dart_tool/flutter_build` и `build/native_assets`: иначе Flutter 3.38 может счесть `install_code_assets` выполненным по старому stamp и не скопировать `libsqlite3.so` для очередной цели. Готовый Universal APK к этому моменту уже сохранён в `dist/`.
 8. Запускает `docs/android-qa/verify-release.ps1` и сохраняет `SHA256SUMS.txt`.
 
@@ -75,15 +75,15 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 Отдельно, без установки на устройство:
 
 ```powershell
-.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.6 `
-  -Version 1.0.6 -BaseCode 69 `
+.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.7 `
+  -Version 1.0.7 -BaseCode 70 `
   -ExpectedCertSha256 48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631
 ```
 
 Скрипт проверяет:
 
 - `apksigner verify --verbose --print-certs` и совпадение сертификата обоих APK с ожидаемым отпечатком;
-- `applicationId=com.qbix.qdone`, `versionName=1.0.6`, `versionCode` `69`/`2069`; ARM64 versionCode выше Universal;
+- `applicationId=com.qbix.qdone`, `versionName=1.0.7`, `versionCode` `70`/`2070`; ARM64 versionCode выше Universal;
 - метку приложения и launcher-alias `QDone` (без `Preview`), внутренние компоненты namespace `com.volkoweb.qdone`;
 - `minSdk=24`, `targetSdk=36`, `debuggable=false`;
 - отсутствие `android.permission.INTERNET` и `android.permission.SYSTEM_ALERT_WINDOW`, наличие `android.permission.RECORD_AUDIO` в release-манифесте;
@@ -92,7 +92,11 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 - отсутствие в APK файлов `.onnx`/`.qkeeper` вне разрешённых `.qgz`, а также `contract.json`, `tokenizer.json`, `BASE_MODEL_CARD.md`, `manifest.txt`, `manifest.sig`; посторонние `.qgz` запрещены;
 - `apksigner` и `zipalign -c -v 4` для обоих APK.
 
-Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`). Выравнивание проверяется для каждого APK: `zipalign -c -v 4 QDone-1.0.6-*.apk` и для 16 КБ-страниц `zipalign -c -P 16 -v 4 QDone-1.0.6-*.apk` (обе команды должны завершиться успешно).
+Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`). Выравнивание проверяется для каждого APK: `zipalign -c -v 4 QDone-1.0.7-*.apk` и для 16 КБ-страниц `zipalign -c -P 16 -v 4 QDone-1.0.7-*.apk` (обе команды должны завершиться успешно).
+
+## Артефакты будущего выпуска 1.0.7
+
+- Ожидаемые имена: `QDone-1.0.7-universal.apk` (код `70`), `QDone-1.0.7-arm64-v8a.apk` (код `2070`), `SHA256SUMS.txt`, заметка `QDone-1.0.7.md`. После сборки и проверки локальным агентом заполнить фактические размеры и SHA-256; не переиспользовать значения 1.0.6.
 
 ## Артефакты выпуска 1.0.6 (31.12.2026)
 
@@ -121,5 +125,5 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 ## Артефакты и Git
 
 - Папка `dist/` не коммитится; готовые APK, `SHA256SUMS.txt` и документация выпуска прикладываются к GitHub Release отдельно.
-- Релиз 1.0.6 выпускается из `main` обычным push без переписывания истории; тег `v1.0.6` — аннотированный. Релизы 1.0.0–1.0.5 и их теги сохраняются.
+- После одобрения владельца выпуск 1.0.7 переносится в `main` обычным fast-forward/merge без переписывания истории; тег `v1.0.7` создаётся после проверки подписанных APK. Релизы 1.0.0–1.0.6 и их теги сохраняются.
 - Preview-ветка `preview/qdone-0.6` остаётся отдельной ветвью разработки с пакетом `com.volkoweb.qdone.preview.v3`.
