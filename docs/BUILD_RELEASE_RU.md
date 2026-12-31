@@ -28,7 +28,7 @@
 | Версия | `1.0.8` (`versionName`), pubspec `1.0.8+71` |
 | versionCode | Universal `71`; ARM64 split `2071` (`71 + 2000`, Flutter 3.38.4) |
 | minSdk / targetSdk | 24 / 36 |
-| KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; совместимые подписанные QBiX пакеты 0.19/0.20 устанавливаются отдельно через `.qkeeper`; формат, подпись, trust anchor, стабильный комплект 0.16 и веса не меняются |
+| KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; совместимые подписанные QBiX пакеты 0.19/0.20/0.21 устанавливаются отдельно через `.qkeeper`; формат, подпись, trust anchor, стабильный комплект 0.16 и веса не меняются |
 | Голосовой ввод | TinyASR (Rust/JNI) + Silero VAD только на `arm64-v8a`; встроенные публичные gzip-ресурсы, `RECORD_AUDIO`; на остальных ABI текстовый ввод |
 | Release-манифест | `INTERNET` для явной загрузки модели; `SYSTEM_ALERT_WINDOW` и `REQUEST_INSTALL_PACKAGES` отсутствуют; `RECORD_AUDIO` присутствует; label `QDone` без слова Preview |
 | Production-сертификат SHA-256 | `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ 1.0.0) |
@@ -44,7 +44,7 @@ QDONE_RELEASE_KEY_PASSWORD
 
 Для автоматической сверки отпечатка можно также задать `QDONE_RELEASE_CERT_SHA256`. Не коммитьте keystore, пароли, `.properties` с секретами и резервные копии ключа. На сборочной машине владельца файл ключа и локальный `release-signing.env.ps1` лежат в папке `C:\Users\Кирилл\.qdone-release\` (вне репозитория); для переноса на другой компьютер создайте резервную копию ключа и пароля в защищённом месте.
 
-Ключ 1.0.0 — production-ключ (RSA 4096, `SHA256withRSA`, срок 10 000 дней), которым подписаны 1.0.6 и 1.0.7. Он не совпадает с сертификатами QDone 0.5.x и Preview-сборок. ID `com.qbix.qdone` устанавливается отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview: автоматического обновления поверх старого ID нет, перенос данных — внешним экспортом/импортом JSON по [инструкции](ANDROID_QBIX_MIGRATION_RU.md). Внутри нового ID `com.qbix.qdone` последующие версии, включая 1.0.7, обновляются поверх с тем же ключом и сохраняют данные и установленную модель.
+Ключ 1.0.0 — production-ключ (RSA 4096, `SHA256withRSA`, срок 10 000 дней), которым подписаны 1.0.6, 1.0.7 и 1.0.8. Он не совпадает с сертификатами QDone 0.5.x и Preview-сборок. ID `com.qbix.qdone` устанавливается отдельно от QDone 1.0.0–1.0.2 (`com.volkoweb.qdone`) и Preview: автоматического обновления поверх старого ID нет, перенос данных — внешним экспортом/импортом JSON по [инструкции](ANDROID_QBIX_MIGRATION_RU.md). Внутри нового ID `com.qbix.qdone` последующие версии, включая 1.0.8, обновляются поверх с тем же ключом и сохраняют данные и установленную модель.
 
 ## Команда сборки
 
@@ -94,6 +94,12 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 
 Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`). Выравнивание проверяется для каждого APK: `zipalign -c -v 4 QDone-1.0.8-*.apk` и для 16 КБ-страниц `zipalign -c -P 16 -v 4 QDone-1.0.8-*.apk` (обе команды должны завершиться успешно).
 
+## Артефакты выпуска 1.0.8 (31.12.2026)
+
+- `QDone-1.0.8-universal.apk`: 160 965 962 байта, код `71`, SHA-256 `d869fa1c0d7f9ee410376861c82a908a521fd1dd9a649ec75190fb9fafb0c640`.
+- `QDone-1.0.8-arm64-v8a.apk`: 80 835 608 байт, код `2071`, SHA-256 `68f8201a4df7e16558dadbfd98d48280447c0954880bcb0ce2b7e21637370dac`.
+- Итоги — в `dist/qdone-1.0.8/SHA256SUMS.txt`. Оба APK: `com.qbix.qdone`, `1.0.8`, коды `71`/`2071`, подпись `CN=QDone Release, O=QBiX, C=RU`, SHA-256 `48932ef2…019631`; `minSdk 24`, `targetSdk 36`, `debuggable=false`; `RECORD_AUDIO` и `INTERNET` присутствуют, `SYSTEM_ALERT_WINDOW` и `REQUEST_INSTALL_PACKAGES` отсутствуют, `usesCleartextTraffic=false`; `libsqlite3.so`, `libonnxruntime.so`, `libonnxruntime4j_jni.so` во всех заявленных ABI и `libqdone_voice.so` на `arm64-v8a`, всего 8 нативных `.so` на ARM64; встроенные `voice_asr/en-ru-uk.tzf.qgz`, `voice_asr/silero_vad.onnx.qgz`, `manifest.json`, лицензии и уведомления, а также `assets/linguistics/ru_imperatives.qvi` (SHA-256 `cbb56dd93e5c97b0bde70fbb2475d0dff2dd9d46a06010d2313a9f731037c5ab`), `NOTICE.md` и `CC-BY-SA-4.0.txt` присутствуют; `.qgz` хранятся без сжатия и совпадают по SHA-256 с закреплёнными gzip-ресурсами; сырых весов, `.qkeeper`, ключей и старых `.gz`/`.onnx`/`.tzf` нет; ZIP-целостность подтверждена; ARM64 ELF `PT_LOAD` выровнены на 16 КБ (`0x4000`/`0x10000`); `apksigner verify` (v2) и `zipalign -c -v 4`/`zipalign -c -P 16 -v 4` — успешно. Подписанный `Keeper-Lite-0.21.qkeeper` (SHA-256 `6e495aad9648fa31e9b0689dfb63fef03b5eb1aed14ea3a7ce554b8c5f6228bc`) не переподписывался, его веса не менялись и в APK/репозиторий не входят; физическое устройство и веса KEEPER не тестировались.
+
 ## Артефакты выпуска 1.0.7 (31.12.2026)
 
 - `QDone-1.0.7-universal.apk`: 160 638 954 байта, код `70`, SHA-256 `1a4929405ae4d8b708b50b1cf0a7b20bc3089828cab36c47d471d2df39d1af4e`.
@@ -127,5 +133,5 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 ## Артефакты и Git
 
 - Папка `dist/` не коммитится; готовые APK, `SHA256SUMS.txt` и документация выпуска прикладываются к GitHub Release отдельно.
-- Выпуск 1.0.7 перенесён в `main` обычным fast-forward без переписывания истории; аннотированный тег `v1.0.7` создан после проверки подписанных APK. Релизы 1.0.0–1.0.6 и их теги сохранены.
+- Выпуск 1.0.8 перенесён в `main` обычным fast-forward без переписывания истории; аннотированный тег `v1.0.8` создан после проверки подписанных APK. Релизы 1.0.0–1.0.7 и их теги сохранены.
 - Preview-ветка `preview/qdone-0.6` остаётся отдельной ветвью разработки с пакетом `com.volkoweb.qdone.preview.v3`.
