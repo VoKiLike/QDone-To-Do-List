@@ -1,6 +1,6 @@
-# Сборка и выпуск QDone 1.0.7
+# Сборка и выпуск QDone 1.0.8
 
-Документ описывает production-сборку Android-релиза 1.0.7+70 с постоянным ID `com.qbix.qdone`. Перенос со старых ID и внешний JSON — [ANDROID_QBIX_MIGRATION_RU.md](ANDROID_QBIX_MIGRATION_RU.md). Для новых версий используются универсальные скрипты `tooling/build_release.ps1` и `docs/android-qa/verify-release.ps1`; скрипты `1.0.2` оставлены для исторической сборки старого ID.
+Документ описывает production-сборку Android-релиза 1.0.8+71 с постоянным ID `com.qbix.qdone`. Перенос со старых ID и внешний JSON — [ANDROID_QBIX_MIGRATION_RU.md](ANDROID_QBIX_MIGRATION_RU.md). Для новых версий используются универсальные скрипты `tooling/build_release.ps1` и `docs/android-qa/verify-release.ps1`; скрипты `1.0.2` оставлены для исторической сборки старого ID.
 
 ## Требования к сборочной среде
 
@@ -9,14 +9,14 @@
 - JDK 17 (`JAVA_HOME`), Gradle `8.14` (wrapper).
 - Android SDK Platform 36, Build-Tools 36.0.0 с `apksigner.bat` и `zipalign.exe`, NDK `28.2.13676358`, CMake `3.22.1`; переменная `ANDROID_SDK_ROOT` или `ANDROID_HOME`.
 - Rust stable `1.101.0` (edition 2024), `cargo` и `rustc` в `PATH` при вызове CMake; выполнено `rustup target add aarch64-linux-android`.
-- Сеть нужна только для первичной загрузки зависимостей Gradle/pub; приложение и release-APK работают офлайн.
+- Сеть нужна для первичной загрузки зависимостей Gradle/pub и опциональной загрузки модели по явной команде пользователя; задачи, диктовка, распознавание и модель работают офлайн.
 
 ## Голосовой ввод QBiX Voice Spectrum (с 1.0.6)
 
 - Для нативной ARM64-сборки нужны Rust stable `1.101.0` с поддержкой edition 2024, CMake `3.22.1`, NDK `28.2.13676358`, `cargo` и `rustc` в `PATH` и target `aarch64-linux-android`. CMake собирает закреплённый TinyASR локально с `--offline --locked`; на остальных ABI обычный текстовый ввод, ASR не запускается.
 - Перед сборкой проверить ресурсы: `python tooling/voice_asr/verify_vendor.py`. Только два публичных ресурса TinyASR / Silero входят в APK (`voice_asr/`, суммарный размер gzip 35 337 796 байт): TinyASR — Apache-2.0 (runtime dkaraush, модель Telegram Messenger, интегрирована командой QBiX), Silero VAD — MIT. Приватные файлы или веса KEEPER по-прежнему запрещены. [Происхождение и хеши](../tooling/voice_asr/README.md).
 - Production ARM64 содержит `libqdone_voice.so` и встроенные gzip ASR-ресурсы; Universal содержит те же ресурсы и поддерживает диктовку на ARM64-устройствах. Production ARM64 versionCode = base + 2000, он выше Universal versionCode.
-- Проверки APK включают ARM64 ELF (включая 16 КБ-совместимость), `libsqlite3.so`, `libqdone_voice.so`, встроенные `.qgz` TinyASR/Silero и лицензии, `RECORD_AUDIO`, отсутствие `INTERNET` и `SYSTEM_ALERT_WINDOW`, `zipalign -c -v 4` и `zipalign -c -P 16 -v 4`. Наличие микрофона не является обязательным условием установки. Для прочих ABI сохраняется обычный текстовый ввод.
+- Проверки APK включают ARM64 ELF (включая 16 КБ-совместимость), `libsqlite3.so`, `libqdone_voice.so`, встроенные `.qgz` TinyASR/Silero и лицензии, `RECORD_AUDIO`, наличие `INTERNET` исключительно для явной загрузки модели и отсутствие `SYSTEM_ALERT_WINDOW`, `zipalign -c -v 4` и `zipalign -c -P 16 -v 4`. Наличие микрофона не является обязательным условием установки. Для прочих ABI сохраняется обычный текстовый ввод.
 
 ## Идентичность релиза
 
@@ -25,12 +25,12 @@
 | applicationId | `com.qbix.qdone` |
 | namespace | `com.volkoweb.qdone` (внутренний namespace и имена Android-компонентов сохранены) |
 | Название приложения | `QDone` |
-| Версия | `1.0.7` (`versionName`), pubspec `1.0.7+70` |
-| versionCode | Universal `70`; ARM64 split `2070` (`70 + 2000`, Flutter 3.38.4) |
+| Версия | `1.0.8` (`versionName`), pubspec `1.0.8+71` |
+| versionCode | Universal `71`; ARM64 split `2071` (`71 + 2000`, Flutter 3.38.4) |
 | minSdk / targetSdk | 24 / 36 |
 | KEEPER Lite | включён (`qdoneKeeperLite=true`); ONNX Runtime `1.22.0`; совместимые подписанные QBiX пакеты 0.19/0.20 устанавливаются отдельно через `.qkeeper`; формат, подпись, trust anchor, стабильный комплект 0.16 и веса не меняются |
 | Голосовой ввод | TinyASR (Rust/JNI) + Silero VAD только на `arm64-v8a`; встроенные публичные gzip-ресурсы, `RECORD_AUDIO`; на остальных ABI текстовый ввод |
-| Release-манифест | `INTERNET` и `SYSTEM_ALERT_WINDOW` отсутствуют; `RECORD_AUDIO` присутствует; label `QDone` без слова Preview |
+| Release-манифест | `INTERNET` для явной загрузки модели; `SYSTEM_ALERT_WINDOW` и `REQUEST_INSTALL_PACKAGES` отсутствуют; `RECORD_AUDIO` присутствует; label `QDone` без слова Preview |
 | Production-сертификат SHA-256 | `48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631` (тот же ключ 1.0.0) |
 
 Production-ключ хранится **вне Git** и задаётся только локальными переменными окружения:
@@ -59,12 +59,12 @@ python tooling\voice_asr\verify_vendor.py
 
 Скрипт `tooling/build_release.ps1`:
 
-1. Читает `MAJOR.MINOR.PATCH+CODE` из `pubspec.yaml` (`1.0.7+70`).
+1. Читает `MAJOR.MINOR.PATCH+CODE` из `pubspec.yaml` (`1.0.8+71`).
 2. Требует все четыре переменные `QDONE_RELEASE_*` и существующий keystore.
 3. Выставляет `ORG_GRADLE_PROJECT_qdoneKeeperLite=true` и `ORG_GRADLE_PROJECT_qdoneProductionRelease=true`, удаляет Preview-флаги.
 4. Выполняет `flutter pub get --enforce-lockfile`, `flutter analyze`, `flutter test`.
 5. Передаёт Gradle явные свойства `--android-project-arg=qdoneKeeperLite=true` и `--android-project-arg=qdoneProductionRelease=true`.
-6. Собирает Universal (`android-arm,android-arm64,android-x64`) с `--build-name=1.0.7 --build-number=70`, копирует готовый Universal APK в `dist/qdone-1.0.7/QDone-1.0.7-universal.apk`, затем собирает ARM64 split (`--split-per-abi --target-platform=android-arm64`) и копирует `QDone-1.0.7-arm64-v8a.apk`.
+6. Собирает Universal (`android-arm,android-arm64,android-x64`) с `--build-name=1.0.8 --build-number=71`, копирует готовый Universal APK в `dist/qdone-1.0.8/QDone-1.0.8-universal.apk`, затем собирает ARM64 split (`--split-per-abi --target-platform=android-arm64`) и копирует `QDone-1.0.8-arm64-v8a.apk`.
    Перед каждой из двух сборок скрипт очищает `.dart_tool/flutter_build` и `build/native_assets`: иначе Flutter 3.38 может счесть `install_code_assets` выполненным по старому stamp и не скопировать `libsqlite3.so` для очередной цели. Готовый Universal APK к этому моменту уже сохранён в `dist/`.
 8. Запускает `docs/android-qa/verify-release.ps1` и сохраняет `SHA256SUMS.txt`.
 
@@ -75,24 +75,24 @@ Gradle-конфигурация в `android/app/build.gradle.kts` при `qdoneP
 Отдельно, без установки на устройство:
 
 ```powershell
-.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.7 `
-  -Version 1.0.7 -BaseCode 70 `
+.\docs\android-qa\verify-release.ps1 -Directory .\dist\qdone-1.0.8 `
+  -Version 1.0.8 -BaseCode 71 `
   -ExpectedCertSha256 48932ef2786f10c639df8a9ce3031761e6b64147a18d5db63179a0d1df019631
 ```
 
 Скрипт проверяет:
 
 - `apksigner verify --verbose --print-certs` и совпадение сертификата обоих APK с ожидаемым отпечатком;
-- `applicationId=com.qbix.qdone`, `versionName=1.0.7`, `versionCode` `70`/`2070`; ARM64 versionCode выше Universal;
+- `applicationId=com.qbix.qdone`, `versionName=1.0.8`, `versionCode` `71`/`2071`; ARM64 versionCode выше Universal;
 - метку приложения и launcher-alias `QDone` (без `Preview`), внутренние компоненты namespace `com.volkoweb.qdone`;
 - `minSdk=24`, `targetSdk=36`, `debuggable=false`;
-- отсутствие `android.permission.INTERNET` и `android.permission.SYSTEM_ALERT_WINDOW`, наличие `android.permission.RECORD_AUDIO` в release-манифесте;
+- наличие `android.permission.INTERNET` и отсутствие `android.permission.SYSTEM_ALERT_WINDOW` / `android.permission.REQUEST_INSTALL_PACKAGES`, наличие `android.permission.RECORD_AUDIO` в release-манифесте;
 - наличие ABI и нативных библиотек, включая `libsqlite3.so`, `libonnxruntime.so`, `libonnxruntime4j_jni.so` для каждого заявленного ABI и `libqdone_voice.so` на `arm64-v8a`;
 - встроенные `voice_asr/en-ru-uk.tzf.qgz`, `voice_asr/silero_vad.onnx.qgz`, `manifest.json` и лицензионные уведомления в APK; содержимое `.qgz` совпадает с закреплёнными gzip-ресурсами;
 - отсутствие в APK файлов `.onnx`/`.qkeeper` вне разрешённых `.qgz`, а также `contract.json`, `tokenizer.json`, `BASE_MODEL_CARD.md`, `manifest.txt`, `manifest.sig`; посторонние `.qgz` запрещены;
 - `apksigner` и `zipalign -c -v 4` для обоих APK.
 
-Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`). Выравнивание проверяется для каждого APK: `zipalign -c -v 4 QDone-1.0.7-*.apk` и для 16 КБ-страниц `zipalign -c -P 16 -v 4 QDone-1.0.7-*.apk` (обе команды должны завершиться успешно).
+Ручная диагностика метаданных: `python docs/android-qa/inspect-apk.py <apk>` (скрипт читает бинарный манифест и ELF-заголовки, но не заменяет `apksigner`). Выравнивание проверяется для каждого APK: `zipalign -c -v 4 QDone-1.0.8-*.apk` и для 16 КБ-страниц `zipalign -c -P 16 -v 4 QDone-1.0.8-*.apk` (обе команды должны завершиться успешно).
 
 ## Артефакты выпуска 1.0.7 (31.12.2026)
 
