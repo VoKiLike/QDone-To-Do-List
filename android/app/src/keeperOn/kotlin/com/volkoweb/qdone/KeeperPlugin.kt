@@ -150,10 +150,15 @@ internal class KeeperPlugin : FlutterPlugin, ActivityAware, PluginRegistry.Activ
             }
             "hubCancel" -> result.success(hub?.cancel() ?: false)
             "hubInstall" -> {
+                val args = call.arguments as? Map<*, *>
+                val raw = args?.get("url")
+                if (args == null || args.keys.any { it != "url" } || (raw != null && raw !is String)) {
+                    result.error("url", "Некорректная ссылка.", null); return
+                }
+                val url = raw as? String
                 if (activity == null || hub != null || pending != null || !remoteLease.compareAndSet(false,true)) {
                     result.error("busy", "Установка уже выполняется или окно закрыто.", null); return
                 }
-                val url = call.argument<String>("url")
                 val h = KeeperHub()
                 hub = h
                 run(result) {
