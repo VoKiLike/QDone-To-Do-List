@@ -1,13 +1,37 @@
+import 'keeper_calendar.dart';
+
 /// Source evidence is a bound on a proposal, not authority to save anything.
 final class KeeperDraftRoute {
   static final _new = RegExp(
-    r'^\s*(?:(?:пожалуйста|давай)[ ,]+)?(?:(?:добавь|запиши|создай|поставь)\s+(?:мне\s+)?(?:новую|отдельную|ещ[её]\s+одну)\s+задачу|(?:новая|отдельная|ещ[её]\s+одна)\s+задача)(?:\s*[:—–-]\s*|\s+)',
+    r'^\s*(?:(?:пожалуйста|давай)[ ,]+)?(?:(?:добавь|запиши|создай|поставь)\s+(?:мне\s+)?(?:(?:новую|отдельную|ещ[её]\s+одну)\s+)?задачу|(?:новая|отдельная|ещ[её]\s+одна)\s+задача)(?:\s*[:—–-]\s*|\s+)',
     caseSensitive: false,
   );
   static String? newBody(String source) {
     final marker = _new.firstMatch(source);
     if (marker == null) return null;
     return source.substring(marker.end).trim();
+  }
+
+  // The *whole* utterance labels a quotation as an example. A quoted task
+  // title, a quote inside a real reminder or «не забыть» is not this form.
+  static final _exampleIntro = RegExp(
+    r'^\s*(?:(?:вот |это )?пример(?: (?:голосовой |моей )?(?:команды|запроса|фразы|диктовки|сообщения))?|цитата|цитирую|например,? (?:если (?:я |кто-то )?(?:скажу|скажет|напишет)|фраза))\s*[:—–-]?\s*',
+    caseSensitive: false,
+  );
+  static bool explicitExample(String source) {
+    if (source.length > 2000) return false;
+    final intro = _exampleIntro.firstMatch(source);
+    if (intro == null) return false;
+    final rest = source
+        .substring(intro.end)
+        .trim()
+        .replaceFirst(RegExp(r'[.!?]$'), '')
+        .trimRight();
+    if (rest.length < 3) return false;
+    final close = const {'«': '»', '“': '”', '"': '"'}[rest[0]];
+    return close != null &&
+        rest.indexOf(close, 1) == rest.length - 1 &&
+        !RegExp(r'[«»“”"]').hasMatch(rest.substring(1, rest.length - 1));
   }
 
   static final _unsafe = RegExp(
@@ -20,15 +44,24 @@ final class KeeperDraftRoute {
       const {'CREATE', 'CORRECT'}.contains(result['decision']) &&
       result['authorization'] == 'NONE';
 
+  static final _temporalInTitle = RegExp(
+    '(?<![а-яёa-z0-9])(?:${KeeperCalendar.datePattern}|${KeeperCalendar.timePattern})(?![а-яёa-z0-9])',
+    caseSensitive: false,
+  );
   // Compact recognized action plus at most one date and one time. Don't lose
   // literal text, a second operation, an inherited value, or an extra field.
-  static bool freshEvidence(String body, Map<Object?, Object?> result) {
+  static bool freshEvidence(
+    String body,
+    Map<Object?, Object?> result,
+    DateTime now,
+  ) {
     if (body.length > 200 ||
         _unsafe.hasMatch(body) ||
         result['intent'] != 'CREATE' ||
         result['decision'] != 'CREATE' ||
-        result['authorization'] != 'NONE')
+        result['authorization'] != 'NONE') {
       return false;
+    }
     final spans = result['spans'];
     if (spans is! List || spans.isEmpty || spans.length > 3) return false;
     final labels = <String>{};
@@ -37,8 +70,9 @@ final class KeeperDraftRoute {
       if (s is! Map ||
           s['label'] is! String ||
           !const {'TITLE', 'DATE', 'TIME'}.contains(s['label']) ||
-          !labels.add(s['label'] as String))
+          !labels.add(s['label'] as String)) {
         return false;
+      }
       final a = s['start'], b = s['end'], t = s['text'];
       if (a is! int ||
           b is! int ||
@@ -46,18 +80,25 @@ final class KeeperDraftRoute {
           a < 0 ||
           a >= b ||
           b > body.length ||
-          residual.substring(a, b) != t)
+          residual.substring(a, b) != t) {
         return false;
+      }
       if (s['label'] == 'TITLE' &&
-          (!RegExp(
+          (_temporalInTitle.hasMatch(t) ||
+              !RegExp(
                 r'^[а-яё]{2,}(?:ть(?:ся)?|ти(?:сь)?|чь(?:ся)?)(?=\s|$)',
                 caseSensitive: false,
               ).hasMatch(t) ||
               RegExp(
                 r'[,.:]|\sи\s+[^\s]+(?:ть|ти|чь)(?=\s|$)',
                 caseSensitive: false,
-              ).hasMatch(t)))
+              ).hasMatch(t))) {
         return false;
+      }
+      if (s['label'] == 'DATE' && KeeperCalendar.dateKey(t, now) == null ||
+          s['label'] == 'TIME' && KeeperCalendar.timeKey(t) == null) {
+        return false;
+      }
       residual = residual.replaceRange(a, b, ' ' * (b - a));
     }
     return labels.contains('TITLE') &&
@@ -66,6 +107,30 @@ final class KeeperDraftRoute {
           caseSensitive: false,
         ).hasMatch(residual);
   }
+
+  static final _oneField = RegExp(
+    r'^\s*(?:(?:пожалуйста)[ ,]+)?(?:поменяй|измени|переставь|сдвинь|перенеси)(?:те)?\s+(дату|время)(?:\s+(?:этой задачи|этого черновика))?\s+на\s+([^,;:?!«»"\r\n]+|[0-9]{1,2}:[0-9]{2})[.!]?\s*$',
+    caseSensitive: false,
+  );
+  static ({String? day, String? clock, String? rawDay, String? rawClock})?
+  namedSchedule(String source, DateTime now, DateTime? previous) {
+    if (source.length > 150) return null;
+    final m = _oneField.firstMatch(source);
+    if (m == null) return null;
+    final operand = m[2]!.trimRight().replaceFirst(RegExp(r'[.!]$'), '');
+    if (m[1]!.toLowerCase() == 'дату') {
+      final day = KeeperCalendar.dateKey(operand, now, previous: previous);
+      return day == null
+          ? null
+          : (day: day, clock: null, rawDay: operand, rawClock: null);
+    }
+    final clock = KeeperCalendar.timeKey(operand);
+    return clock == null
+        ? null
+        : (day: null, clock: clock, rawDay: null, rawClock: operand);
+  }
+
+  static bool mentionsScheduleEdit(String source) => _oneField.hasMatch(source);
 
   // The slot must exactly identify the *one* operand in the actual text.
   // Never discard other network predictions to make an edit fit.
@@ -85,8 +150,9 @@ final class KeeperDraftRoute {
         a < 0 ||
         b <= a ||
         b > source.length ||
-        (start != null && a != start))
+        (start != null && a != start)) {
       return false;
+    }
     return source.substring(a, b) == operand &&
         (start != null || source.lastIndexOf(operand) == a);
   }

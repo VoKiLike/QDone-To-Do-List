@@ -191,6 +191,9 @@ class KeeperLiteModel implements LocalConversationModel {
             'Требуется просмотр карточки.',
           ].join('. ');
     if (stop.isCancelled) throw const FormatException('Запрос остановлен.');
+    if (KeeperDraftRoute.explicitExample(input)) {
+      return _exampleReply(active);
+    }
     // A standalone expression of confusion is neither an instruction to save
     // nor a refusal. A weak native CANCEL prediction may not freeze the old
     // editable proposal in this one finite, whole-utterance case.
@@ -584,9 +587,10 @@ class KeeperLiteModel implements LocalConversationModel {
         if (body.isNotEmpty && body.length <= 200) {
           try {
             final second = await _predict(body, '');
-            if (stop.isCancelled)
+            if (stop.isCancelled) {
               throw const FormatException('Запрос остановлен.');
-            if (KeeperDraftRoute.freshEvidence(body, second)) {
+            }
+            if (KeeperDraftRoute.freshEvidence(body, second, localNow)) {
               final independent = propose(
                 body,
                 second,
@@ -600,8 +604,9 @@ class KeeperLiteModel implements LocalConversationModel {
                   !d.keeper!.locked &&
                   !d.keeper!.needsTitle &&
                   d.keeper!.id != old.id &&
-                  _groundedParentTitle(body, d.title, second['spans']))
+                  _groundedParentTitle(body, d.title, second['spans'])) {
                 return independent;
+              }
             }
           } on PlatformException {
             // Previous draft remains recoverable if this optional call fails.
@@ -616,12 +621,13 @@ class KeeperLiteModel implements LocalConversationModel {
       // Two heads can disagree about a correction. Only a *whole* command
       // for one literal field on this visible draft can resolve that conflict.
       // This is a draft revision, never a saved-task lookup or transaction.
-      if ((result['intent'] == 'UPDATE' || result['decision'] == 'CORRECT') &&
-          !(result['intent'] == 'UPDATE' && result['decision'] == 'CORRECT') &&
+      if (!(result['intent'] == 'UPDATE' && result['decision'] == 'CORRECT') &&
           !old.locked &&
           !old.needsTitle &&
           old.pending.isEmpty) {
-        final move = exactMove;
+        final move =
+            exactMove ??
+            KeeperDraftRoute.namedSchedule(input, localNow, old.resolvedDate);
         if (move != null && (move.day == null) != (move.clock == null)) {
           final field = move.day != null ? 'DATE' : 'TIME';
           final raw = move.rawDay ?? move.rawClock!;
@@ -631,12 +637,35 @@ class KeeperLiteModel implements LocalConversationModel {
                 '',
               )
               .trim();
-          if (KeeperDraftRoute.matchesOperand(
+          // A native span may exclude the syntactic preposition, but never
+          // exclude part of the actual value or a second substantive word.
+          final bare = operand.replaceFirst(
+            RegExp(r'^(?:на|во?|к)\s+', caseSensitive: false),
+            '',
+          );
+          final exact = KeeperDraftRoute.matchesOperand(
             input,
             result['spans'],
             field,
             operand,
-          )) {
+          );
+          final boundBare =
+              bare != operand &&
+              (field == 'DATE'
+                  ? KeeperCalendar.dateKey(
+                          bare,
+                          localNow,
+                          previous: old.resolvedDate,
+                        ) ==
+                        move.day
+                  : KeeperCalendar.timeKey(bare) == move.clock) &&
+              KeeperDraftRoute.matchesOperand(
+                input,
+                result['spans'],
+                field,
+                bare,
+              );
+          if (exact || boundBare) {
             return LocalReply(
               text: 'Уточнил одно поле черновика. Остальное не изменилось.',
               draft: _snapshot(
@@ -679,6 +708,21 @@ class KeeperLiteModel implements LocalConversationModel {
             // Ambiguous or duplicate operands pass to the existing strict gate.
           }
         }
+      }
+      // If a task-looking prediction contradicts an explicit update command and
+      // the source/slots did not prove the edit, do not create a spurious card.
+      if (result['intent'] == 'CREATE' &&
+          (KeeperExplicitStepEdit.looksLike(input) ||
+              KeeperDraftRoute.mentionsScheduleEdit(input) ||
+              RegExp(
+                r'^\s*(?:перенеси(?:те)?|(?:измени(?:те)?|поменяй(?:те)?)\s+срок|(?:дат[ау]|время)\s*[:=])',
+                caseSensitive: false,
+              ).hasMatch(input))) {
+        return LocalReply(
+          text:
+              'Не разобрал поправку. Текущий черновик оставлен без изменений.',
+          draft: _snapshot(active, old.next(locked: true, unappliedEdit: true)),
+        );
       }
     }
     if (requireGroundedCreate &&
@@ -734,6 +778,19 @@ class KeeperLiteModel implements LocalConversationModel {
     return reply;
   }
 
+  static LocalReply _exampleReply(TaskSuggestion? active) {
+    final old = active?.keeper;
+    return LocalReply(
+      text: 'Это пример фразы. Новую задачу не создавал.',
+      draft: old == null
+          ? null
+          : _snapshot(
+              active!,
+              old.next(locked: old.locked, unappliedEdit: old.unappliedEdit),
+            ),
+    );
+  }
+
   static LocalReply propose(
     String input,
     Map<Object?, Object?> result,
@@ -746,6 +803,9 @@ class KeeperLiteModel implements LocalConversationModel {
     RecurrenceRule? parsedRepeat,
     KeeperReminderEdit? parsedReminders,
   }) {
+    if (KeeperDraftRoute.explicitExample(sourceInput ?? input)) {
+      return _exampleReply(active);
+    }
     final intent = result['intent'];
     // Rejected corrections create a current revision of the *unchanged*
     // proposal, never a partial save. An explicit hold/cancel is different:
@@ -879,6 +939,13 @@ class KeeperLiteModel implements LocalConversationModel {
     }
     if (intent != 'CREATE' && intent != 'UPDATE') {
       return lockedReply('Не разобрал сообщение. Уточните, что нужно сделать.');
+    }
+    // Legacy callers may omit this marker. An actual, non-NONE marker can
+    // never grant permission to create or edit an independent draft.
+    if (result['authorization'] != null && result['authorization'] != 'NONE') {
+      return lockedReply(
+        'Запрос не подтверждает создание или правку черновика.',
+      );
     }
     if (intent == 'UPDATE' && active == null) {
       return LocalReply(
