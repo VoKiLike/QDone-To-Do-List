@@ -23,6 +23,7 @@ void main() {
             case 'version':
               return '9.1-preview.12 (42)';
             case 'openStudioWebsite':
+            case 'openAppUpdates':
               expect(call.arguments, isNull); // Native host has a fixed target.
               return hasBrowser;
             default:
@@ -58,18 +59,50 @@ void main() {
       expect(find.text('Версия 9.1-preview.12 (42)'), findsOneWidget);
       expect(find.bySemanticsLabel('Разработчик: QBiX'), findsOneWidget);
       expect(calls, ['version']);
+      final update = find.text('Проверить обновления на GitHub');
+      await Scrollable.ensureVisible(tester.element(update), alignment: .5);
+      await tester.pump();
+      await tester.tap(update);
+      await tester.pump();
+      expect(calls, ['version', 'openAppUpdates']);
       final site = find.text('qbixteam.ru');
       await Scrollable.ensureVisible(tester.element(site), alignment: .5);
       await tester.pump();
       await tester.tap(site);
       await tester.pump();
-      expect(calls, ['version', 'openStudioWebsite']);
+      expect(calls, ['version', 'openAppUpdates', 'openStudioWebsite']);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },
   );
 
+  testWidgets('update link has a selectable fallback without browser', (
+    tester,
+  ) async {
+    hasBrowser = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(body: DeveloperDetails()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, ['version']);
+    await tester.tap(find.text('Проверить обновления на GitHub'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(
+        SelectableText,
+        'https://github.com/VoKiLike/QDone-To-Do-List/releases/latest',
+      ),
+      findsOneWidget,
+    );
+    expect(calls, ['version', 'openAppUpdates']);
+    await tester.tap(find.text('Закрыть'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
   testWidgets(
     'without a browser the address stays selectable and no copy is implicit',
     (tester) async {

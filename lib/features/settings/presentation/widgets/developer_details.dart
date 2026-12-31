@@ -40,13 +40,29 @@ class _DeveloperDetailsState extends State<DeveloperDetails> {
     }
   }
 
-  Future<void> _openWebsite() async {
+  Future<void> _openWebsite() => _openExternal(
+    method: 'openStudioWebsite',
+    title: 'Сайт команды',
+    address: AppConstants.studioWebsite,
+  );
+
+  Future<void> _openUpdates() => _openExternal(
+    method: 'openAppUpdates',
+    title: 'Не удалось открыть браузер',
+    address: AppConstants.appReleases,
+  );
+
+  Future<void> _openExternal({
+    required String method,
+    required String title,
+    required String address,
+  }) async {
     if (_opening) return;
     _opening = true;
     try {
       var opened = false;
       try {
-        opened = await _host.invokeMethod<bool>('openStudioWebsite') == true;
+        opened = await _host.invokeMethod<bool>(method) == true;
       } on MissingPluginException {
         // A non-Android build can still show the exact, selectable address.
       } on PlatformException {
@@ -56,8 +72,8 @@ class _DeveloperDetailsState extends State<DeveloperDetails> {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Сайт команды'),
-            content: const SelectableText(AppConstants.studioWebsite),
+            title: Text(title),
+            content: SelectableText(address),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
@@ -112,6 +128,15 @@ class _DeveloperDetailsState extends State<DeveloperDetails> {
             ),
           ],
         ),
+      ),
+      QDoneSettingsEntry(
+        key: const ValueKey('qdone-app-updates'),
+        leading: const Icon(Icons.system_update_alt_rounded),
+        title: 'Проверить обновления на GitHub',
+        subtitle:
+            'Откроется браузер. Скачайте официальный APK и установите через Android.',
+        trailing: const Icon(Icons.open_in_new_rounded),
+        onTap: _openUpdates,
       ),
       QDoneSettingsEntry(
         leading: const Icon(Icons.language_rounded),

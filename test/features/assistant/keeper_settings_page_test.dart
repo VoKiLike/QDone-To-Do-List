@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/app/app_providers.dart';
@@ -24,14 +25,17 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       var installed = false, imports = 0, opens = 0;
+      var invalidImport = false;
+      var sourceOpens = false;
       var selectedVersion = '0.11';
       messenger.setMockMethodCallHandler(KeeperBridge.channel, (c) async {
         switch (c.method) {
           case 'status':
             return installed ? 'ready:$selectedVersion' : 'absent';
           case 'import':
-            installed = true;
             imports++;
+            if (invalidImport) throw PlatformException(code: 'verification');
+            installed = true;
             return true;
           case 'release':
             return null;
@@ -41,8 +45,14 @@ void main() {
       messenger.setMockMethodCallHandler(KeeperReleaseCatalog.channel, (
         c,
       ) async {
-        if (c.method == 'keeperSources') return <String, String>{};
-        if (c.method == 'openKeeperSource') opens++;
+        if (c.method == 'keeperSources') {
+          return {'huggingface': 'https://huggingface.co/QBiXTeam/keeper-lite'};
+        }
+        if (c.method == 'openKeeperSource') {
+          expect(c.arguments, 'huggingface');
+          opens++;
+          return sourceOpens;
+        }
         return false;
       });
       addTearDown(() {
@@ -67,8 +77,11 @@ void main() {
       expect(find.byType(KeeperSettingsPage), findsOneWidget);
       expect(find.text('Установить из файла'), findsOneWidget);
       expect(imports, 0);
-      expect(find.text('Публичный файл пока не опубликован'), findsNWidgets(2));
-      await tester.tap(find.byKey(const ValueKey('keeper-local-install')));
+      expect(find.text('Публичный файл пока не опубликован'), findsOneWidget);
+      expect(find.text('Скачать KEEPER Lite с Hugging Face'), findsOneWidget);
+      expect(opens, 0);
+      final install = find.byKey(const ValueKey('keeper-local-install'));
+      await tester.tap(install);
       await tester.pumpRouteFrames();
       expect(imports, 1);
       expect(find.text('Кипер Lite установлен и проверен.'), findsOneWidget);
@@ -85,6 +98,38 @@ void main() {
       expect(imports, 3);
       expect(find.textContaining('Установлен · версия 0.9'), findsOneWidget);
       expect(opens, 0);
+      invalidImport = true;
+      await tester.tap(find.byKey(const ValueKey('keeper-local-install')));
+      await tester.pumpRouteFrames();
+      expect(imports, 4);
+      expect(find.textContaining('Установлен · версия 0.9'), findsOneWidget);
+      expect(
+        find.textContaining('Не удалось проверить файл .qkeeper'),
+        findsOneWidget,
+      );
+      final source = find.byKey(const ValueKey('keeper-source-huggingface'));
+      await tester.ensureVisible(source);
+      await tester.tap(source);
+      await tester.pumpRouteFrames();
+      expect(opens, 1);
+      expect(imports, 4);
+      expect(
+        find.widgetWithText(
+          SelectableText,
+          'https://huggingface.co/QBiXTeam/keeper-lite',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Закрыть'));
+      await tester.pumpRouteFrames();
+      expect(opens, 1);
+      sourceOpens = true;
+      await tester.ensureVisible(source);
+      await tester.tap(source);
+      await tester.pumpRouteFrames();
+      expect(opens, 2);
+      expect(imports, 4);
+      expect(find.byType(AlertDialog), findsNothing);
       final history = find.text('История диалогов');
       await tester.ensureVisible(history);
       await tester.tap(history);

@@ -4,8 +4,11 @@ import java.net.URI
 
 /** Local reviewed release metadata only, never URL from user input or imported archive. */
 internal object KeeperReleaseSources {
-    // No distribution URL until a maintainer publishes the actual immutable artifacts.
-    private val published: Map<String, String> = emptyMap()
+    // Repository landing page is reviewed by the owner; availability and any
+    // authentication are managed by the external browser, not by QDone.
+    // No direct .qkeeper URI until an immutable artifact is actually published.
+    const val HF_REPOSITORY = "https://huggingface.co/QBiXTeam/keeper-lite"
+    private val published: Map<String, String> = mapOf("huggingface" to HF_REPOSITORY)
 
     fun all(): Map<String, String> = published.filter { (source, url) -> accepts(source, url) }
 
@@ -16,7 +19,7 @@ internal object KeeperReleaseSources {
             uri.normalize().rawPath != uri.rawPath) return false
         return when(source) {
             "huggingface" -> uri.host == "huggingface.co" &&
-                Regex("^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+/resolve/[a-f0-9]{40}/[a-zA-Z0-9_.-]+[.]qkeeper$").matches(uri.path)
+                uri.path == "/QBiXTeam/keeper-lite" && raw == HF_REPOSITORY
             "qbix" -> uri.host == "qbixteam.ru" && uri.path.endsWith(".qkeeper") && uri.path.length > 9
             else -> false
         }

@@ -10,41 +10,38 @@ import io.flutter.plugin.common.MethodChannel
 
 /** No arbitrary URI, embedded WebView, INTERNET permission or tracking. */
 internal object QDoneAbout {
+    private const val APP_RELEASES =
+        "https://github.com/VoKiLike/QDone-To-Do-List/releases/latest"
+
+    // Only the fixed address selected by this native handler can be opened.
+    // The browser/Android resolver owns any network activity and installation.
+    private fun openExternal(activity: Activity, address: String): Boolean {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(address))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     fun bind(activity: Activity, messenger: BinaryMessenger) {
         MethodChannel(messenger, "qdone/about").setMethodCallHandler { call, result ->
             when (call.method) {
-                "openStudioWebsite" -> {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://qbixteam.ru/"))
-                        .addCategory(Intent.CATEGORY_BROWSABLE)
-                    val opened = try {
-                        activity.startActivity(intent)
-                        true
-                    } catch (_: ActivityNotFoundException) {
-                        false
-                    } catch (_: SecurityException) {
-                        false
-                    }
-                    result.success(opened)
-                }
+                "openStudioWebsite" -> result.success(
+                    call.arguments == null && openExternal(activity, "https://qbixteam.ru/")
+                )
+                "openAppUpdates" -> result.success(
+                    call.arguments == null && openExternal(activity, APP_RELEASES)
+                )
                 "keeperSources" -> result.success(KeeperReleaseSources.all())
                 "openKeeperSource" -> {
                     val source = call.arguments as? String
                     val address = source?.let { KeeperReleaseSources.all()[it] }
-                    if (address == null) {
-                        result.success(false)
-                    } else {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(address))
-                            .addCategory(Intent.CATEGORY_BROWSABLE)
-                        val opened = try {
-                            activity.startActivity(intent)
-                            true
-                        } catch (_: ActivityNotFoundException) {
-                            false
-                        } catch (_: SecurityException) {
-                            false
-                        }
-                        result.success(opened)
-                    }
+                    result.success(address != null && openExternal(activity, address))
                 }
                 "version" -> {
                     @Suppress("DEPRECATION")

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qdone/core/theme/app_colors.dart';
+import 'package:qdone/core/constants/app_constants.dart';
 import 'package:qdone/core/widgets/qdone_action_key.dart';
 import 'package:qdone/core/widgets/glass_panel.dart';
 import 'package:qdone/core/widgets/qdone_route_masthead.dart';
@@ -26,6 +27,7 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
   static const catalog = KeeperReleaseCatalog();
   late final sources = catalog.read();
   bool busy = false;
+  bool openingSource = false;
   String? notice;
 
   Future<void> change(bool remove) async {
@@ -82,14 +84,36 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
   }
 
   Future<void> openSource(String id) async {
-    if (!await catalog.open(id) && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Не удалось открыть источник в браузере. Можно установить файл с телефона.',
-          ),
-        ),
-      );
+    if (busy || openingSource) return;
+    openingSource = true;
+    try {
+      if (!await catalog.open(id) && mounted) {
+        if (id == 'huggingface') {
+          await showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Не удалось открыть браузер'),
+              content: const SelectableText(AppConstants.keeperRepository),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Закрыть'),
+                ),
+              ],
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Не удалось открыть источник в браузере. Можно установить файл с телефона.',
+              ),
+            ),
+          );
+        }
+      }
+    } finally {
+      openingSource = false;
     }
   }
 
@@ -188,14 +212,14 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Файл скачивается в браузере только по вашему нажатию. Затем выберите его кнопкой «Установить из файла».',
+                    'Откройте репозиторий в браузере. Если доступен подписанный файл .qkeeper, скачайте его и выберите выше «Установить из файла» или «Заменить из файла». QDone не скачивает файлы самостоятельно.',
                   ),
                   FutureBuilder<Map<String, String>>(
                     future: sources,
                     builder: (ctx, snap) => Column(
                       children: [
                         for (final (id, name) in const [
-                          ('huggingface', 'Hugging Face'),
+                          ('huggingface', 'Скачать KEEPER Lite с Hugging Face'),
                           ('qbix', 'Облако QBiX'),
                         ])
                           ListTile(
@@ -209,7 +233,9 @@ class _KeeperSettingsPageState extends ConsumerState<KeeperSettingsPage> {
                             title: Text(name),
                             subtitle: Text(
                               snap.data?[id] != null
-                                  ? Uri.parse(snap.data![id]!).host
+                                  ? id == 'huggingface'
+                                        ? 'QBiXTeam/keeper-lite · Может потребоваться вход; наличие файла проверяйте в браузере.'
+                                        : Uri.parse(snap.data![id]!).host
                                   : 'Публичный файл пока не опубликован',
                             ),
                             enabled:
