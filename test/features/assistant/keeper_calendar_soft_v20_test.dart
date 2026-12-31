@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qdone/features/assistant/data/keeper_lite.dart';
 import 'package:qdone/features/assistant/domain/keeper_calendar.dart';
-
 import 'package:qdone/features/assistant/domain/keeper_saved_action.dart';
 
 void main() {
@@ -95,6 +94,79 @@ void main() {
     );
     expect(parse('дата 18 ноября этого года', null, '18 ноября').date, isNull);
   });
+  test(
+    'calendar qualifiers cannot be shortened to a future year by the model',
+    () {
+      const title = 'пересмотреть график';
+      const date = '9 марта';
+      const time = '14:10';
+      for (final year in [
+        'на прошлый год',
+        'за прошедший год',
+        'за предыдущий год',
+        'на этот год',
+        'на следующий год',
+        'за текущий год',
+        'к прошлому году',
+        'с предыдущим годом',
+        'в прошедшем году',
+        'за 2030 год',
+        'в 2030-м году',
+      ]) {
+        final s = 'Создай задачу $title $year $date в $time';
+        final schedule = parse(s, title, date);
+        expect(schedule.date, isNull, reason: year);
+        expect(schedule.attemptedDate, isTrue, reason: year);
+        final reply = KeeperLiteModel.propose(
+          s,
+          {
+            'intent': 'CREATE',
+            'decision': 'CREATE',
+            'spans': [
+              for (final (label, text) in [
+                ('TITLE', title),
+                ('DATE', date),
+                ('TIME', time),
+              ])
+                {
+                  'label': label,
+                  'text': text,
+                  'start': s.indexOf(text),
+                  'end': s.indexOf(text) + text.length,
+                },
+            ],
+          },
+          null,
+          localNow: today,
+        );
+        expect(reply.draft?.keeper?.dateKey, isNull, reason: year);
+      }
+      expect(
+        parse(
+          'подготовить письмо 09.03.30',
+          'подготовить письмо',
+          '09.03',
+        ).date,
+        isNull,
+      );
+      expect(
+        parse(
+          'подготовить письмо 09.03.2034',
+          'подготовить письмо',
+          '09.03.2034',
+        ).date,
+        '09.03.2034',
+      );
+      expect(
+        parse(
+          'подготовить поздравление на Новый год, дата 31 декабря',
+          'подготовить поздравление на Новый год',
+          '31 декабря',
+        ).date,
+        '31 декабря',
+      );
+    },
+  );
   test('source-grounded disjoint date and dated object survive projection', () {
     const title = 'проверить протокол от 6 ноября';
     const date = '4 января';

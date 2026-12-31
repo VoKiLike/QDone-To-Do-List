@@ -314,10 +314,15 @@ class KeeperCalendar {
   static final _referenceDateCue = RegExp(
     r'(?:^|\s)(?:за|от|по состоянию на)\s+$',
   );
+  // Unhandled explicit year-qualified expressions must not collapse to a
+  // yearless date. Include common Russian case forms and numeric year prefixes.
+  // "Новый год" is an occasion name, not a calendar-year qualifier.
   static final _yearQualifier = RegExp(
-    r'(?<![а-я0-9])(?:(?:прошлого|позапрошлого|этого|текущего|будущего|следующего) года|'
-    r'в (?:прошлом|позапрошлом|этом|текущем|будущем|следующем|\d{2,4}) году|'
-    r'\d{2} года)(?![а-я0-9])',
+    r'(?<![а-я0-9])(?:(?:прошл|позапрошл|прошедш|предыдущ|следующ|будущ|текущ)'
+    r'(?:ый|ий|ого|его|ому|ему|ом|ем|ым|им) год(?:а|у|ом|е)?|'
+    r'(?:этот|этого|этому|этом|этим) год(?:а|у|ом|е)?|'
+    r'(?:в|на|за|к|с|от) \d{2,4}(?:-м|-го)? год(?:а|у|ом|е)?|'
+    r'\d{2} года|\d{1,2}\.\d{1,2}\.\d{2})(?![а-я0-9])',
   );
   static final _pastCue = RegExp(
     r'(?<![а-я])(?:вчера|позавчера|(?:день|дня|дней|недел[ьюия]|недель|месяц(?:а|ев)?|год|года|лет) назад)(?![а-я])',
@@ -401,7 +406,7 @@ class KeeperCalendar {
     // a future date. Explicit modifiers outside the bounded grammar require
     // clarification instead; do not erase or guess an otherwise valid TIME.
     final qualifiedYear =
-        dates.isNotEmpty &&
+        (dates.isNotEmpty || ds != null) &&
         (_yearQualifier.hasMatch(body) || _pastCue.hasMatch(body));
     // A standalone colon followed by prose can delimit the title after a
     // valid HH:MM; it is not the first colon of seconds. Conversely, never
